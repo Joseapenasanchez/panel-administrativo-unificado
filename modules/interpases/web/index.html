@@ -22,14 +22,14 @@
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
       <div>
         <h1 class="text-xl font-bold text-slate-900">Interpases entre Sucursales</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Monitoreo de movimientos en curso, consulta de detalles y reportes descargables por sucursal</p>
+        <p class="text-xs text-slate-500 mt-0.5">Monitoreo de movimientos entre sucursales y producción, consulta de detalles y reportes descargables</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
-          <button id="tab-movs" onclick="switchTab('movs')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white transition">Movimientos</button>
-          <button id="tab-reportes" onclick="switchTab('reportes')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition">Reportes por Sucursal</button>
+        <div class="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+          <button id="tab-movs" onclick="switchTab('movs')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Movimientos</button>
+          <button id="tab-reportes" onclick="switchTab('reportes')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Reportes por Sucursal</button>
         </div>
-        <button onclick="loadData(true)" id="btn-refresh" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm transition">
+        <button onclick="loadData(true)" id="btn-refresh" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm transition">
           <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
           <span>Actualizar</span>
         </button>
@@ -38,14 +38,14 @@
 
     <!-- Filtros -->
     <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
         <div>
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Desde</label>
-          <input type="date" id="f-desde" onchange="renderAll()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          <input type="date" id="f-desde" onchange="renderAll()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none" />
         </div>
         <div>
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Hasta</label>
-          <input type="date" id="f-hasta" onchange="renderAll()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          <input type="date" id="f-hasta" onchange="renderAll()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none" />
         </div>
         <div>
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sucursal Origen</label>
@@ -60,27 +60,39 @@
           </select>
         </div>
         <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sector</label>
+          <select id="f-sector" onchange="renderAll()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div>
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Estado</label>
           <select id="f-estado" onchange="renderAll()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none">
+            <option value="ACTIVOS">Activos (sin anulados)</option>
             <option value="">Todos</option>
-            <option value="PENDIENTE">Pendiente / En tránsito</option>
+            <option value="ENVIADO">Enviado / En tránsito</option>
+            <option value="EN_PRODUCCION">En Producción</option>
             <option value="RECIBIDO">Recibido</option>
+            <option value="COMPLETADO">Completado</option>
             <option value="ANULADO">Anulado</option>
           </select>
         </div>
         <div>
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Buscar</label>
-          <input type="text" id="f-search" oninput="renderAll()" placeholder="N°, producto, nota..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+          <input type="text" id="f-search" oninput="renderAll()" placeholder="N°, producto, nota..." class="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none" />
         </div>
       </div>
       <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-        <span id="status-count" class="text-xs text-slate-500">Cargando movimientos...</span>
+        <div class="flex items-center gap-3">
+          <span id="status-count" class="text-xs text-slate-500">Cargando movimientos...</span>
+          <button id="btn-clear-dates" onclick="clearDateFilter()" class="hidden text-xs font-semibold text-blue-600 hover:underline">Ver todo el historial</button>
+        </div>
         <div class="flex items-center gap-2">
-          <button onclick="exportExcel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-sm">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <button onclick="exportExcel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition shadow-sm">
+            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             Exportar Excel
           </button>
-          <button onclick="exportPdf()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-sm">
+          <button onclick="exportPdf()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition shadow-sm">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
             Exportar PDF
           </button>
@@ -95,16 +107,16 @@
         <div id="kpi-total" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">En Tránsito / Pendientes</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">En Tránsito / Producción</div>
         <div id="kpi-pend" class="text-2xl font-bold text-amber-600 mt-1 tabular-nums">0</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Monto Total</div>
-        <div id="kpi-monto" class="text-2xl font-bold text-indigo-700 mt-1 tabular-nums">$ 0,00</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Monto Total Enviado</div>
+        <div id="kpi-monto" class="text-2xl font-bold text-blue-700 mt-1 tabular-nums">$ 0,00</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Volumen Total</div>
-        <div id="kpi-vol" class="text-xl font-bold text-slate-800 mt-1 tabular-nums">0 kg · 0 un</div>
+        <div id="kpi-vol" class="text-xl font-bold text-slate-800 mt-1 tabular-nums">0,000 kg · 0 un</div>
       </div>
     </section>
 
@@ -116,10 +128,10 @@
             <tr>
               <th class="px-4 py-3 text-left font-semibold">N° Interpase</th>
               <th class="px-4 py-3 text-left font-semibold">Fecha</th>
-              <th class="px-4 py-3 text-left font-semibold">Origen</th>
-              <th class="px-4 py-3 text-left font-semibold">Destino</th>
+              <th class="px-4 py-3 text-left font-semibold">Origen → Destino</th>
+              <th class="px-4 py-3 text-left font-semibold">Sector / Tipo</th>
               <th class="px-4 py-3 text-left font-semibold">Estado</th>
-              <th class="px-4 py-3 text-right font-semibold">Ítems</th>
+              <th class="px-4 py-3 text-right font-semibold">Volumen</th>
               <th class="px-4 py-3 text-right font-semibold">Monto</th>
               <th class="px-4 py-3 text-right font-semibold">Detalle</th>
             </tr>
@@ -131,12 +143,13 @@
 
     <!-- Vista Reportes por Sucursal -->
     <section id="view-reportes" class="hidden space-y-4">
+      <div id="reportes-sectores" class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm"></div>
       <div id="reportes-container" class="space-y-4"></div>
     </section>
   </div>
 
   <!-- Modal Detalle Interpase -->
-  <div id="modal-detalle" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="modal-detalle" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div>
@@ -144,7 +157,7 @@
           <p id="det-sub" class="text-xs text-slate-500 mt-0.5"></p>
         </div>
         <div class="flex items-center gap-2">
-          <button onclick="exportSinglePdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">Descargar PDF</button>
+          <button onclick="exportSinglePdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">Descargar PDF</button>
           <button onclick="closeDetalle()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
@@ -159,12 +172,22 @@
     let allSucursales = [];
     let activeTab = 'movs';
     let selectedDetail = null;
+    let autoRefreshedEmpty = false;
 
     function esc(s) {
       return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     }
     function fmtMoney(n) {
       return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
+    }
+    function parseNum(v) {
+      if (typeof v === 'number') return isFinite(v) ? v : 0;
+      if (v == null || v === '') return 0;
+      const s = String(v).trim().replace(/\$/g, '').replace(/\s+/g, '');
+      const n = Number(s);
+      if (isFinite(n)) return n;
+      const alt = Number(s.replace(/\./g, '').replace(',', '.'));
+      return isFinite(alt) ? alt : 0;
     }
     function parseDateYmd(raw) {
       if (!raw) return '';
@@ -174,37 +197,88 @@
       if (m) return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
       return '';
     }
-    function getItems(it) {
-      if (Array.isArray(it.items)) return it.items;
-      if (typeof it.items === 'string') { try { return JSON.parse(it.items); } catch { return []; } }
+    function parseItemsArr(raw) {
+      if (Array.isArray(raw)) return raw;
+      if (typeof raw === 'string' && raw.trim()) {
+        try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
+      }
       return [];
     }
+    function getItems(it) {
+      const env = parseItemsArr(it.itemsEnviados);
+      if (env.length) return env;
+      return parseItemsArr(it.items);
+    }
+    function getItemsDevueltos(it) {
+      return parseItemsArr(it.itemsDevueltos);
+    }
+    function getSector(it) {
+      if (it.sector && String(it.sector).trim()) return String(it.sector).trim().toUpperCase();
+      const items = getItems(it);
+      if (items.length && items[0].rubro) return String(items[0].rubro).trim().toUpperCase();
+      return 'GENERAL';
+    }
     function getMonto(it) {
-      const m = Number(it.totalMonto ?? it.montoTotal ?? it.total ?? 0);
-      if (m > 0) return m;
-      return getItems(it).reduce((a, b) => a + Number(b.subtotal || (Number(b.cantidad||0)*Number(b.precioUnitario||0)) || 0), 0);
+      const direct = parseNum(it.totalEnviado ?? it.totalMonto ?? it.montoTotal ?? it.total ?? 0);
+      if (direct > 0) return direct;
+      return getItems(it).reduce((a, b) => a + parseNum(b.subtotal || (parseNum(b.cantidad) * parseNum(b.precioUnitario))), 0);
+    }
+    function getMontoDevuelto(it) {
+      const direct = parseNum(it.totalDevuelto ?? 0);
+      if (direct > 0) return direct;
+      return getItemsDevueltos(it).reduce((a, b) => a + parseNum(b.subtotal || (parseNum(b.cantidad) * parseNum(b.precioUnitario))), 0);
     }
     function getVol(it) {
+      const kgDirect = parseNum(it.totalKgEnviado ?? 0);
+      const unDirect = parseNum(it.totalUnidEnviado ?? 0);
+      if (kgDirect > 0 || unDirect > 0) return { kg: kgDirect, un: unDirect };
       let kg = 0, un = 0;
       getItems(it).forEach(x => {
         const u = String(x.unidad || '').toLowerCase();
-        const q = Number(x.cantidad || 0);
+        const q = parseNum(x.cantidad);
+        if (u.includes('kg')) kg += q; else un += q;
+      });
+      return { kg, un };
+    }
+    function getVolDevuelto(it) {
+      const kgDirect = parseNum(it.totalKgDevuelto ?? 0);
+      const unDirect = parseNum(it.totalUnidDevuelto ?? 0);
+      if (kgDirect > 0 || unDirect > 0) return { kg: kgDirect, un: unDirect };
+      let kg = 0, un = 0;
+      getItemsDevueltos(it).forEach(x => {
+        const u = String(x.unidad || '').toLowerCase();
+        const q = parseNum(x.cantidad);
         if (u.includes('kg')) kg += q; else un += q;
       });
       return { kg, un };
     }
     function estadoBadge(est) {
-      const e = String(est || 'PENDIENTE').toUpperCase();
-      if (e.includes('RECIB')) return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Recibido</span>';
-      if (e.includes('ANUL')) return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Anulado</span>';
-      return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Pendiente</span>';
+      const e = String(est || 'ENVIADO').toUpperCase();
+      if (e === 'RECIBIDO' || e === 'COMPLETADO') {
+        const lbl = e === 'COMPLETADO' ? 'Completado' : 'Recibido';
+        return `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">${lbl}</span>`;
+      }
+      if (e === 'ANULADO') {
+        return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Anulado</span>';
+      }
+      if (e === 'EN_PRODUCCION') {
+        return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">En Producción</span>';
+      }
+      return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">Enviado</span>';
     }
 
     function initDefaultDates() {
       const now = new Date();
       const first = new Date(now.getFullYear(), now.getMonth(), 1);
-      document.getElementById('f-desde').value = first.toISOString().slice(0, 10);
-      document.getElementById('f-hasta').value = now.toISOString().slice(0, 10);
+      const pad = n => String(n).padStart(2, '0');
+      document.getElementById('f-desde').value = `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`;
+      document.getElementById('f-hasta').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    }
+
+    function clearDateFilter() {
+      document.getElementById('f-desde').value = '';
+      document.getElementById('f-hasta').value = '';
+      renderAll();
     }
 
     function switchTab(t) {
@@ -212,11 +286,11 @@
       document.getElementById('view-movs').classList.toggle('hidden', t !== 'movs');
       document.getElementById('view-reportes').classList.toggle('hidden', t !== 'reportes');
       document.getElementById('tab-movs').className = t === 'movs'
-        ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white transition'
-        : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition';
+        ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition'
+        : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
       document.getElementById('tab-reportes').className = t === 'reportes'
-        ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white transition'
-        : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 transition';
+        ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition'
+        : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
     }
 
     function getFiltered() {
@@ -224,21 +298,31 @@
       const hasta = document.getElementById('f-hasta').value;
       const orig = document.getElementById('f-origen').value;
       const dest = document.getElementById('f-destino').value;
+      const sec = document.getElementById('f-sector').value;
       const est = document.getElementById('f-estado').value;
       const q = document.getElementById('f-search').value.trim().toLowerCase();
 
       return allInterpases.filter(it => {
-        const ymd = parseDateYmd(it.fecha || it.fechaCreacion || it.createdAt);
+        const ymd = parseDateYmd(it.fechaCreacion || it.fecha || it.createdAt);
         if (desde && ymd && ymd < desde) return false;
         if (hasta && ymd && ymd > hasta) return false;
         const oName = it.origenNombre || it.origen || '';
         const dName = it.destinoNombre || it.destino || '';
         if (orig && oName !== orig) return false;
         if (dest && dName !== dest) return false;
+        if (sec && getSector(it) !== sec) return false;
         const st = String(it.estado || '').toUpperCase();
-        if (est && !st.includes(est)) return false;
+        if (est === 'ACTIVOS') {
+          if (st === 'ANULADO') return false;
+        } else if (est && st !== est) {
+          return false;
+        }
         if (q) {
-          const hay = [it.id, it.numero, oName, dName, it.observaciones, ...getItems(it).map(x => x.nombre)].join(' ').toLowerCase();
+          const hay = [
+            it.id, it.numero, oName, dName, getSector(it), it.observaciones,
+            ...getItems(it).map(x => x.nombre),
+            ...getItemsDevueltos(it).map(x => x.nombre)
+          ].join(' ').toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -250,38 +334,64 @@
       let monto = 0, pend = 0, kg = 0, un = 0;
       list.forEach(it => {
         const st = String(it.estado || '').toUpperCase();
-        if (!st.includes('ANUL')) {
+        if (st !== 'ANULADO') {
           monto += getMonto(it);
           const v = getVol(it);
           kg += v.kg; un += v.un;
         }
-        if (st.includes('PEND') || st.includes('TRANS')) pend++;
+        if (st === 'ENVIADO' || st === 'EN_PRODUCCION' || st === 'PENDIENTE') pend++;
       });
 
       document.getElementById('kpi-total').textContent = list.length;
       document.getElementById('kpi-pend').textContent = pend;
       document.getElementById('kpi-monto').textContent = fmtMoney(monto);
-      document.getElementById('kpi-vol').textContent = `${kg.toFixed(2)} kg · ${un} un`;
-      document.getElementById('status-count').textContent = `${list.length} movimientos encontrados en el período seleccionado`;
+      document.getElementById('kpi-vol').textContent = `${kg.toFixed(3)} kg · ${Number.isInteger(un) ? un : un.toFixed(1)} un`;
+
+      const hasDateFilter = !!(document.getElementById('f-desde').value || document.getElementById('f-hasta').value);
+      const statusEl = document.getElementById('status-count');
+      const clearBtn = document.getElementById('btn-clear-dates');
+      if (list.length === 0 && allInterpases.length > 0 && hasDateFilter) {
+        statusEl.textContent = `0 movimientos en el período seleccionado (${allInterpases.length} registros en el historial total)`;
+        clearBtn.classList.remove('hidden');
+      } else {
+        statusEl.textContent = `${list.length} movimientos en el período (${allInterpases.length} totales)`;
+        clearBtn.classList.add('hidden');
+      }
 
       const tbody = document.getElementById('movs-tbody');
       if (!list.length) {
         tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No se encontraron interpases para los filtros seleccionados.</td></tr>';
       } else {
-        tbody.innerHTML = list.map((it, idx) => `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="px-4 py-3 font-mono font-semibold text-slate-900">${esc(it.id || it.numero || '-')}</td>
-            <td class="px-4 py-3 text-slate-600">${esc(it.fecha || it.fechaCreacion || '-')}</td>
-            <td class="px-4 py-3 font-medium text-slate-800">${esc(it.origenNombre || it.origen || '-')}</td>
-            <td class="px-4 py-3 font-medium text-slate-800">${esc(it.destinoNombre || it.destino || '-')}</td>
-            <td class="px-4 py-3">${estadoBadge(it.estado)}</td>
-            <td class="px-4 py-3 text-right text-slate-600 tabular-nums">${getItems(it).length}</td>
-            <td class="px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">${fmtMoney(getMonto(it))}</td>
-            <td class="px-4 py-3 text-right">
-              <button onclick="openDetalle(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-indigo-700 transition">Ver detalle</button>
-            </td>
-          </tr>
-        `).join('');
+        tbody.innerHTML = list.map((it, idx) => {
+          const vol = getVol(it);
+          const items = getItems(it);
+          const m = getMonto(it);
+          const hasDev = it.tipo === 'PRODUCCION' && String(it.estado || '').toUpperCase() === 'COMPLETADO' && getItemsDevueltos(it).length > 0;
+          return `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="px-4 py-3 font-mono font-semibold text-slate-900 whitespace-nowrap">${esc(it.id || it.numero || '-')}</td>
+              <td class="px-4 py-3 text-slate-600 whitespace-nowrap text-xs">${esc(it.fechaCreacion || it.fecha || '-')}</td>
+              <td class="px-4 py-3">
+                <div class="font-semibold text-slate-900">${esc(it.origenNombre || it.origen || '-')} <span class="text-slate-400">→</span> ${esc(it.destinoNombre || it.destino || '-')}</div>
+                <div class="text-[11px] text-slate-500">${items.length} ítem(s)${it.observaciones ? ' · ' + esc(it.observaciones) : ''}</div>
+              </td>
+              <td class="px-4 py-3 whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">${esc(getSector(it))}</span>
+                ${it.tipo === 'PRODUCCION' ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">Prod.</span>' : ''}
+              </td>
+              <td class="px-4 py-3 whitespace-nowrap">${estadoBadge(it.estado)}</td>
+              <td class="px-4 py-3 text-right text-slate-600 tabular-nums whitespace-nowrap text-xs">
+                ${vol.kg > 0 ? vol.kg.toFixed(3) + ' kg' : ''}${vol.kg > 0 && vol.un > 0 ? ' · ' : ''}${vol.un > 0 ? vol.un + ' un' : ''}${vol.kg === 0 && vol.un === 0 ? '—' : ''}
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <div class="font-bold text-slate-900 tabular-nums">${fmtMoney(m)}</div>
+                ${hasDev ? `<div class="text-[11px] font-semibold text-emerald-700 tabular-nums">Dev: ${fmtMoney(getMontoDevuelto(it))}</div>` : ''}
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <button onclick="openDetalle(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-blue-700 transition">Ver detalle</button>
+              </td>
+            </tr>`;
+        }).join('');
       }
       window._filteredList = list;
       renderReportes(list);
@@ -289,19 +399,49 @@
 
     function renderReportes(list) {
       const bySuc = {};
+      const bySector = {};
       const ensure = name => {
-        if (!bySuc[name]) bySuc[name] = { nombre: name, envCount: 0, envMonto: 0, envKg: 0, recCount: 0, recMonto: 0, recKg: 0 };
+        if (!bySuc[name]) bySuc[name] = { nombre: name, envCount: 0, envMonto: 0, envKg: 0, envUn: 0, recCount: 0, recMonto: 0, recKg: 0, recUn: 0 };
         return bySuc[name];
       };
       list.forEach(it => {
-        if (String(it.estado || '').toUpperCase().includes('ANUL')) return;
+        if (String(it.estado || '').toUpperCase() === 'ANULADO') return;
         const m = getMonto(it);
         const v = getVol(it);
+        const sec = getSector(it);
+        if (!bySector[sec]) bySector[sec] = { sector: sec, cant: 0, monto: 0, kg: 0, un: 0 };
+        bySector[sec].cant++; bySector[sec].monto += m; bySector[sec].kg += v.kg; bySector[sec].un += v.un;
+
         const o = ensure(it.origenNombre || it.origen || 'Sin origen');
-        o.envCount++; o.envMonto += m; o.envKg += v.kg;
+        o.envCount++; o.envMonto += m; o.envKg += v.kg; o.envUn += v.un;
         const d = ensure(it.destinoNombre || it.destino || 'Sin destino');
-        d.recCount++; d.recMonto += m; d.recKg += v.kg;
+        d.recCount++; d.recMonto += m; d.recKg += v.kg; d.recUn += v.un;
+
+        if (it.tipo === 'PRODUCCION' && String(it.estado || '').toUpperCase() === 'COMPLETADO' && getItemsDevueltos(it).length > 0) {
+          const md = getMontoDevuelto(it);
+          const vd = getVolDevuelto(it);
+          d.envCount++; d.envMonto += md; d.envKg += vd.kg; d.envUn += vd.un;
+          o.recCount++; o.recMonto += md; o.recKg += vd.kg; o.recUn += vd.un;
+        }
       });
+
+      const secRows = Object.values(bySector).sort((a, b) => b.monto - a.monto);
+      const secBox = document.getElementById('reportes-sectores');
+      if (!secRows.length) {
+        secBox.innerHTML = '<div class="text-xs text-slate-400">Sin movimientos por sector en el período seleccionado.</div>';
+      } else {
+        secBox.innerHTML = `
+          <div class="text-xs font-bold uppercase text-slate-500 mb-2.5">Resumen por Departamento / Sector</div>
+          <div class="flex flex-wrap gap-2">
+            ${secRows.map(s => `
+              <div class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2 text-xs">
+                <span class="font-bold text-blue-700">${esc(s.sector)}</span>
+                <span class="text-slate-500">(${s.cant} mov.)</span>
+                <span class="font-bold text-slate-900 tabular-nums">${fmtMoney(s.monto)}</span>
+              </div>`).join('')}
+          </div>`;
+      }
+
       const rows = Object.values(bySuc).sort((a, b) => (b.envMonto + b.recMonto) - (a.envMonto + a.recMonto));
       const cont = document.getElementById('reportes-container');
       if (!rows.length) {
@@ -333,7 +473,7 @@
                     <tr class="hover:bg-slate-50">
                       <td class="px-4 py-3 font-semibold text-slate-900">${esc(r.nombre)}</td>
                       <td class="px-4 py-3 text-right text-slate-600 tabular-nums">${r.envCount} (${r.envKg.toFixed(1)} kg)</td>
-                      <td class="px-4 py-3 text-right font-semibold text-indigo-700 tabular-nums">${fmtMoney(r.envMonto)}</td>
+                      <td class="px-4 py-3 text-right font-semibold text-blue-700 tabular-nums">${fmtMoney(r.envMonto)}</td>
                       <td class="px-4 py-3 text-right text-slate-600 tabular-nums">${r.recCount} (${r.recKg.toFixed(1)} kg)</td>
                       <td class="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">${fmtMoney(r.recMonto)}</td>
                       <td class="px-4 py-3 text-right font-bold tabular-nums ${neto >= 0 ? 'text-slate-900' : 'text-rose-700'}">${fmtMoney(neto)}</td>
@@ -346,21 +486,9 @@
       `;
     }
 
-    function openDetalle(idx) {
-      const it = (window._filteredList || [])[idx];
-      if (!it) return;
-      selectedDetail = it;
-      const items = getItems(it);
-      document.getElementById('det-title').textContent = 'Interpase ' + (it.id || it.numero || '');
-      document.getElementById('det-sub').textContent = `${it.fecha || it.fechaCreacion || ''} · ${it.origenNombre || it.origen || ''} → ${it.destinoNombre || it.destino || ''}`;
-      document.getElementById('det-body').innerHTML = `
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Origen</div><div class="font-semibold text-slate-900 mt-0.5">${esc(it.origenNombre || it.origen || '-')}</div></div>
-          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Destino</div><div class="font-semibold text-slate-900 mt-0.5">${esc(it.destinoNombre || it.destino || '-')}</div></div>
-          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Estado</div><div class="mt-0.5">${estadoBadge(it.estado)}</div></div>
-          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Total</div><div class="font-bold text-indigo-700 mt-0.5 tabular-nums">${fmtMoney(getMonto(it))}</div></div>
-        </div>
-        ${it.observaciones ? `<div class="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3.5 py-2.5"><strong>Observaciones:</strong> ${esc(it.observaciones)}</div>` : ''}
+    function renderItemsTable(items) {
+      if (!items.length) return '<div class="p-4 text-center text-xs text-slate-400">Sin ítems detallados.</div>';
+      return `
         <div class="border border-slate-200 rounded-xl overflow-hidden">
           <table class="w-full text-xs">
             <thead class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
@@ -375,14 +503,43 @@
               ${items.map(x => `
                 <tr>
                   <td class="px-3 py-2 font-medium text-slate-800">${esc(x.nombre || x.producto || '-')}</td>
-                  <td class="px-3 py-2 text-right tabular-nums">${Number(x.cantidad || 0)} ${esc(x.unidad || '')}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">${parseNum(x.cantidad)} ${esc(x.unidad || '')}</td>
                   <td class="px-3 py-2 text-right tabular-nums text-slate-600">${fmtMoney(x.precioUnitario)}</td>
-                  <td class="px-3 py-2 text-right font-semibold tabular-nums">${fmtMoney(x.subtotal || (Number(x.cantidad||0)*Number(x.precioUnitario||0)))}</td>
-                </tr>
-              `).join('')}
+                  <td class="px-3 py-2 text-right font-semibold tabular-nums">${fmtMoney(x.subtotal || (parseNum(x.cantidad)*parseNum(x.precioUnitario)))}</td>
+                </tr>`).join('')}
             </tbody>
           </table>
+        </div>`;
+    }
+
+    function openDetalle(idx) {
+      const it = (window._filteredList || [])[idx];
+      if (!it) return;
+      selectedDetail = it;
+      const items = getItems(it);
+      const devItems = getItemsDevueltos(it);
+      document.getElementById('det-title').textContent = 'Interpase ' + (it.id || it.numero || '');
+      document.getElementById('det-sub').textContent = `${it.fechaCreacion || it.fecha || ''} · ${it.origenNombre || it.origen || ''} → ${it.destinoNombre || it.destino || ''}`;
+      document.getElementById('det-body').innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Origen</div><div class="font-semibold text-slate-900 mt-0.5">${esc(it.origenNombre || it.origen || '-')}</div></div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Destino</div><div class="font-semibold text-slate-900 mt-0.5">${esc(it.destinoNombre || it.destino || '-')}</div></div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Estado</div><div class="mt-0.5">${estadoBadge(it.estado)}</div></div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Total Enviado</div><div class="font-bold text-blue-700 mt-0.5 tabular-nums">${fmtMoney(getMonto(it))}</div></div>
         </div>
+        ${it.observaciones ? `<div class="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3.5 py-2.5"><strong>Observaciones:</strong> ${esc(it.observaciones)}</div>` : ''}
+        <div>
+          <div class="text-xs font-bold uppercase text-slate-500 mb-2">Mercadería Enviada (${items.length} ítems)</div>
+          ${renderItemsTable(items)}
+        </div>
+        ${devItems.length ? `
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase text-emerald-700">Devuelto de Producción (${devItems.length} ítems)</span>
+              <span class="text-xs font-bold text-emerald-700 tabular-nums">${fmtMoney(getMontoDevuelto(it))}</span>
+            </div>
+            ${renderItemsTable(devItems)}
+          </div>` : ''}
       `;
       document.getElementById('modal-detalle').classList.remove('hidden');
     }
@@ -393,16 +550,24 @@
 
     function exportExcel() {
       const list = window._filteredList || [];
-      const rows = list.map(it => ({
-        'N° Interpase': it.id || it.numero || '',
-        'Fecha': it.fecha || it.fechaCreacion || '',
-        'Origen': it.origenNombre || it.origen || '',
-        'Destino': it.destinoNombre || it.destino || '',
-        'Estado': it.estado || '',
-        'Items': getItems(it).length,
-        'Monto': getMonto(it),
-        'Observaciones': it.observaciones || ''
-      }));
+      const rows = list.map(it => {
+        const v = getVol(it);
+        return {
+          'N° Interpase': it.id || it.numero || '',
+          'Fecha': it.fechaCreacion || it.fecha || '',
+          'Tipo': it.tipo || 'SUCURSAL',
+          'Sector': getSector(it),
+          'Origen': it.origenNombre || it.origen || '',
+          'Destino': it.destinoNombre || it.destino || '',
+          'Estado': it.estado || '',
+          'Items': getItems(it).length,
+          'Kg': v.kg,
+          'Unidades': v.un,
+          'Monto Enviado': getMonto(it),
+          'Monto Devuelto Prod': getMontoDevuelto(it),
+          'Observaciones': it.observaciones || ''
+        };
+      });
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Interpases');
@@ -416,17 +581,18 @@
       doc.setFontSize(14);
       doc.text('Reporte de Interpases entre Sucursales', 14, 16);
       doc.setFontSize(9);
-      doc.text(`Período: ${document.getElementById('f-desde').value} al ${document.getElementById('f-hasta').value} · Registros: ${list.length}`, 14, 22);
+      doc.text(`Período: ${document.getElementById('f-desde').value || 'Inicio'} al ${document.getElementById('f-hasta').value || 'Hoy'} · Registros: ${list.length}`, 14, 22);
       doc.autoTable({
         startY: 27,
-        head: [['N°', 'Fecha', 'Origen', 'Destino', 'Estado', 'Ítems', 'Monto']],
+        head: [['N°', 'Fecha', 'Origen', 'Destino', 'Sector', 'Estado', 'Kg', 'Monto']],
         body: list.map(it => [
           it.id || it.numero || '-',
-          it.fecha || it.fechaCreacion || '-',
+          it.fechaCreacion || it.fecha || '-',
           it.origenNombre || it.origen || '-',
           it.destinoNombre || it.destino || '-',
+          getSector(it),
           it.estado || '-',
-          String(getItems(it).length),
+          getVol(it).kg.toFixed(2),
           fmtMoney(getMonto(it))
         ]),
         styles: { fontSize: 8 }
@@ -442,16 +608,16 @@
       doc.setFontSize(14);
       doc.text('Detalle de Interpase ' + (it.id || it.numero || ''), 14, 16);
       doc.setFontSize(10);
-      doc.text(`Fecha: ${it.fecha || it.fechaCreacion || '-'}   |   Estado: ${it.estado || '-'}`, 14, 24);
+      doc.text(`Fecha: ${it.fechaCreacion || it.fecha || '-'}   |   Estado: ${it.estado || '-'}`, 14, 24);
       doc.text(`Origen: ${it.origenNombre || it.origen || '-'}   →   Destino: ${it.destinoNombre || it.destino || '-'}`, 14, 30);
       doc.autoTable({
         startY: 36,
         head: [['Producto', 'Cantidad', 'Precio Unit.', 'Subtotal']],
         body: getItems(it).map(x => [
           x.nombre || x.producto || '-',
-          `${Number(x.cantidad || 0)} ${x.unidad || ''}`,
+          `${parseNum(x.cantidad)} ${x.unidad || ''}`,
           fmtMoney(x.precioUnitario),
-          fmtMoney(x.subtotal || (Number(x.cantidad||0)*Number(x.precioUnitario||0)))
+          fmtMoney(x.subtotal || (parseNum(x.cantidad)*parseNum(x.precioUnitario)))
         ]),
         styles: { fontSize: 9 }
       });
@@ -467,21 +633,30 @@
         allInterpases = Array.isArray(data.interpases) ? data.interpases : [];
         allSucursales = Array.isArray(data.sucursales) ? data.sucursales : [];
 
+        if (!force && !autoRefreshedEmpty && allInterpases.length === 0) {
+          autoRefreshedEmpty = true;
+          btn.disabled = false;
+          return loadData(true);
+        }
+
         const names = new Set();
-        allSucursales.forEach(s => { if (s && s.nombre) names.add(s.nombre); });
+        const sectors = new Set();
+        allSucursales.forEach(s => { if (s && s.nombre && s.rol !== 'ADMIN') names.add(s.nombre); });
         allInterpases.forEach(it => {
           if (it.origenNombre) names.add(it.origenNombre);
           if (it.destinoNombre) names.add(it.destinoNombre);
+          sectors.add(getSector(it));
         });
         const sorted = Array.from(names).sort();
-        const fillSel = (id) => {
+        const fillSel = (id, arr, emptyLabel) => {
           const sel = document.getElementById(id);
           const prev = sel.value;
-          sel.innerHTML = '<option value="">Todas</option>' + sorted.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+          sel.innerHTML = `<option value="">${emptyLabel}</option>` + arr.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
           sel.value = prev;
         };
-        fillSel('f-origen');
-        fillSel('f-destino');
+        fillSel('f-origen', sorted, 'Todas');
+        fillSel('f-destino', sorted, 'Todas');
+        fillSel('f-sector', Array.from(sectors).sort(), 'Todos');
         renderAll();
       } catch (e) {
         document.getElementById('status-count').textContent = 'No se pudieron cargar los datos. Intente actualizar.';

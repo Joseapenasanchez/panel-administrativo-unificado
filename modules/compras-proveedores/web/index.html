@@ -425,28 +425,38 @@
     }
 
     async function loadAll() {
-      const [sR, prR, cR, pgR] = await Promise.all([
-        sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre'),
-        sb.from('compras_proveedores_saldos').select('*').order('nombre'),
-        sb.from('compras_comprobantes').select('*').eq('estado', 'activa').order('fecha', { ascending: false }).limit(1000),
-        sb.from('compras_pagos').select('*').eq('estado', 'aplicado').order('fecha', { ascending: false }).limit(300)
-      ]);
-      sucursales = sR.data || [];
-      proveedores = prR.data || [];
-      compras = cR.data || [];
-      pagos = pgR.data || [];
+      const sg = document.getElementById('sucursales-grid');
+      try {
+        if (!window.supabase) throw new Error('No se pudo cargar la librería de conexión. Verifique su conexión a internet y presione Actualizar.');
+        const [sR, prR, cR, pgR] = await Promise.all([
+          sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre'),
+          sb.from('compras_proveedores_saldos').select('*').order('nombre'),
+          sb.from('compras_comprobantes').select('*').eq('estado', 'activa').order('fecha', { ascending: false }).limit(1000),
+          sb.from('compras_pagos').select('*').eq('estado', 'aplicado').order('fecha', { ascending: false }).limit(300)
+        ]);
+        const firstErr = sR.error || prR.error || cR.error || pgR.error;
+        if (firstErr) throw firstErr;
+        sucursales = sR.data || [];
+        proveedores = prR.data || [];
+        compras = cR.data || [];
+        pagos = pgR.data || [];
 
-      const fs = document.getElementById('f-suc');
-      const prevS = fs.value;
-      fs.innerHTML = '<option value="">Todas las sucursales</option>' + sucursales.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('');
-      fs.value = prevS;
+        const fs = document.getElementById('f-suc');
+        const prevS = fs.value;
+        fs.innerHTML = '<option value="">Todas las sucursales</option>' + sucursales.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('');
+        fs.value = prevS;
 
-      const fp = document.getElementById('f-prov');
-      const prevP = fp.value;
-      fp.innerHTML = '<option value="">Todos los proveedores</option>' + proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('');
-      fp.value = prevP;
+        const fp = document.getElementById('f-prov');
+        const prevP = fp.value;
+        fp.innerHTML = '<option value="">Todos los proveedores</option>' + proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('');
+        fp.value = prevP;
 
-      renderAll();
+        renderAll();
+      } catch (err) {
+        if (sg) {
+          sg.innerHTML = `<div class="col-span-full bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800"><strong>Error al cargar Compras:</strong> ${esc(err && err.message ? err.message : String(err))}</div>`;
+        }
+      }
     }
 
     function getFilteredCompras() {

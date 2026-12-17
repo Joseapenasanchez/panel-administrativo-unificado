@@ -34,23 +34,23 @@ window.ClientsView = {
 
     container.innerHTML = `
       <div class="space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h1 class="text-2xl font-bold text-slate-900">Mayoristas y Cuentas Corrientes</h1>
-            <p class="text-sm text-slate-500">Controlá saldos, límites de crédito, antigüedad de deuda y detalle por cliente</p>
+            <h1 class="text-xl font-bold text-slate-900">Clientes y Cuentas Corrientes</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Control de saldos, límites de crédito, antigüedad de deuda y detalle por cliente</p>
           </div>
-          <button onclick="ClientsView.openClientModal()" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm">
-            + Nuevo Mayorista
+          <button onclick="ClientsView.openClientModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm">
+            + Nuevo Cliente
           </button>
         </div>
 
         <!-- Buscador y filtros -->
-        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col md:flex-row gap-3 md:items-center justify-between">
+        <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col md:flex-row gap-3 md:items-center justify-between">
           <input type="text" value="${window.Utils.escapeHtml(this.searchQuery)}" oninput="ClientsView.searchQuery=this.value; ClientsView.render()" placeholder="Buscar por nombre, razón social, CUIT o teléfono..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
           <div class="flex flex-wrap gap-1.5">
             ${[
               ["todos", "Todos"],
-              ["excedidos", "🚨 Con alertas"],
+              ["excedidos", "Con alertas"],
               ["limite", "Excede límite"],
               ["mora", "En mora"],
               ["deudores", "Con saldo"],
@@ -62,10 +62,9 @@ window.ClientsView = {
 
         <!-- Lista de clientes -->
         ${filtered.length === 0 ? `
-          <div class="bg-white rounded-2xl p-10 border border-slate-200 text-center text-slate-500">
-            <div class="text-4xl mb-2">👥</div>
+          <div class="bg-white rounded-xl p-10 border border-slate-200 text-center text-slate-500">
             <p class="font-semibold text-slate-700">No hay clientes para mostrar</p>
-            <p class="text-xs mt-1">Creá tu primer mayorista para comenzar a registrar tiques y pagos.</p>
+            <p class="text-xs mt-1">Agregue su primer cliente para comenzar a registrar comprobantes y pagos.</p>
           </div>
         ` : `
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -116,9 +115,9 @@ window.ClientsView = {
 
                   <div class="flex flex-wrap gap-2">
                     <button onclick="ClientsView.openDetail(${c.id})" class="flex-1 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white">Ver Cuenta</button>
-                    <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white">💵 Pago</button>
-                    <button onclick="App.sendWhatsAppReminder(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl bg-green-100 hover:bg-green-200 text-green-800" title="Enviar saldo por WhatsApp">💬</button>
-                    <button onclick="ClientsView.openClientModal(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700" title="Editar cliente">✏️</button>
+                    <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white">Pago</button>
+                    <button onclick="App.sendWhatsAppReminder(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700" title="Enviar saldo por WhatsApp">WhatsApp</button>
+                    <button onclick="ClientsView.openClientModal(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700" title="Editar cliente">Editar</button>
                   </div>
                 </div>
               `;
@@ -208,12 +207,12 @@ window.ClientsView = {
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="App.navigate('scanner', { clientId: ${client.id} })" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold">📷 Cargar Tique</button>
-            <button onclick="App.openQuickPayment(${client.id})" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold">💵 Registrar Pago</button>
-            <button onclick="MovementsView.openAdjustmentModal(${client.id})" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold">📝 Nota Créd./Ajuste</button>
-            <button onclick="App.sendWhatsAppReminder(${client.id})" class="px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-semibold">💬 WhatsApp</button>
-            <button onclick="ReportsView.exportClientPDF(${client.id}, ClientsView.detailDateFrom, ClientsView.detailDateTo)" class="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold">📄 PDF</button>
-            <button onclick="ReportsView.exportExcel(${client.id}, ClientsView.detailDateFrom, ClientsView.detailDateTo)" class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold">📊 Excel</button>
+            <button onclick="App.navigate('scanner', { clientId: ${client.id} })" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold">+ Comprobante</button>
+            <button onclick="App.openQuickPayment(${client.id})" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">Registrar Pago</button>
+            <button onclick="MovementsView.openAdjustmentModal(${client.id})" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">Nota Créd. / Ajuste</button>
+            <button onclick="App.sendWhatsAppReminder(${client.id})" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">WhatsApp</button>
+            <button onclick="ReportsView.exportClientPDF(${client.id}, ClientsView.detailDateFrom, ClientsView.detailDateTo)" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">PDF</button>
+            <button onclick="ReportsView.exportExcel(${client.id}, ClientsView.detailDateFrom, ClientsView.detailDateTo)" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">Excel</button>
           </div>
         </div>
 
@@ -244,10 +243,10 @@ window.ClientsView = {
           <div class="px-5 pt-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex gap-4">
               <button onclick="ClientsView.detailTab='movimientos'; ClientsView.render()" class="pb-3 text-sm font-bold border-b-2 transition ${this.detailTab === "movimientos" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-800"}">
-                📒 Cuenta Corriente (${filteredMovs.length})
+                Cuenta Corriente (${filteredMovs.length})
               </button>
               <button onclick="ClientsView.detailTab='productos'; ClientsView.render()" class="pb-3 text-sm font-bold border-b-2 transition ${this.detailTab === "productos" ? "border-blue-600 text-blue-600" : "border-transparent text-slate-500 hover:text-slate-800"}">
-                📦 Qué es lo que más lleva (${topProducts.length})
+                Productos más llevados (${topProducts.length})
               </button>
             </div>
             ${this.detailTab === "movimientos" ? `
@@ -298,9 +297,9 @@ window.ClientsView = {
                         </td>
                         <td class="px-4 py-3 text-center whitespace-nowrap">
                           <div class="flex items-center justify-center gap-1.5">
-                            ${m.tipo === "tique" ? `<button onclick="ClientsView.viewMovementDetail(${m.id})" class="px-2 py-1 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold" title="Ver ítems y foto">🔍 Ver</button>` : ""}
-                            ${m.comprobante_path && m.tipo !== "tique" ? `<button onclick="ClientsView.viewComprobante('${window.Utils.escapeHtml(m.comprobante_path)}')" class="px-2 py-1 text-xs rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold" title="Ver comprobante">📎 Comprob.</button>` : ""}
-                            <button onclick="ClientsView.anularMovimiento(${m.id})" class="px-2 py-1 text-xs rounded-lg bg-slate-100 text-slate-500 hover:bg-rose-100 hover:text-rose-700" title="Anular movimiento">🗑️</button>
+                            ${m.tipo === "tique" ? `<button onclick="ClientsView.viewMovementDetail(${m.id})" class="px-2.5 py-1 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold" title="Ver ítems y foto">Ver</button>` : ""}
+                            ${m.comprobante_path && m.tipo !== "tique" ? `<button onclick="ClientsView.viewComprobante('${window.Utils.escapeHtml(m.comprobante_path)}')" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold" title="Ver comprobante">Comprob.</button>` : ""}
+                            <button onclick="ClientsView.anularMovimiento(${m.id})" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 text-slate-600 hover:bg-rose-100 hover:text-rose-700 font-semibold" title="Anular movimiento">Anular</button>
                           </div>
                         </td>
                       </tr>

@@ -10,12 +10,12 @@ window.ReportsView = {
     const activos = (clientes || []).filter((c) => c.activo !== false);
     container.innerHTML = `
       <div class="space-y-6">
-        <div>
-          <h1 class="text-2xl font-bold text-slate-900">Reportes y Exportación (PDF / Excel)</h1>
-          <p class="text-sm text-slate-500">Generá estados de cuenta profesionales por cliente o globales, filtrados por fecha, listos para imprimir o enviar</p>
+        <div class="pb-4 border-b border-slate-200">
+          <h1 class="text-xl font-bold text-slate-900">Reportes y Exportación (PDF / Excel)</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Estados de cuenta por cliente o consolidados, filtrados por fecha</p>
         </div>
 
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-5">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Cliente Mayorista</label>
@@ -44,11 +44,11 @@ window.ReportsView = {
           </div>
 
           <div class="flex flex-wrap gap-3 pt-2 border-t border-slate-100">
-            <button onclick="ReportsView.runPDF()" class="px-5 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-bold shadow-sm flex items-center gap-2">
-              📄 Exportar Estado de Cuenta en PDF
+            <button onclick="ReportsView.runPDF()" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-sm flex items-center gap-2">
+              Exportar Estado de Cuenta en PDF
             </button>
-            <button onclick="ReportsView.runExcel()" class="px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow-sm flex items-center gap-2">
-              📊 Exportar Libro Completo en Excel (.xlsx)
+            <button onclick="ReportsView.runExcel()" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm flex items-center gap-2">
+              Exportar Libro Completo en Excel (.xlsx)
             </button>
           </div>
         </div>

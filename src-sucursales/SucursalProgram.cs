@@ -14,7 +14,7 @@ namespace PanelAdministrativoUnificado
 {
     public class SucursalDrawerForm : Form
     {
-        public const int DRAWER_WIDTH = 440;
+        public const int DRAWER_WIDTH = 560;
         private readonly string _url;
         private readonly CoreWebView2Environment _env;
         private readonly Action<bool> _onVis;
@@ -28,6 +28,7 @@ namespace PanelAdministrativoUnificado
             Text = "Interpases — Acción Rápida";
             Icon = icon;
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
+            MinimumSize = new Size(500, 560);
             TopMost = true;
             ShowInTaskbar = false;
             BackColor = Color.FromArgb(15, 23, 42);
@@ -41,8 +42,9 @@ namespace PanelAdministrativoUnificado
         private void PositionRight()
         {
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(Math.Max(0, wa.Right - DRAWER_WIDTH), wa.Top);
-            Size = new Size(DRAWER_WIDTH, Math.Max(620, wa.Height));
+            int w = Math.Min(DRAWER_WIDTH, Math.Max(480, wa.Width - 40));
+            Location = new Point(Math.Max(wa.Left, wa.Right - w), wa.Top);
+            Size = new Size(w, Math.Max(600, wa.Height));
         }
 
         public async void ShowDrawer()

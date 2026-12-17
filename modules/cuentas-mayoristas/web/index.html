@@ -127,12 +127,12 @@
     <!-- Header Móvil -->
     <header class="lg:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow">
       <div class="flex items-center gap-2 font-bold text-sm">
-        <span>📒</span> <span>Cuentas Mayoristas</span>
+        <span>Cuentas Corrientes</span>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="App.navigate('reports')" class="px-2.5 py-1 text-xs rounded-lg bg-slate-800">📄</button>
-        <button onclick="App.navigate('settings')" class="px-2.5 py-1 text-xs rounded-lg bg-slate-800">⚙️</button>
-        <button onclick="App.logout()" class="px-2.5 py-1 text-xs rounded-lg bg-rose-600/80">Salir</button>
+        <button onclick="App.navigate('reports')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700">Reportes</button>
+        <button onclick="App.navigate('settings')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700">Ajustes</button>
+        <button onclick="App.logout()" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-700 hover:bg-slate-600">Salir</button>
       </div>
     </header>
 
@@ -149,11 +149,11 @@
 
     <!-- Barra Inferior Móvil -->
     <nav class="lg:hidden fixed bottom-0 left-0 right-0 bg-slate-900 border-t border-slate-800 grid grid-cols-5 z-30 text-[11px] font-semibold">
-      <button data-nav="dashboard" onclick="App.navigate('dashboard')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300"><span>📊</span>Inicio</button>
-      <button data-nav="scanner" onclick="App.navigate('scanner')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300"><span>📷</span>Tique IA</button>
-      <button data-nav="clients" onclick="App.navigate('clients')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300"><span>👥</span>Clientes</button>
-      <button data-nav="movements" onclick="App.navigate('movements')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300"><span>💵</span>Pagos</button>
-      <button data-nav="checks" onclick="App.navigate('checks')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300"><span>🧾</span>Cheques</button>
+      <button data-nav="dashboard" onclick="App.navigate('dashboard')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300">Inicio</button>
+      <button data-nav="scanner" onclick="App.navigate('scanner')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300">Comprobante</button>
+      <button data-nav="clients" onclick="App.navigate('clients')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300">Clientes</button>
+      <button data-nav="movements" onclick="App.navigate('movements')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300">Pagos</button>
+      <button data-nav="checks" onclick="App.navigate('checks')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-300">Cheques</button>
     </nav>
   </div>
 

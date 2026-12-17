@@ -13,15 +13,17 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
     body.express-mode aside { display: none !important; }
     body.express-mode #express-topbar { display: flex !important; }
-    body.express-mode main { padding: 10px 10px 16px 10px !important; }
+    body.express-mode main { padding: 14px 14px 20px 14px !important; }
     body.express-mode #nuevo-desktop-header { display: none !important; }
     body.express-mode #nuevo-desktop-bar { display: none !important; }
     body.express-mode #express-controls { display: block !important; }
     body.express-mode #cart-desktop-wrap { display: none !important; }
-    body.express-mode #cart-express-list { display: block !important; }
-    body.express-mode #scanner-grid { grid-template-columns: 1fr !important; gap: 8px !important; padding: 10px !important; }
-    body.express-mode #cart-footer-bar { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; padding: 12px !important; }
-    body.express-mode #btn-emitir-interpase { width: 100% !important; padding-top: 14px !important; padding-bottom: 14px !important; }
+    body.express-mode #cart-express-list { display: block !important; max-height: 46vh !important; }
+    body.express-mode #scanner-grid { grid-template-columns: 1fr !important; gap: 10px !important; padding: 12px !important; }
+    body.express-mode #scanner-input, body.express-mode #manual-search-input { padding: 10px 12px !important; font-size: 15px !important; }
+    body.express-mode #cart-footer-bar { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; padding: 14px !important; }
+    body.express-mode #nuevo-obs { width: 100% !important; }
+    body.express-mode #btn-emitir-interpase { width: 100% !important; padding-top: 13px !important; padding-bottom: 13px !important; }
     /* Fallback de impresión web más grande por si se usa fuera de la impresora nativa */
     #print-root { display: none; }
     @media print {
@@ -1393,27 +1395,37 @@
         expList.innerHTML = state.cart.map((it, idx) => {
           const sub = Math.round(it.cantidad * it.precioUnitario * 100) / 100;
           return `
-            <div class="p-3 space-y-2 hover:bg-slate-50/70">
-              <div class="flex items-start justify-between gap-2">
-                <div class="text-sm font-extrabold text-slate-900 leading-tight">${esc(it.nombre)}</div>
-                <button type="button" onclick="removeCartItem('nuevo', ${idx})" class="text-rose-500 hover:text-rose-700 font-extrabold text-sm px-1 cursor-pointer">✕</button>
-              </div>
+            <div class="p-3.5 space-y-2.5 bg-white hover:bg-slate-50/60">
               <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5">
-                  <button type="button" onclick="toggleCartUnit('nuevo', ${idx})"
-                    class="px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${it.unidad==='KG'?'bg-amber-100 text-amber-800':'bg-indigo-100 text-indigo-800'}">
-                    ${it.unidad}
-                  </button>
-                  <input type="number" step="${it.unidad==='KG'?'0.005':'1'}" min="0.001" value="${it.cantidad}"
-                    onchange="updateCartField('nuevo', ${idx}, 'cantidad', this.value)"
-                    class="w-20 text-right px-2 py-1.5 rounded-lg border border-slate-300 font-bold text-sm tabular-nums" />
-                  <span class="text-xs font-bold text-slate-400">× $</span>
+                <div class="text-sm font-bold text-slate-900 leading-snug truncate flex-1" title="${esc(it.nombre)}">${esc(it.nombre)}</div>
+                <button type="button" onclick="toggleCartUnit('nuevo', ${idx})"
+                  title="Cambiar entre KG y UN"
+                  class="px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer shrink-0 border ${it.unidad==='KG'?'bg-amber-50 text-amber-800 border-amber-200':'bg-blue-50 text-blue-800 border-blue-200'}">
+                  ${it.unidad}
+                </button>
+                <button type="button" onclick="removeCartItem('nuevo', ${idx})" title="Quitar artículo"
+                  class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 font-bold text-sm cursor-pointer shrink-0">✕</button>
+              </div>
+              <div class="grid grid-cols-12 gap-2.5 items-end">
+                <div class="col-span-4">
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Cant. (${it.unidad})</label>
+                  <input id="exp-qty-${idx}" type="number" step="${it.unidad==='KG'?'0.005':'1'}" min="0.001" value="${it.cantidad}"
+                    oninput="updateCartField('nuevo', ${idx}, 'cantidad', this.value, false)"
+                    onfocus="this.select()"
+                    class="w-full text-right px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none font-bold text-base tabular-nums" />
+                </div>
+                <div class="col-span-4">
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Precio ($)</label>
                   <input id="exp-price-${idx}" type="number" step="0.01" min="0" value="${it.precioUnitario}"
                     oninput="updateCartField('nuevo', ${idx}, 'precioUnitario', this.value, false)"
+                    onfocus="this.select()"
                     onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('scanner-input').focus(); }"
-                    class="w-24 text-right px-2 py-1.5 rounded-lg border ${it.precioUnitario>0?'border-slate-300':'border-amber-400 bg-amber-50'} font-bold text-sm tabular-nums" />
+                    class="w-full text-right px-2.5 py-2 rounded-lg border ${it.precioUnitario>0?'border-slate-300 bg-white':'border-amber-400 bg-amber-50'} focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none font-bold text-base tabular-nums" />
                 </div>
-                <div id="exp-sub-${idx}" class="text-sm font-extrabold text-indigo-700 tabular-nums shrink-0">${fmtMoney(sub)}</div>
+                <div class="col-span-4 text-right">
+                  <div class="text-[10px] font-bold uppercase text-slate-400 mb-1">Subtotal</div>
+                  <div id="exp-sub-${idx}" class="py-2 text-base font-extrabold text-blue-700 tabular-nums truncate">${fmtMoney(sub)}</div>
+                </div>
               </div>
             </div>`;
         }).join('');
@@ -1437,9 +1449,19 @@
         if (el) el.textContent = fmtMoney(sub);
         const elExp = document.getElementById(`exp-sub-${idx}`);
         if (elExp && ctx === 'nuevo') elExp.textContent = fmtMoney(sub);
-        const tot = list.reduce((a, x) => a + Math.round(x.cantidad * x.precioUnitario * 100) / 100, 0);
+        let kg = 0, un = 0, tot = 0;
+        list.forEach(x => {
+          tot += Math.round(x.cantidad * x.precioUnitario * 100) / 100;
+          if (x.unidad === 'KG') kg += x.cantidad; else un += x.cantidad;
+        });
         const tEl = document.getElementById(ctx === 'devolucion' ? 'dev-total-monto' : 'cart-total-monto');
         if (tEl) tEl.textContent = fmtMoney(tot);
+        if (ctx === 'nuevo') {
+          const kEl = document.getElementById('cart-total-kg');
+          const uEl = document.getElementById('cart-total-un');
+          if (kEl) kEl.textContent = kg.toFixed(3);
+          if (uEl) uEl.textContent = Number.isInteger(un) ? un : un.toFixed(2);
+        }
       }
     }
 
@@ -1699,8 +1721,8 @@
           <tr>
             <td class="px-3 py-2 font-bold">${esc(it.nombre)}</td>
             <td class="px-2 py-2 text-center"><button type="button" onclick="toggleCartUnit('devolucion',${idx})" class="px-2 py-0.5 rounded-full text-xs font-bold ${it.unidad==='KG'?'bg-amber-100 text-amber-800':'bg-indigo-100 text-indigo-800'} cursor-pointer">${it.unidad}</button></td>
-            <td class="px-2 py-2"><input type="number" step="${it.unidad==='KG'?'0.005':'1'}" value="${it.cantidad}" onchange="updateCartField('devolucion',${idx},'cantidad',this.value)" class="w-full text-right px-2 py-1 border rounded font-bold" /></td>
-            <td class="px-2 py-2"><input id="devolucion-price-${idx}" type="number" step="0.01" value="${it.precioUnitario}" oninput="updateCartField('devolucion',${idx},'precioUnitario',this.value,false)" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('dev-scanner-input').focus();}" class="w-full text-right px-2 py-1 border rounded font-bold" /></td>
+            <td class="px-2 py-2"><input type="number" step="${it.unidad==='KG'?'0.005':'1'}" value="${it.cantidad}" oninput="updateCartField('devolucion',${idx},'cantidad',this.value,false)" onfocus="this.select()" class="w-full min-w-[84px] text-right px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold tabular-nums" /></td>
+            <td class="px-2 py-2"><input id="devolucion-price-${idx}" type="number" step="0.01" value="${it.precioUnitario}" oninput="updateCartField('devolucion',${idx},'precioUnitario',this.value,false)" onfocus="this.select()" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('dev-scanner-input').focus();}" class="w-full min-w-[96px] text-right px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold tabular-nums" /></td>
             <td id="devolucion-sub-${idx}" class="px-3 py-2 text-right font-bold">${fmtMoney(sub)}</td>
             <td class="px-2 py-2 text-center"><button type="button" onclick="removeCartItem('devolucion',${idx})" class="text-rose-500 font-bold cursor-pointer">✕</button></td>
           </tr>`;

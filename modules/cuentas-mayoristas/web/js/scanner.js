@@ -140,8 +140,8 @@ window.ScannerView = {
               </div>
 
               <div class="pt-2 flex flex-col sm:flex-row gap-3">
-                <button id="btn-confirm-ticket" onclick="ScannerView.confirmAndSave()" class="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm shadow-md transition">
-                  ✅ Confirmar y Sumar a la Cuenta Corriente
+                <button id="btn-confirm-ticket" onclick="ScannerView.confirmAndSave()" class="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm shadow-sm transition">
+                  Confirmar y Sumar a la Cuenta Corriente
                 </button>
               </div>
             </div>
@@ -178,7 +178,7 @@ window.ScannerView = {
         img.classList.remove("hidden");
         img.src = compressed.base64;
       }
-      window.Utils.toast("Imagen lista. Tocá 'Leer tique con IA' para extraer los datos.", "info");
+      window.Utils.toast("Imagen cargada. Presione 'Extraer datos del comprobante' para completar el formulario.", "info");
     } catch (err) {
       window.Utils.toast("No se pudo leer el archivo seleccionado: " + err.message, "error");
     }
@@ -200,7 +200,7 @@ window.ScannerView = {
     const btn = document.getElementById("btn-run-ai");
     const statusBox = document.getElementById("scanner-ai-status");
     btn.disabled = true;
-    btn.innerHTML = `<span class="animate-spin inline-block">⏳</span> Analizando tique con Google Gemini...`;
+    btn.textContent = "Extrayendo datos del comprobante...";
     statusBox.className = "text-xs rounded-xl p-3 bg-blue-50 text-blue-800 border border-blue-200";
     statusBox.textContent = "Leyendo productos, fecha, cantidades y montos...";
     statusBox.classList.remove("hidden");

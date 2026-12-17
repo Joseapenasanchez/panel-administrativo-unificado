@@ -47,9 +47,9 @@ namespace PanelAdministrativoInstaller
 
             Label sub = new Label
             {
-                Text = "Tesorería · Frigorífico · Auditoría · Cuentas Corrientes · Personal · Interpases",
+                Text = "Tesorería · Frigorífico · Auditoría · Compras · Cuentas Corrientes · Personal · Interpases",
                 ForeColor = Color.FromArgb(148, 163, 184),
-                Font = new Font("Segoe UI", 8.8f, FontStyle.Regular),
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Regular),
                 AutoSize = true,
                 Location = new Point(22, 50)
             };
@@ -138,15 +138,13 @@ namespace PanelAdministrativoInstaller
         public static void ExecuteCoreInstall(bool autoStart, bool createShortcuts, bool launchAfter, Action<int, string> onProgress)
         {
             if (onProgress != null) onProgress(10, "Cerrando instancias previas...");
-            StopProcessByName("PanelAdministrativoUnificado");
-            StopProcessByName("CuentasMayoristas");
-            StopProcessByName("SistemaInterpases");
-            Thread.Sleep(900);
+            StopProcessesRobust(new[] { "PanelAdministrativoUnificado", "CuentasMayoristas", "SistemaInterpases" });
 
             string installDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "PanelAdministrativoUnificado");
             Directory.CreateDirectory(installDir);
+            CleanupOldFiles(installDir);
 
             if (onProgress != null) onProgress(35, "Extrayendo aplicación y módulos...");
             string tmpZip = Path.Combine(Path.GetTempPath(), "pau_payload_" + Guid.NewGuid().ToString("N") + ".zip");
@@ -160,8 +158,11 @@ namespace PanelAdministrativoInstaller
             {
                 using (ZipArchive archive = ZipFile.OpenRead(tmpZip))
                 {
+                    int totalEntries = Math.Max(1, archive.Entries.Count);
+                    int idx = 0;
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
+                        idx++;
                         string destPath = Path.Combine(installDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
                         if (string.IsNullOrEmpty(entry.Name))
                         {
@@ -170,7 +171,12 @@ namespace PanelAdministrativoInstaller
                         else
                         {
                             Directory.CreateDirectory(Path.GetDirectoryName(destPath));
-                            entry.ExtractToFile(destPath, true);
+                            SafeExtractEntry(entry, destPath);
+                        }
+                        if (onProgress != null && idx % 15 == 0)
+                        {
+                            int pct = 35 + (int)((idx * 38.0) / totalEntries);
+                            onProgress(pct, "Extrayendo archivos (" + idx + "/" + totalEntries + ")...");
                         }
                     }
                 }
@@ -251,17 +257,102 @@ namespace PanelAdministrativoInstaller
             Application.DoEvents();
         }
 
-        private static void StopProcessByName(string name)
+        private static void StopProcessesRobust(string[] names)
+        {
+            int myPid = Process.GetCurrentProcess().Id;
+            foreach (string name in names)
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "taskkill.exe",
+                        Arguments = "/F /T /IM \"" + name + ".exe\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    using (var tk = Process.Start(psi))
+                    {
+                        if (tk != null) tk.WaitForExit(3500);
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    var procs = Process.GetProcessesByName(name);
+                    foreach (var p in procs)
+                    {
+                        if (p.Id == myPid) continue;
+                        try { p.Kill(); p.WaitForExit(3000); } catch { }
+                    }
+                }
+                catch { }
+            }
+
+            // Esperar hasta 5s a que Windows libere completamente los handles de los ejecutables
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                bool anyAlive = false;
+                foreach (string name in names)
+                {
+                    try
+                    {
+                        var procs = Process.GetProcessesByName(name);
+                        foreach (var p in procs)
+                        {
+                            if (p.Id != myPid && !p.HasExited) { anyAlive = true; break; }
+                        }
+                    }
+                    catch { }
+                }
+                if (!anyAlive) break;
+                Thread.Sleep(250);
+            }
+            Thread.Sleep(500);
+        }
+
+        private static void CleanupOldFiles(string rootDir)
         {
             try
             {
-                var procs = Process.GetProcessesByName(name);
-                foreach (var p in procs)
+                foreach (string f in Directory.GetFiles(rootDir, "*.old_*", SearchOption.AllDirectories))
                 {
-                    try { p.Kill(); p.WaitForExit(3000); } catch { }
+                    try { File.Delete(f); } catch { }
                 }
             }
             catch { }
+        }
+
+        private static void SafeExtractEntry(ZipArchiveEntry entry, string destPath)
+        {
+            Exception lastEx = null;
+            for (int i = 0; i < 6; i++)
+            {
+                try
+                {
+                    entry.ExtractToFile(destPath, true);
+                    return;
+                }
+                catch (IOException ex) { lastEx = ex; }
+                catch (UnauthorizedAccessException ex) { lastEx = ex; }
+
+                // En Windows, renombrar un .exe/.dll bloqueado permite escribir la versión nueva en su lugar
+                if (i >= 2 && File.Exists(destPath))
+                {
+                    try
+                    {
+                        string backup = destPath + ".old_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                        File.Move(destPath, backup);
+                        entry.ExtractToFile(destPath, true);
+                        return;
+                    }
+                    catch { }
+                }
+                Thread.Sleep(350);
+            }
+            throw lastEx ?? new IOException("No se pudo actualizar el archivo: " + destPath);
         }
 
         private static void CreateShortcut(string lnkPath, string targetPath, string workingDir, string iconPath, string desc)

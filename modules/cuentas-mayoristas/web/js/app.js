@@ -390,13 +390,13 @@ window.App = {
 
     container.innerHTML = `
       <div class="space-y-6 max-w-4xl">
-        <div>
-          <h1 class="text-2xl font-bold text-slate-900">Configuración, IA y Respaldos</h1>
-          <p class="text-sm text-slate-500">Ajustá alertas, tu API Key de Google Gemini, el agente de segundo plano de Windows y copias de seguridad</p>
+        <div class="pb-4 border-b border-slate-200">
+          <h1 class="text-xl font-bold text-slate-900">Configuración y Respaldos</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Parámetros del módulo, alertas de cobranza, cuentas autorizadas y copias de seguridad</p>
         </div>
 
         <!-- Datos del negocio y alertas -->
-        <form id="form-settings" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+        <form id="form-settings" class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
           <h2 class="font-bold text-slate-800 text-base">Datos del Negocio y Reglas de Alertas</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="sm:col-span-2">
@@ -421,16 +421,16 @@ window.App = {
             </div>
           </div>
           <div class="flex flex-wrap gap-3 pt-2">
-            <button type="submit" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold">Guardar Configuración</button>
-            <button type="button" onclick="App.requestBrowserNotifications()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-sm font-semibold">🔔 Activar Notificaciones del Navegador</button>
+            <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold">Guardar Configuración</button>
+            <button type="button" onclick="App.requestBrowserNotifications()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold">Activar Notificaciones</button>
           </div>
         </form>
 
         <!-- Equipo / Cuentas autorizadas (Multi-PC) -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
           <div>
-            <h2 class="font-bold text-slate-800 text-base">👥 Equipo y PCs con Acceso Compartido en Vivo</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Todas las cuentas listadas abajo comparten exactamente los mismos clientes, tiques, pagos, cheques y fotos en tiempo real.</p>
+            <h2 class="font-bold text-slate-800 text-sm">Equipo y Cuentas con Acceso Compartido</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Las cuentas listadas abajo comparten los mismos clientes, comprobantes, pagos y cheques.</p>
           </div>
           <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
             ${equipo.length === 0 ? `<div class="p-3 text-xs text-slate-400">Sin miembros cargados.</div>` : equipo.map((m) => `
@@ -449,48 +449,47 @@ window.App = {
           </div>
         </div>
 
-        <!-- API Key de Google Gemini -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-3">
-          <h2 class="font-bold text-slate-800 text-base">✨ Motor de IA para Lectura de Tiques (Google Gemini)</h2>
+        <!-- Clave de Lectura de Comprobantes -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
+          <h2 class="font-bold text-slate-800 text-sm">Clave para Lectura Automática de Comprobantes</h2>
           <p class="text-xs text-slate-600">
-            Obtené tu API Key gratuita en <a href="https://aistudio.google.com/apikey" target="_blank" class="text-blue-600 font-semibold underline">Google AI Studio (aistudio.google.com/apikey)</a>.
-            Podés guardarla acá en este dispositivo (para empezar al instante) o cargarla una sola vez como secreto <code>GEMINI_API_KEY</code> en Supabase Edge Functions para que funcione automáticamente en tu PC y celulares sin ingresarla en cada uno.
+            Configure la clave del servicio de reconocimiento de imágenes para extraer automáticamente datos de comprobantes y cheques.
           </p>
           <div class="flex flex-col sm:flex-row gap-2">
-            <input type="password" id="cfg-gemini-key" value="${window.Utils.escapeHtml(savedGeminiKey)}" placeholder="Pegá tu clave AIzaSy..." class="flex-1 px-3 py-2.5 text-sm border border-slate-300 rounded-xl">
-            <button onclick="App.saveGeminiKey()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold">Guardar Key</button>
+            <input type="password" id="cfg-gemini-key" value="${window.Utils.escapeHtml(savedGeminiKey)}" placeholder="Clave de servicio..." class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl">
+            <button onclick="App.saveGeminiKey()" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">Guardar Clave</button>
           </div>
         </div>
 
-        <!-- Agente de Windows en Segundo Plano y Respaldos -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+        <!-- Servicio de Respaldos -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
           <div class="flex items-center justify-between flex-wrap gap-2">
-            <h2 class="font-bold text-slate-800 text-base">🖥️ Agente en Segundo Plano de Windows y Respaldos Diarios</h2>
-            <span class="px-3 py-1 rounded-full text-xs font-bold ${agent?.running ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}">
-              ${agent?.running ? "● Conectado en esta PC" : "No detectado en este dispositivo"}
+            <h2 class="font-bold text-slate-800 text-sm">Servicio Local y Respaldos Diarios</h2>
+            <span class="px-3 py-1 rounded-full text-xs font-semibold ${agent?.running ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}">
+              ${agent?.running ? "Activo en este equipo" : "No detectado"}
             </span>
           </div>
 
           ${agent?.running ? `
-            <div class="text-xs bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-emerald-900 space-y-1">
-              <div><b>Estado:</b> Corriendo en la bandeja del sistema (junto al reloj de Windows).</div>
-              <div><b>Sesión sincronizada:</b> ${window.Utils.escapeHtml(agent.email || "Pendiente")}</div>
-              <div><b>Último respaldo local (BD + fotos):</b> ${window.Utils.escapeHtml(agent.last_backup || "Todavía no ejecutado hoy")}</div>
+            <div class="text-xs bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-700 space-y-1">
+              <div><b>Estado:</b> Servicio local en ejecución.</div>
+              <div><b>Sesión:</b> ${window.Utils.escapeHtml(agent.email || "Pendiente")}</div>
+              <div><b>Último respaldo local:</b> ${window.Utils.escapeHtml(agent.last_backup || "Todavía no ejecutado hoy")}</div>
               <div><b>Carpeta de respaldos:</b> <code>${window.Utils.escapeHtml(agent.backup_dir || "")}</code></div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button onclick="App.runAgentAlerts()" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold">🔔 Probar Alerta de Escritorio Ahora</button>
-              <button onclick="App.runAgentBackup()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold">💾 Ejecutar Respaldo Local (BD + Fotos) Ahora</button>
+              <button onclick="App.runAgentAlerts()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">Probar Alerta de Escritorio</button>
+              <button onclick="App.runAgentBackup()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold">Ejecutar Respaldo Local Ahora</button>
             </div>
           ` : `
             <p class="text-xs text-slate-600">
-              Si estás desde el celular o abriste el archivo sin el agente, podés igualmente descargar un respaldo completo manual abajo. En tu PC con Windows, ejecutá <code>windows-agent\\Instalar-Inicio-Automatico.bat</code> para que corra siempre en segundo plano al encender la PC, tire notificaciones nativas de Windows y haga copias de seguridad diarias automáticas de la base de datos y fotos.
+              Puede descargar un respaldo completo manual de los datos en formato JSON desde el botón inferior.
             </p>
           `}
 
           <div class="pt-2 border-t border-slate-100">
-            <button onclick="App.downloadManualBackup()" class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">
-              ⬇️ Descargar Respaldo Completo de Datos (.json)
+            <button onclick="App.downloadManualBackup()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">
+              Descargar Respaldo Completo (.json)
             </button>
           </div>
         </div>

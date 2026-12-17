@@ -26,12 +26,12 @@ window.ChecksView = {
 
     container.innerHTML = `
       <div class="space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h1 class="text-2xl font-bold text-slate-900">Cartera de Cheques</h1>
-            <p class="text-sm text-slate-500">Seguí fechas de depósito, alertas de vencimiento y revertí automáticamente en cuenta corriente si un cheque es rechazado</p>
+            <h1 class="text-xl font-bold text-slate-900">Cartera de Cheques</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Seguimiento de fechas de depósito, vencimientos y reversión automática por rechazo</p>
           </div>
-          <button onclick="MovementsView.openPaymentModal()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-sm">
+          <button onclick="MovementsView.openPaymentModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm">
             + Cargar Pago con Cheque
           </button>
         </div>
@@ -117,7 +117,7 @@ window.ChecksView = {
                       </td>
                       <td class="px-4 py-3 text-right whitespace-nowrap">
                         <div class="flex justify-end gap-1.5">
-                          ${ch.comprobante_path ? `<button onclick="ClientsView.viewComprobante('${window.Utils.escapeHtml(ch.comprobante_path)}')" class="px-2 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200">📎</button>` : ""}
+                          ${ch.comprobante_path ? `<button onclick="ClientsView.viewComprobante('${window.Utils.escapeHtml(ch.comprobante_path)}')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">Adjunto</button>` : ""}
                           <button onclick="ChecksView.openStatusModal(${ch.id})" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Cambiar estado</button>
                         </div>
                       </td>
@@ -152,7 +152,7 @@ window.ChecksView = {
               <option value="depositado" ${ch.estado === "depositado" ? "selected" : ""}>Depositado en banco</option>
               <option value="cobrado" ${ch.estado === "cobrado" ? "selected" : ""}>Cobrado / Acreditado</option>
               <option value="entregado" ${ch.estado === "entregado" ? "selected" : ""}>Entregado a proveedor</option>
-              <option value="rechazado" ${ch.estado === "rechazado" ? "selected" : ""}>⚠️ Rechazado (vuelve a cargar deuda al cliente)</option>
+              <option value="rechazado" ${ch.estado === "rechazado" ? "selected" : ""}>Rechazado (vuelve a cargar deuda al cliente)</option>
             </select>
           </div>
           <div id="chq-rechazo-box" class="${ch.estado === "rechazado" ? "" : "hidden"} bg-rose-50 border border-rose-200 p-3.5 rounded-xl space-y-2">

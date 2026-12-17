@@ -40,72 +40,71 @@ window.DashboardView = {
     container.innerHTML = `
       <div class="space-y-6">
         <!-- Encabezado y accesos rápidos -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h1 class="text-2xl font-bold text-slate-900">Panel de Control</h1>
-            <p class="text-sm text-slate-500">Resumen de cuentas corrientes, alertas de cobro y productos más vendidos</p>
+            <h1 class="text-xl font-bold text-slate-900">Resumen General — Cuentas Corrientes</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Resumen de cuentas corrientes de clientes, alertas de cobro y productos más vendidos</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="App.navigate('scanner')" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2 transition">
-              <span>📷</span> Cargar Tique con IA
+            <button onclick="App.navigate('scanner')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm transition">
+              + Cargar Comprobante
             </button>
-            <button onclick="App.openQuickPayment()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2 transition">
-              <span>💵</span> Registrar Pago
+            <button onclick="App.openQuickPayment()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-sm transition">
+              Registrar Pago
             </button>
           </div>
         </div>
 
         <!-- Buscador rápido de cliente -->
-        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
-          <div class="text-xs font-bold text-slate-600 whitespace-nowrap px-1">⚡ Acceso rápido:</div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+          <div class="text-xs font-semibold uppercase text-slate-500 whitespace-nowrap px-1">Acceso rápido:</div>
           <select id="dash-quick-client" onchange="if(this.value) App.openClientDetail(Number(this.value))" class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
-            <option value="">Elegí un mayorista para ver su cuenta corriente al instante...</option>
-            ${activos.map((c) => `<option value="${c.id}">${window.Utils.escapeHtml(c.nombre)} — Saldo: ${window.Utils.formatMoney(c.saldo_actual, sym)}${c.excede_limite ? " ⚠️ EXCEDE LÍMITE" : ""}</option>`).join("")}
+            <option value="">Seleccione un cliente para ver su cuenta corriente...</option>
+            ${activos.map((c) => `<option value="${c.id}">${window.Utils.escapeHtml(c.nombre)} — Saldo: ${window.Utils.formatMoney(c.saldo_actual, sym)}${c.excede_limite ? " [EXCEDE LÍMITE]" : ""}</option>`).join("")}
           </select>
         </div>
 
         <!-- KPIs -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-            <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Deuda Total a Cobrar</div>
-            <div class="mt-2 text-2xl font-bold text-slate-900">${window.Utils.formatMoney(deudaTotal, sym)}</div>
-            <div class="mt-1 text-xs text-slate-500">${activos.filter(c => Number(c.saldo_actual) > 0).length} clientes con saldo${saldoAFavorTotal > 0 ? ` · <span class="text-emerald-700 font-semibold">A favor: ${window.Utils.formatMoney(saldoAFavorTotal, sym)}</span>` : ""}</div>
+          <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Deuda Total a Cobrar</div>
+            <div class="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">${window.Utils.formatMoney(deudaTotal, sym)}</div>
+            <div class="mt-1 text-[11px] text-slate-500">${activos.filter(c => Number(c.saldo_actual) > 0).length} clientes con saldo${saldoAFavorTotal > 0 ? ` · <span class="text-emerald-700 font-semibold">A favor: ${window.Utils.formatMoney(saldoAFavorTotal, sym)}</span>` : ""}</div>
           </div>
 
-          <div class="bg-white rounded-2xl p-5 border ${excedidos.length > 0 ? "border-rose-300 bg-rose-50/40" : "border-slate-200"} shadow-sm cursor-pointer hover:shadow transition" onclick="App.navigate('clients', { filter: 'excedidos' })">
-            <div class="text-xs font-semibold uppercase tracking-wide ${excedidos.length > 0 ? "text-rose-700" : "text-slate-500"}">Exceden Límite / En Mora</div>
-            <div class="mt-2 flex items-baseline gap-2">
-              <span class="text-2xl font-bold ${excedidos.length > 0 || enMora.length > 0 ? "text-rose-600" : "text-emerald-600"}">${excedidos.length}</span>
+          <div class="bg-white rounded-xl p-4 border ${excedidos.length > 0 ? "border-rose-300 bg-rose-50/40" : "border-slate-200"} shadow-sm cursor-pointer hover:shadow transition" onclick="App.navigate('clients', { filter: 'excedidos' })">
+            <div class="text-[11px] font-semibold uppercase tracking-wide ${excedidos.length > 0 ? "text-rose-700" : "text-slate-500"}">Exceden Límite / En Mora</div>
+            <div class="mt-1.5 flex items-baseline gap-2">
+              <span class="text-2xl font-bold ${excedidos.length > 0 || enMora.length > 0 ? "text-rose-600" : "text-slate-900"}">${excedidos.length}</span>
               <span class="text-xs text-slate-500">límite</span>
               <span class="text-slate-300">|</span>
-              <span class="text-2xl font-bold ${enMora.length > 0 ? "text-amber-600" : "text-emerald-600"}">${enMora.length}</span>
+              <span class="text-2xl font-bold ${enMora.length > 0 ? "text-amber-600" : "text-slate-900"}">${enMora.length}</span>
               <span class="text-xs text-slate-500">mora</span>
             </div>
-            <div class="mt-1 text-xs text-slate-500">Clic para ver clientes con alertas</div>
+            <div class="mt-1 text-[11px] text-slate-500">Clic para ver clientes con alertas</div>
           </div>
 
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-            <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Facturado vs Cobrado (Mes)</div>
-            <div class="mt-2 text-lg font-bold text-blue-700">${window.Utils.formatMoney(facturadoMes, sym)}</div>
-            <div class="text-xs font-semibold text-emerald-700">Cobrado: ${window.Utils.formatMoney(cobradoMes, sym)}</div>
+          <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Facturado vs Cobrado (Mes)</div>
+            <div class="mt-1.5 text-lg font-bold text-blue-700 tabular-nums">${window.Utils.formatMoney(facturadoMes, sym)}</div>
+            <div class="text-xs font-semibold text-emerald-700 tabular-nums">Cobrado: ${window.Utils.formatMoney(cobradoMes, sym)}</div>
           </div>
 
-          <div class="bg-white rounded-2xl p-5 border ${chequesPorVencer.length > 0 ? "border-amber-300 bg-amber-50/40" : "border-slate-200"} shadow-sm cursor-pointer hover:shadow transition" onclick="App.navigate('checks')">
-            <div class="text-xs font-semibold uppercase tracking-wide ${chequesPorVencer.length > 0 ? "text-amber-700" : "text-slate-500"}">Cheques Próximos a Cobrar</div>
-            <div class="mt-2 text-2xl font-bold ${chequesPorVencer.length > 0 ? "text-amber-600" : "text-slate-900"}">${chequesPorVencer.length}</div>
-            <div class="mt-1 text-xs text-slate-500">En cartera próximos ${diasAvisoCheque} días o vencidos</div>
+          <div class="bg-white rounded-xl p-4 border ${chequesPorVencer.length > 0 ? "border-amber-300 bg-amber-50/40" : "border-slate-200"} shadow-sm cursor-pointer hover:shadow transition" onclick="App.navigate('checks')">
+            <div class="text-[11px] font-semibold uppercase tracking-wide ${chequesPorVencer.length > 0 ? "text-amber-700" : "text-slate-500"}">Cheques Próximos a Cobrar</div>
+            <div class="mt-1.5 text-2xl font-bold ${chequesPorVencer.length > 0 ? "text-amber-600" : "text-slate-900"}">${chequesPorVencer.length}</div>
+            <div class="mt-1 text-[11px] text-slate-500">En cartera próximos ${diasAvisoCheque} días o vencidos</div>
           </div>
         </div>
 
         <!-- Centro de Alertas Activas -->
         ${totalAlertas > 0 ? `
-          <div class="bg-white rounded-2xl border border-rose-200 shadow-sm overflow-hidden">
-            <div class="px-5 py-3.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
+          <div class="bg-white rounded-xl border border-rose-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-3 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
               <div class="flex items-center gap-2">
-                <span class="text-lg">🚨</span>
                 <h2 class="font-bold text-rose-900 text-sm">Alertas Activas de Cobranza y Vencimientos (${totalAlertas})</h2>
               </div>
-              <span class="text-xs text-rose-700 font-medium">No bloquean la carga de nuevos tiques</span>
+              <span class="text-xs text-rose-700 font-medium">No bloquean la carga de nuevos comprobantes</span>
             </div>
             <div class="divide-y divide-slate-100 max-h-72 overflow-y-auto">
               ${excedidos.map((c) => {
@@ -113,14 +112,14 @@ window.DashboardView = {
                 return `
                   <div class="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-rose-50/40">
                     <div>
-                      <span class="inline-block px-2 py-0.5 text-xs font-bold rounded-full bg-rose-100 text-rose-800 mr-2">EXCEDE LÍMITE</span>
+                      <span class="inline-block px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-100 text-rose-800 mr-2">EXCEDE LÍMITE</span>
                       <span class="font-semibold text-slate-900">${window.Utils.escapeHtml(c.nombre)}</span>
                       <span class="text-xs text-slate-600 ml-2">Debe <b>${window.Utils.formatMoney(c.saldo_actual, sym)}</b> (Límite ${window.Utils.formatMoney(c.limite_credito, sym)} · +${window.Utils.formatMoney(exceso, sym)})</span>
                     </div>
                     <div class="flex gap-2">
-                      <button onclick="App.sendWhatsAppReminder(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-green-100 hover:bg-green-200 text-green-800" title="Enviar saldo por WhatsApp">💬 WhatsApp</button>
+                      <button onclick="App.sendWhatsAppReminder(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700" title="Enviar saldo por WhatsApp">WhatsApp</button>
                       <button onclick="App.openClientDetail(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">Ver cuenta</button>
-                      <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Registrar pago</button>
+                      <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Registrar pago</button>
                     </div>
                   </div>
                 `;
@@ -128,13 +127,13 @@ window.DashboardView = {
               ${enMora.map((c) => `
                 <div class="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-amber-50/40">
                   <div>
-                    <span class="inline-block px-2 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-800 mr-2">MORA ${c.dias_sin_pagar} DÍAS</span>
+                    <span class="inline-block px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 mr-2">MORA ${c.dias_sin_pagar} DÍAS</span>
                     <span class="font-semibold text-slate-900">${window.Utils.escapeHtml(c.nombre)}</span>
                     <span class="text-xs text-slate-600 ml-2">Saldo <b>${window.Utils.formatMoney(c.saldo_actual, sym)}</b> · Último pago: ${c.ultimo_pago_fecha ? window.Utils.formatDate(c.ultimo_pago_fecha) : "Sin pagos registrados"}</span>
                   </div>
                   <div class="flex gap-2">
                     <button onclick="App.openClientDetail(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">Ver cuenta</button>
-                    <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Cobrar</button>
+                    <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Cobrar</button>
                   </div>
                 </div>
               `).join("")}
@@ -143,7 +142,7 @@ window.DashboardView = {
                 return `
                   <div class="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-blue-50/40">
                     <div>
-                      <span class="inline-block px-2 py-0.5 text-xs font-bold rounded-full ${vencido ? "bg-rose-100 text-rose-800" : "bg-blue-100 text-blue-800"} mr-2">${vencido ? "CHEQUE VENCIDO" : "CHEQUE POR COBRAR"}</span>
+                      <span class="inline-block px-2 py-0.5 text-[11px] font-bold rounded-full ${vencido ? "bg-rose-100 text-rose-800" : "bg-blue-100 text-blue-800"} mr-2">${vencido ? "CHEQUE VENCIDO" : "CHEQUE POR COBRAR"}</span>
                       <span class="font-semibold text-slate-900">${window.Utils.escapeHtml(ch.clientes?.nombre || "Cliente")}</span>
                       <span class="text-xs text-slate-600 ml-2">#${window.Utils.escapeHtml(ch.numero_cheque)} (${window.Utils.escapeHtml(ch.banco)}) · <b>${window.Utils.formatMoney(ch.monto, sym)}</b> · Cobro: ${window.Utils.formatDate(ch.fecha_cobro)}</span>
                     </div>
@@ -154,9 +153,8 @@ window.DashboardView = {
             </div>
           </div>
         ` : `
-          <div class="bg-emerald-50 border border-emerald-200 rounded-2xl px-5 py-3.5 flex items-center gap-3 text-emerald-800 text-sm">
-            <span class="text-lg">✅</span>
-            <span><b>Todo al día:</b> Ningún cliente supera su límite de crédito ni registra alertas de mora o cheques por vencer hoy.</span>
+          <div class="bg-slate-100 border border-slate-200 rounded-xl px-5 py-3.5 flex items-center gap-3 text-slate-700 text-xs">
+            <span><b>Estado al día:</b> Ningún cliente supera su límite de crédito ni registra alertas de mora o cheques por vencer hoy.</span>
           </div>
         `}
 

@@ -27,10 +27,10 @@ window.MovementsView = {
 
     container.innerHTML = `
       <div class="space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h1 class="text-2xl font-bold text-slate-900">Pagos y Movimientos</h1>
-            <p class="text-sm text-slate-500">Registrá cobros en efectivo, cheques o transferencias, notas de crédito, devoluciones y ajustes</p>
+            <h1 class="text-xl font-bold text-slate-900">Pagos y Movimientos</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Cobros en efectivo, cheques o transferencias, notas de crédito, devoluciones y ajustes</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="MovementsView.openPaymentModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm">
@@ -57,7 +57,7 @@ window.MovementsView = {
                   </div>
                   <div class="flex items-center gap-2.5">
                     <span class="font-extrabold text-emerald-700">${window.Utils.formatMoney(p.amount, sym)}</span>
-                    <button onclick="MovementsView.approveTreasury('${p.id}')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Aprobar</button>
+                    <button onclick="MovementsView.approveTreasury('${p.id}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Aprobar</button>
                     <button onclick="MovementsView.rejectTreasury('${p.id}')" class="px-3 py-1.5 text-xs font-bold rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700">Rechazar</button>
                   </div>
                 </div>
@@ -478,7 +478,7 @@ window.MovementsView = {
     if (btn) btn.disabled = true;
     if (statusBox) {
       statusBox.className = "text-xs rounded-lg p-2.5 bg-blue-50 text-blue-800 border border-blue-200";
-      statusBox.textContent = "⏳ Leyendo comprobante de transferencia con IA (Gemini)...";
+      statusBox.textContent = "Leyendo datos del comprobante de transferencia...";
       statusBox.classList.remove("hidden");
     }
 
@@ -527,13 +527,13 @@ window.MovementsView = {
       const sym = window.AppState.config?.simbolo_moneda || "$";
       if (statusBox) {
         statusBox.className = "text-xs rounded-lg p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200";
-        statusBox.innerHTML = `✅ <b>Comprobante leído por IA:</b> ${res.monto ? `<b>${window.Utils.formatMoney(res.monto, sym)}</b>` : "Monto a revisar"}${res.banco ? ` · ${window.Utils.escapeHtml(res.banco)}` : ""}${res.numero_comprobante ? ` · #${window.Utils.escapeHtml(res.numero_comprobante)}` : ""}${res.cliente_sugerido ? `<br>Remitente detectado: <i>${window.Utils.escapeHtml(res.cliente_sugerido)}</i>` : ""}. Revisá los campos y guardá.`;
+        statusBox.innerHTML = `<b>Comprobante leído:</b> ${res.monto ? `<b>${window.Utils.formatMoney(res.monto, sym)}</b>` : "Monto a revisar"}${res.banco ? ` · ${window.Utils.escapeHtml(res.banco)}` : ""}${res.numero_comprobante ? ` · #${window.Utils.escapeHtml(res.numero_comprobante)}` : ""}${res.cliente_sugerido ? `<br>Remitente detectado: <i>${window.Utils.escapeHtml(res.cliente_sugerido)}</i>` : ""}. Revise los campos y guarde.`;
       }
-      window.Utils.toast("¡Datos del comprobante completados por IA!", "success");
+      window.Utils.toast("Datos del comprobante completados automáticamente.", "success");
     } catch (err) {
       if (statusBox) {
         statusBox.className = "text-xs rounded-lg p-2.5 bg-rose-50 text-rose-800 border border-rose-200";
-        statusBox.textContent = "❌ " + (err.message || "No se pudo leer el comprobante.");
+        statusBox.textContent = err.message || "No se pudo leer el comprobante.";
       }
       window.Utils.toast(err.message || "Error leyendo comprobante.", "error");
     } finally {
@@ -610,7 +610,7 @@ window.MovementsView = {
           </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="App.closeModal()" class="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-100 text-slate-700">Cancelar</button>
-            <button type="submit" class="px-5 py-2 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white">Guardar Movimiento</button>
+            <button type="submit" class="px-5 py-2 text-sm font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white">Guardar Movimiento</button>
           </div>
         </form>
       `

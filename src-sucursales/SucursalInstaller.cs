@@ -46,30 +46,33 @@ namespace SucursalInterpasesInstaller
             try
             {
                 _bar.Value = 15;
-                foreach (string p in new[] { "InterpasesSucursal", "SistemaInterpases" })
-                {
-                    foreach (var pr in Process.GetProcessesByName(p)) { try { pr.Kill(); pr.WaitForExit(2000); } catch { } }
-                }
-                Thread.Sleep(600);
+                StopProcessesRobust(new[] { "InterpasesSucursal", "SistemaInterpases" });
 
                 string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SistemaInterpasesApp");
                 Directory.CreateDirectory(dir);
+                CleanupOldFiles(dir);
                 _bar.Value = 45;
 
                 string tmp = Path.Combine(Path.GetTempPath(), "suc_payload_" + Guid.NewGuid().ToString("N") + ".zip");
                 using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload_sucursal.zip"))
                 using (FileStream fs = File.Create(tmp)) res.CopyTo(fs);
 
-                using (ZipArchive za = ZipFile.OpenRead(tmp))
+                try
                 {
-                    foreach (var en in za.Entries)
+                    using (ZipArchive za = ZipFile.OpenRead(tmp))
                     {
-                        string dst = Path.Combine(dir, en.FullName.Replace('/', Path.DirectorySeparatorChar));
-                        if (string.IsNullOrEmpty(en.Name)) Directory.CreateDirectory(dst);
-                        else { Directory.CreateDirectory(Path.GetDirectoryName(dst)); en.ExtractToFile(dst, true); }
+                        foreach (var en in za.Entries)
+                        {
+                            string dst = Path.Combine(dir, en.FullName.Replace('/', Path.DirectorySeparatorChar));
+                            if (string.IsNullOrEmpty(en.Name)) Directory.CreateDirectory(dst);
+                            else { Directory.CreateDirectory(Path.GetDirectoryName(dst)); SafeExtractEntry(en, dst); }
+                        }
                     }
                 }
-                try { File.Delete(tmp); } catch { }
+                finally
+                {
+                    try { File.Delete(tmp); } catch { }
+                }
 
                 string exe = Path.Combine(dir, "InterpasesSucursal.exe");
                 string ico = Path.Combine(dir, "assets", "app.ico");
@@ -105,6 +108,74 @@ namespace SucursalInterpasesInstaller
                 MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 _btn.Enabled = true;
             }
+        }
+
+        private static void StopProcessesRobust(string[] names)
+        {
+            int myPid = Process.GetCurrentProcess().Id;
+            foreach (string name in names)
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "taskkill.exe",
+                        Arguments = "/F /T /IM \"" + name + ".exe\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    using (var tk = Process.Start(psi)) { if (tk != null) tk.WaitForExit(3000); }
+                }
+                catch { }
+                foreach (var pr in Process.GetProcessesByName(name))
+                {
+                    if (pr.Id == myPid) continue;
+                    try { pr.Kill(); pr.WaitForExit(2500); } catch { }
+                }
+            }
+            for (int a = 0; a < 16; a++)
+            {
+                bool alive = false;
+                foreach (string n in names)
+                {
+                    foreach (var p in Process.GetProcessesByName(n))
+                    {
+                        if (p.Id != myPid && !p.HasExited) { alive = true; break; }
+                    }
+                }
+                if (!alive) break;
+                Thread.Sleep(250);
+            }
+            Thread.Sleep(400);
+        }
+
+        private static void CleanupOldFiles(string dir)
+        {
+            try { foreach (var f in Directory.GetFiles(dir, "*.old_*", SearchOption.AllDirectories)) { try { File.Delete(f); } catch { } } } catch { }
+        }
+
+        private static void SafeExtractEntry(ZipArchiveEntry entry, string destPath)
+        {
+            Exception lastEx = null;
+            for (int i = 0; i < 6; i++)
+            {
+                try { entry.ExtractToFile(destPath, true); return; }
+                catch (IOException ex) { lastEx = ex; }
+                catch (UnauthorizedAccessException ex) { lastEx = ex; }
+                if (i >= 2 && File.Exists(destPath))
+                {
+                    try
+                    {
+                        File.Move(destPath, destPath + ".old_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                        entry.ExtractToFile(destPath, true);
+                        return;
+                    }
+                    catch { }
+                }
+                Thread.Sleep(350);
+            }
+            throw lastEx ?? new IOException("No se pudo actualizar: " + destPath);
         }
     }
 
