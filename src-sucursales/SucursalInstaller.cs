@@ -166,12 +166,16 @@ namespace SucursalInterpasesInstaller
         private static void SafeExtractEntry(ZipArchiveEntry entry, string destPath)
         {
             Exception lastEx = null;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 10; i++)
             {
                 try { entry.ExtractToFile(destPath, true); return; }
                 catch (IOException ex) { lastEx = ex; }
                 catch (UnauthorizedAccessException ex) { lastEx = ex; }
-                if (i >= 2 && File.Exists(destPath))
+                if (i == 1 || i == 4)
+                {
+                    StopProcessesRobust(new[] { "InterpasesSucursal", "SistemaInterpases" });
+                }
+                if (i >= 1 && File.Exists(destPath))
                 {
                     try
                     {
@@ -181,7 +185,7 @@ namespace SucursalInterpasesInstaller
                     }
                     catch { }
                 }
-                Thread.Sleep(350);
+                Thread.Sleep(500);
             }
             throw lastEx ?? new IOException("No se pudo actualizar: " + destPath);
         }

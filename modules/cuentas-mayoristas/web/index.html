@@ -20,7 +20,7 @@
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
 
   <!-- PANTALLA DE LOGIN / REGISTRO -->
   <div id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900">
@@ -62,25 +62,19 @@
   </div>
 
   <!-- APLICACIÓN PRINCIPAL -->
-  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row overflow-x-hidden">
     <!-- Sidebar Desktop -->
-    <aside class="hidden lg:flex lg:w-60 bg-slate-900 border-r border-slate-800 text-white flex-col justify-between p-4 sticky top-0 h-screen shrink-0">
+    <aside class="hidden lg:flex lg:w-60 bg-slate-900 border-r border-slate-800 text-white flex-col p-4 sticky top-0 h-screen shrink-0">
       <div class="space-y-6">
         <div class="px-2 pt-1">
           <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow">
+            <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow shrink-0">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </div>
             <div class="min-w-0">
               <div id="brand-business-name" class="font-bold text-sm truncate">Cuentas Corrientes</div>
               <div class="text-[11px] text-slate-400">Mayoristas y Reparto</div>
             </div>
-          </div>
-          <div class="mt-3">
-            <button onclick="App.manualRefresh()" class="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300 transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-              Actualizar datos
-            </button>
           </div>
         </div>
 
@@ -115,29 +109,21 @@
           </button>
         </nav>
       </div>
-
-      <div class="border-t border-slate-800 pt-3 px-2 space-y-2">
-        <div id="user-email-label" class="text-xs text-slate-400 truncate"></div>
-        <button onclick="App.logout()" class="w-full py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
-          Cerrar Sesión
-        </button>
-      </div>
     </aside>
 
     <!-- Header Móvil -->
     <header class="lg:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow">
-      <div class="flex items-center gap-2 font-bold text-sm">
+      <div class="flex items-center gap-2 font-bold text-sm truncate">
         <span>Cuentas Corrientes</span>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0">
         <button onclick="App.navigate('reports')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700">Reportes</button>
         <button onclick="App.navigate('settings')" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700">Ajustes</button>
-        <button onclick="App.logout()" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-700 hover:bg-slate-600">Salir</button>
       </div>
     </header>
 
     <!-- Contenido Principal -->
-    <main class="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+    <main class="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto overflow-x-hidden">
       <section id="view-dashboard" class="hidden"></section>
       <section id="view-scanner" class="hidden"></section>
       <section id="view-clients" class="hidden"></section>

@@ -9,6 +9,8 @@
   const SB_URL = "https://poapdyxqowccorwlenkn.supabase.co";
   const SB_KEY = "sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA";
 
+  const DEFAULT_SECTORS = ["Carne", "Fiambre", "Verduras", "Panadería", "Almacén"];
+
   const DEFAULT_EXPENSE_TYPES = [
     { id: "mercaderia_hacienda", label: "Mercadería / Hacienda" },
     { id: "pago_proveedor", label: "Pago a Proveedor" },
@@ -43,6 +45,67 @@
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
   }
+
+  function normalizeSector(raw, customList) {
+    const clean = String(raw || "").trim();
+    if (!clean) return "General";
+    const key = normalizeBranchKey(clean);
+    const list = Array.isArray(customList) && customList.length ? customList : DEFAULT_SECTORS;
+    for (const s of list) {
+      const sk = normalizeBranchKey(s);
+      if (sk === key || sk === key + "s" || sk + "s" === key) return s;
+    }
+    if (key.includes("carn") || key.includes("frigo") || key.includes("hacienda")) return "Carne";
+    if (key.includes("fiambr") || key.includes("lacteo") || key.includes("queso")) return "Fiambre";
+    if (key.includes("verdur") || key.includes("frut")) return "Verduras";
+    if (key.includes("panad") || key.includes("factur")) return "Panadería";
+    if (key.includes("almac") || key.includes("bebid") || key.includes("kiosco")) return "Almacén";
+    return clean;
+  }
+
+  function encodeSectorDetalle(sector, detalle) {
+    const cleanDet = String(detalle || "").replace(/^\[SECTOR:[^\]]+\]\s*/i, "").trim();
+    const sec = String(sector || "").trim();
+    if (!sec || sec === "General") return cleanDet;
+    return "[SECTOR:" + sec + "] " + cleanDet;
+  }
+
+  function parseSectorDetalle(detalle, fallbackRubro, customSectors) {
+    const raw = String(detalle || "");
+    const m = raw.match(/^\[SECTOR:([^\]]+)\]\s*([\s\S]*)$/i);
+    if (m) {
+      return {
+        sector: normalizeSector(m[1], customSectors),
+        detalle: m[2].trim(),
+      };
+    }
+    // Intentar inferir sector desde rubro si coincide con un sector conocido
+    if (fallbackRubro) {
+      const rk = normalizeBranchKey(fallbackRubro);
+      const list = Array.isArray(customSectors) && customSectors.length ? customSectors : DEFAULT_SECTORS;
+      for (const s of list) {
+        const sk = normalizeBranchKey(s);
+        if (rk === sk || rk.includes(sk) || sk.includes(rk)) {
+          return { sector: s, detalle: raw.trim() };
+        }
+      }
+    }
+    return { sector: "General", detalle: raw.trim() };
+  }
+
+  window.SuiteAutoRefresh = function (fn, intervalMs) {
+    const ms = Number(intervalMs || 15000);
+    return setInterval(() => {
+      try {
+        if (document.hidden) return;
+        const active = document.activeElement;
+        if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
+        const openModal = document.querySelector('[id^="modal-"]:not(.hidden)');
+        if (openModal) return;
+        fn();
+      } catch (e) {}
+    }, ms);
+  };
 
   window.SuiteContext = {
     user: null,
@@ -191,11 +254,78 @@
 
   window.SuiteMaster = {
     DEFAULT_EXPENSE_TYPES,
+    DEFAULT_SECTORS,
     slugify,
     normalizeBranchKey,
+    normalizeSector,
+    encodeSectorDetalle,
+    parseSectorDetalle,
+    _lastAutoSyncAt: 0,
+    _autoSyncPromise: null,
+
+    async autoSyncBranches(sbClient, force) {
+      const now = Date.now();
+      if (!force && now - this._lastAutoSyncAt < 45000) return;
+      if (this._autoSyncPromise) return this._autoSyncPromise;
+      this._autoSyncPromise = (async () => {
+        try {
+          let extBranches = [];
+          const r = await fetch(INTERPASES_ADMIN_URL + (force ? "?refresh=1" : ""), { cache: "no-store" });
+          if (r.ok) {
+            const j = await r.json();
+            if (j && Array.isArray(j.sucursales)) extBranches = j.sucursales;
+          }
+          if (!extBranches.length) return;
+
+          const { data: existing } = await sbClient.from("compras_sucursales").select("*");
+          const list = Array.isArray(existing) ? existing : [];
+          const byKey = new Map();
+          list.forEach((b) => byKey.set(normalizeBranchKey(b.nombre), b));
+
+          // 1. Incorporar automáticamente sucursales originales de Interpases que aún no estén en el Panel
+          for (const s of extBranches) {
+            const nombre = String(s.nombre || s.name || "").trim();
+            if (!nombre) continue;
+            if (String(s.rol || "").toUpperCase() === "ADMIN") continue;
+            const key = normalizeBranchKey(nombre);
+            if (!key || key === "admin" || key === "administrador") continue;
+            if (!byKey.has(key)) {
+              const codigo = String(s.id || s.codigo || nombre.slice(0, 8)).trim().toUpperCase();
+              const ins = await sbClient
+                .from("compras_sucursales")
+                .insert({ nombre, codigo, activa: s.activa !== false })
+                .select()
+                .single();
+              if (!ins.error && ins.data) byKey.set(key, ins.data);
+            } else {
+              // Si el Panel la tiene desactivada pero Interpases aún la tiene activa, propagar baja a Interpases
+              const local = byKey.get(key);
+              if (local && local.activa === false && s.activa !== false) {
+                await this.syncBranchToInterpases({ nombre: local.nombre, activa: false });
+              }
+            }
+          }
+
+          // 2. Asegurar que toda sucursal activa creada en el Panel exista en Interpases
+          const extKeys = new Set(extBranches.map((s) => normalizeBranchKey(s.nombre || s.name || "")));
+          for (const b of list) {
+            const key = normalizeBranchKey(b.nombre);
+            if (!key || !b.activa || extKeys.has(key)) continue;
+            await this.syncBranchToInterpases({ nombre: b.nombre, pin: "1234", activa: true });
+          }
+          this._lastAutoSyncAt = Date.now();
+        } catch (e) {
+          // Silencioso si el servicio local aún está calentando
+        } finally {
+          this._autoSyncPromise = null;
+        }
+      })();
+      return this._autoSyncPromise;
+    },
 
     async getBranches(sbClient) {
       try {
+        await this.autoSyncBranches(sbClient, false);
         const { data, error } = await sbClient
           .from("compras_sucursales")
           .select("*")
@@ -208,6 +338,7 @@
 
     async getAllBranches(sbClient) {
       try {
+        await this.autoSyncBranches(sbClient, false);
         const { data, error } = await sbClient
           .from("compras_sucursales")
           .select("*")
@@ -215,6 +346,47 @@
         if (!error && Array.isArray(data)) return data;
       } catch (e) {}
       return [];
+    },
+
+    async getSectors(sbClient) {
+      try {
+        const { data, error } = await sbClient
+          .from("sistema_config")
+          .select("valor")
+          .eq("clave", "sectores_empresa")
+          .maybeSingle();
+        if (!error && data && data.valor) {
+          const parsed = JSON.parse(data.valor);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return DEFAULT_SECTORS.slice();
+    },
+
+    async saveSectors(sbClient, list) {
+      const clean = Array.from(new Set(
+        (Array.isArray(list) ? list : []).map((x) => String(x || "").trim()).filter(Boolean)
+      ));
+      const { error } = await sbClient.from("sistema_config").upsert({
+        clave: "sectores_empresa",
+        valor: JSON.stringify(clean),
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      return clean;
+    },
+
+    async addSector(sbClient, name) {
+      const clean = String(name || "").trim();
+      if (!clean) throw new Error("Ingrese el nombre del sector.");
+      const current = await this.getSectors(sbClient);
+      if (current.some((s) => normalizeBranchKey(s) === normalizeBranchKey(clean))) return current;
+      current.push(clean);
+      const saved = await this.saveSectors(sbClient, current);
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log("Sistema", "ALTA", "Sector " + clean, "Nuevo sector unificado de la empresa");
+      }
+      return saved;
     },
 
     async syncBranchToInterpases(branchPayload) {

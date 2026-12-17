@@ -18,49 +18,44 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="flex min-h-screen">
-    <!-- Sidebar unificado -->
-    <aside class="w-60 shrink-0 bg-slate-900 text-slate-100 flex flex-col justify-between border-r border-slate-800">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="flex flex-col lg:flex-row min-h-screen">
+    <!-- Sidebar unificado y responsive -->
+    <aside class="w-full lg:w-60 shrink-0 bg-slate-900 text-slate-100 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800">
       <div>
-        <div class="px-5 py-5 border-b border-slate-800">
+        <div class="px-5 py-4 lg:py-5 border-b border-slate-800">
           <div class="flex items-center gap-3">
             <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
             </div>
-            <div>
-              <div class="text-sm font-bold text-white">Seguridad</div>
-              <div class="text-[11px] text-slate-400">Usuarios y Auditoría</div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white truncate">Administración</div>
+              <div class="text-[11px] text-slate-400 truncate">Usuarios, Sucursales y Auditoría</div>
             </div>
           </div>
         </div>
-        <nav class="p-3 space-y-1 text-sm font-medium">
-          <button id="nav-logs" onclick="switchTab('logs')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white">
+        <nav class="p-2.5 lg:p-3 flex lg:flex-col gap-1 overflow-x-auto text-xs sm:text-sm font-medium">
+          <button id="nav-logs" onclick="switchTab('logs')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white">
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-            Historial de Auditoría
+            Historial
           </button>
-          <button id="nav-users" onclick="switchTab('users')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
+          <button id="nav-users" onclick="switchTab('users')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
             Usuarios y Permisos
           </button>
-          <button id="nav-catalogs" onclick="switchTab('catalogs')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
+          <button id="nav-catalogs" onclick="switchTab('catalogs')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
-            Sucursales y Egresos
+            Sucursales y Sectores
           </button>
-          <button id="nav-config" onclick="switchTab('config')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
+          <button id="nav-config" onclick="switchTab('config')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>
             Lectura de Imágenes
           </button>
         </nav>
       </div>
-      <div class="p-4 border-t border-slate-800">
-        <button onclick="loadAll()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition">
-          Actualizar registros
-        </button>
-      </div>
     </aside>
 
-    <main class="flex-1 p-6 lg:p-8 space-y-6 overflow-y-auto">
+    <main class="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 overflow-y-auto overflow-x-hidden">
       <!-- VISTA 1: HISTORIAL DE AUDITORÍA -->
       <section id="view-logs" class="space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
@@ -146,54 +141,64 @@
         </div>
       </section>
 
-      <!-- VISTA 3: SUCURSALES Y TIPOS DE EGRESOS UNIFICADOS -->
+      <!-- VISTA 3: SUCURSALES, SECTORES Y TIPOS DE EGRESOS UNIFICADOS -->
       <section id="view-catalogs" class="hidden space-y-6">
         <div class="pb-4 border-b border-slate-200">
-          <h1 class="text-xl font-bold text-slate-900">Sucursales de la Empresa y Tipos de Egresos Compartidos</h1>
-          <p class="text-xs text-slate-500 mt-0.5">Alta única centralizada: cada sucursal creada aquí se sincroniza automáticamente con Compras, Tesorería, Personal, Cierre de Mes y las PCs de Interpases</p>
+          <h1 class="text-xl font-bold text-slate-900">Sucursales, Sectores y Tipos de Egresos de la Empresa</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Sincronización automática en toda la empresa: las altas o bajas aquí impactan de inmediato en Compras, Tesorería, Personal, Cierre de Mes e Interpases</p>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <!-- Sucursales Unificadas -->
           <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
-            <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">Sucursales de la Empresa</h2>
-                <p class="text-[11px] text-slate-500">Mismas sucursales para todo el sistema e Interpases</p>
-              </div>
-              <button data-edit-only="true" onclick="syncBranchesNow()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">
-                Sincronizar con Interpases
-              </button>
+            <div class="px-5 py-4 border-b border-slate-200 bg-slate-50">
+              <h2 class="text-sm font-bold text-slate-900">Sucursales de la Empresa</h2>
+              <p class="text-[11px] text-slate-500">Si desactiva una sucursal, deja de aparecer en todo el sistema e Interpases</p>
             </div>
-            <div class="p-5 space-y-3">
+            <div class="p-4 sm:p-5 space-y-3">
               <form data-edit-only="true" onsubmit="createUnifiedBranch(event)" class="space-y-2">
-                <div class="flex gap-2">
-                  <input type="text" id="cat-suc-nombre" required placeholder="Nombre de la sucursal..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300" />
-                  <input type="text" id="cat-suc-cod" placeholder="Código" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300 uppercase" />
-                  <input type="text" id="cat-suc-pin" placeholder="PIN (1234)" maxlength="8" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300" title="PIN de acceso para Interpases en la sucursal" />
+                <div class="flex flex-wrap gap-2">
+                  <input type="text" id="cat-suc-nombre" required placeholder="Nombre de la sucursal..." class="flex-1 min-w-[140px] px-3 py-2 text-xs rounded-lg border border-slate-300" />
+                  <input type="text" id="cat-suc-cod" placeholder="Código" class="w-20 px-2.5 py-2 text-xs rounded-lg border border-slate-300 uppercase" />
+                  <input type="text" id="cat-suc-pin" placeholder="PIN (1234)" maxlength="8" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300" title="PIN de acceso para Interpases" />
                 </div>
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                   <label class="flex items-center gap-1.5 text-[11px] text-slate-600 font-medium cursor-pointer">
                     <input type="checkbox" id="cat-suc-prod" class="rounded border-slate-300" />
-                    <span>Es Centro de Producción (Interpases)</span>
+                    <span>Es Producción</span>
                   </label>
-                  <button type="submit" class="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Dar de alta sucursal</button>
+                  <button type="submit" class="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Dar de alta</button>
                 </div>
               </form>
               <div id="cat-suc-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-80 overflow-y-auto text-xs"></div>
             </div>
           </div>
 
+          <!-- Sectores Unificados (Carne, Fiambre, Verduras, Panadería, Almacén) -->
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+            <div class="px-5 py-4 border-b border-slate-200 bg-slate-50">
+              <h2 class="text-sm font-bold text-slate-900">Sectores por Sucursal</h2>
+              <p class="text-[11px] text-slate-500">Compartidos entre Interpases, Compras y Cierre de Mes (Ventas y Balance)</p>
+            </div>
+            <div class="p-4 sm:p-5 space-y-3">
+              <form data-edit-only="true" onsubmit="createUnifiedSector(event)" class="flex gap-2">
+                <input type="text" id="cat-sec-nombre" required placeholder="Ej: Carnicería, Rotisería, Bebidas..." class="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-slate-300" />
+                <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shrink-0">Agregar</button>
+              </form>
+              <div id="cat-sec-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-80 overflow-y-auto text-xs"></div>
+            </div>
+          </div>
+
           <!-- Tipos de Egresos Compartidos -->
           <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
             <div class="px-5 py-4 border-b border-slate-200 bg-slate-50">
-              <h2 class="text-sm font-bold text-slate-900">Tipos de Egresos / Rubros Compartidos</h2>
-              <p class="text-[11px] text-slate-500">Se comparten entre Tesorería (egresos y planilla de cierre) y Compras</p>
+              <h2 class="text-sm font-bold text-slate-900">Tipos de Egresos / Rubros</h2>
+              <p class="text-[11px] text-slate-500">Compartidos entre Tesorería (egresos y cierre de caja) y Compras</p>
             </div>
-            <div class="p-5 space-y-3">
+            <div class="p-4 sm:p-5 space-y-3">
               <form data-edit-only="true" onsubmit="createSharedExpenseType(event)" class="flex gap-2">
-                <input type="text" id="cat-egr-nombre" required placeholder="Ej: Fletes refrigerados, Seguros..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300" />
-                <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Agregar</button>
+                <input type="text" id="cat-egr-nombre" required placeholder="Ej: Fletes refrigerados, Seguros..." class="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-slate-300" />
+                <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shrink-0">Agregar</button>
               </form>
               <div id="cat-egr-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-80 overflow-y-auto text-xs"></div>
             </div>
@@ -299,6 +304,7 @@
     let logs = [];
     let users = [];
     let allBranches = [];
+    let sharedSectors = [];
     let sharedExpenseTypes = [];
 
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -308,8 +314,8 @@
       ['logs', 'users', 'catalogs', 'config'].forEach(k => {
         document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
         document.getElementById('nav-' + k).className = k === t
-          ? 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white'
-          : 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white';
+          ? 'shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white'
+          : 'shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white';
       });
     }
 
@@ -325,6 +331,7 @@
 
       if (window.SuiteMaster) {
         allBranches = await window.SuiteMaster.getAllBranches(sb);
+        sharedSectors = await window.SuiteMaster.getSectors(sb);
         sharedExpenseTypes = await window.SuiteMaster.getExpenseTypes(sb);
       }
 
@@ -513,6 +520,16 @@
               </div>`).join('')
           : '<div class="p-4 text-center text-slate-400">Sin sucursales cargadas.</div>';
       }
+      const secEl = document.getElementById('cat-sec-list');
+      if (secEl) {
+        secEl.innerHTML = sharedSectors.length
+          ? sharedSectors.map((sec, idx) => `
+              <div class="flex items-center justify-between px-3.5 py-2.5">
+                <span class="font-semibold text-slate-800">${esc(sec)}</span>
+                <button data-edit-only="true" onclick="removeUnifiedSector(${idx})" class="text-[11px] font-semibold text-slate-400 hover:text-rose-600">Quitar</button>
+              </div>`).join('')
+          : '<div class="p-4 text-center text-slate-400">Sin sectores configurados.</div>';
+      }
       const el = document.getElementById('cat-egr-list');
       if (el) {
         el.innerHTML = sharedExpenseTypes.length
@@ -565,6 +582,23 @@
           : 'Todas las sucursales ya coinciden entre el Panel e Interpases.');
         await loadAll();
       } catch (err) { alert('No se pudo sincronizar: ' + err.message); }
+    }
+
+    async function createUnifiedSector(e) {
+      e.preventDefault();
+      try {
+        const nom = document.getElementById('cat-sec-nombre').value.trim();
+        await window.SuiteMaster.addSector(sb, nom);
+        document.getElementById('cat-sec-nombre').value = '';
+        await loadAll();
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+
+    async function removeUnifiedSector(idx) {
+      if (!confirm('¿Quitar este sector de la lista de la empresa?')) return;
+      sharedSectors.splice(idx, 1);
+      await window.SuiteMaster.saveSectors(sb, sharedSectors);
+      await loadAll();
     }
 
     async function createSharedExpenseType(e) {
@@ -625,6 +659,7 @@
 
     if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('auditoria-sistema');
     loadAll();
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(loadAll, 20000);
   </script>
 </body>
 </html>

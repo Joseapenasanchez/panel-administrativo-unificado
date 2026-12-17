@@ -328,7 +328,7 @@ namespace PanelAdministrativoInstaller
         private static void SafeExtractEntry(ZipArchiveEntry entry, string destPath)
         {
             Exception lastEx = null;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 10; i++)
             {
                 try
                 {
@@ -338,8 +338,13 @@ namespace PanelAdministrativoInstaller
                 catch (IOException ex) { lastEx = ex; }
                 catch (UnauthorizedAccessException ex) { lastEx = ex; }
 
+                if (i == 1 || i == 4)
+                {
+                    StopProcessesRobust(new[] { "PanelAdministrativoUnificado", "CuentasMayoristas", "SistemaInterpases" });
+                }
+
                 // En Windows, renombrar un .exe/.dll bloqueado permite escribir la versión nueva en su lugar
-                if (i >= 2 && File.Exists(destPath))
+                if (i >= 1 && File.Exists(destPath))
                 {
                     try
                     {
@@ -350,7 +355,7 @@ namespace PanelAdministrativoInstaller
                     }
                     catch { }
                 }
-                Thread.Sleep(350);
+                Thread.Sleep(500);
             }
             throw lastEx ?? new IOException("No se pudo actualizar el archivo: " + destPath);
         }

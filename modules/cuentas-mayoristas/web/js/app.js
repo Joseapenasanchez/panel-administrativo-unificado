@@ -118,7 +118,8 @@ window.App = {
     window.AppState.session = session;
     document.getElementById("auth-screen").classList.add("hidden");
     document.getElementById("app-shell").classList.remove("hidden");
-    document.getElementById("user-email-label").textContent = session.user?.email || "";
+    const emailEl = document.getElementById("user-email-label");
+    if (emailEl) emailEl.textContent = session.user?.email || "";
 
     await window.Api.syncSessionToWindowsAgent(session);
     await this.refreshData();
@@ -254,6 +255,7 @@ window.App = {
     window.AppState.pendingTreasuryPayments = pendingTreasury || [];
 
     window.Api.syncClientsToTreasury(clientes);
+    window.Api.syncChecksToTreasury(cheques, clientes);
     document.getElementById("brand-business-name").textContent = config?.nombre_negocio || "Cuentas Corrientes";
     this.updateAlertBadges();
   },

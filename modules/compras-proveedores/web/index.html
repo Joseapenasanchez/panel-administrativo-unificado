@@ -18,63 +18,53 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="flex min-h-screen">
-    <!-- Sidebar interno unificado -->
-    <aside class="w-60 shrink-0 bg-slate-900 text-slate-100 flex flex-col justify-between border-r border-slate-800">
-      <div>
-        <div class="px-5 py-5 border-b border-slate-800">
-          <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-            </div>
-            <div>
-              <div class="text-sm font-bold text-white">Compras</div>
-              <div class="text-[11px] text-slate-400">Proveedores y Sucursales</div>
-            </div>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="flex flex-col lg:flex-row min-h-screen overflow-x-hidden">
+    <!-- Sidebar interno unificado (colapsa a barra superior en pantallas angostas) -->
+    <aside class="w-full lg:w-60 shrink-0 bg-slate-900 text-slate-100 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800">
+      <div class="px-4 py-3.5 lg:px-5 lg:py-5 border-b border-slate-800">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+          </div>
+          <div class="min-w-0">
+            <div class="text-sm font-bold text-white truncate">Compras</div>
+            <div class="text-[11px] text-slate-400 truncate">Proveedores, Sucursales y Sectores</div>
           </div>
         </div>
-        <nav class="p-3 space-y-1 text-sm font-medium">
-          <button id="nav-sucursales" onclick="switchTab('sucursales')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white">
-            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
-            Gasto por Sucursal
-          </button>
-          <button id="nav-compras" onclick="switchTab('compras')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
-            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            Facturas y Compras
-          </button>
-          <button id="nav-proveedores" onclick="switchTab('proveedores')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
-            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-            Proveedores y Pagos
-          </button>
-        </nav>
       </div>
-      <div class="p-4 border-t border-slate-800 space-y-2">
-        <button onclick="openSucursalModal()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition">
-          + Administrar Sucursales
+      <nav class="p-2.5 lg:p-3 flex lg:flex-col gap-1 overflow-x-auto text-xs lg:text-sm font-medium">
+        <button id="nav-sucursales" onclick="switchTab('sucursales')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+          Gasto por Sucursal
         </button>
-        <button onclick="loadAll()" class="w-full py-2 px-3 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-xs font-semibold text-slate-400 transition">
-          Actualizar datos
+        <button id="nav-compras" onclick="switchTab('compras')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Facturas y Compras
         </button>
-      </div>
+        <button id="nav-proveedores" onclick="switchTab('proveedores')" class="shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          Proveedores y Pagos
+        </button>
+      </nav>
     </aside>
 
     <!-- Contenido principal -->
-    <main class="flex-1 p-6 lg:p-8 space-y-6 overflow-y-auto">
+    <main class="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-5 overflow-y-auto overflow-x-hidden">
       <!-- Header -->
-      <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <h1 class="text-xl font-bold text-slate-900">Compras, Proveedores y Gastos por Sucursal</h1>
-          <p class="text-xs text-slate-500 mt-0.5">Imputación de facturas y gastos a cada sucursal, análisis por rubro y cuentas corrientes de proveedores</p>
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900">Compras, Proveedores y Gastos por Sucursal</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Imputación de compras por sucursal y sector. Haga clic en una sucursal para abrir su detalle por sector.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button onclick="openCompraModal(null)" class="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+          <button onclick="openCompraModal(null)" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
             + Registrar Compra
           </button>
-          <button onclick="openPagoModal(null)" class="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
+          <button onclick="openPagoModal(null)" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
             Registrar Pago a Proveedor
           </button>
-          <button onclick="openProvModal(null)" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
+          <button onclick="openProvModal(null)" class="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
             + Proveedor
           </button>
         </div>
@@ -82,77 +72,84 @@
 
       <!-- Barra de filtros globales -->
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-3">
-        <div class="flex flex-wrap items-end gap-3">
+        <div class="flex flex-wrap items-end gap-2.5 flex-1 min-w-0">
           <div>
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Desde</label>
-            <input type="date" id="f-desde" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
+            <input type="date" id="f-desde" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Hasta</label>
-            <input type="date" id="f-hasta" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
+            <input type="date" id="f-hasta" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sucursal</label>
-            <select id="f-suc" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"></select>
+            <select id="f-suc" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white max-w-[180px]"></select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sector</label>
+            <select id="f-sector" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white max-w-[160px]">
+              <option value="">Todos los sectores</option>
+            </select>
           </div>
           <div>
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Rubro</label>
-            <select id="f-rubro" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+            <select id="f-rubro" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white max-w-[180px]">
               <option value="">Todos los rubros</option>
             </select>
           </div>
           <div>
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Proveedor</label>
-            <select id="f-prov" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"></select>
+            <select id="f-prov" onchange="renderAll()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white max-w-[180px]"></select>
           </div>
           <div>
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Buscar</label>
-            <input type="text" id="f-q" oninput="renderAll()" placeholder="N°, detalle, rubro..." class="w-44 px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+            <input type="text" id="f-q" oninput="renderAll()" placeholder="N°, detalle, sector..." class="w-40 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
           <button onclick="exportExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Exportar Excel</button>
           <button onclick="exportPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">Reporte PDF</button>
         </div>
       </div>
 
       <!-- KPIs -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Total Compras Período</div>
-          <div id="kpi-total" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
+          <div id="kpi-total" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
           <div id="kpi-cant" class="text-[11px] text-slate-500 mt-1">0 comprobantes</div>
         </div>
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Sucursal con Mayor Gasto</div>
           <div id="kpi-top-suc" class="text-lg font-bold text-blue-700 mt-1 truncate">—</div>
           <div id="kpi-top-suc-val" class="text-[11px] text-slate-500 mt-1 tabular-nums">$ 0,00</div>
         </div>
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-          <div class="text-[11px] font-semibold uppercase text-slate-500">Principal Rubro de Gasto</div>
-          <div id="kpi-top-rub" class="text-lg font-bold text-slate-900 mt-1 truncate">—</div>
-          <div id="kpi-top-rub-val" class="text-[11px] text-slate-500 mt-1 tabular-nums">$ 0,00</div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Sector con Mayor Gasto</div>
+          <div id="kpi-top-sec" class="text-lg font-bold text-slate-900 mt-1 truncate">—</div>
+          <div id="kpi-top-sec-val" class="text-[11px] text-slate-500 mt-1 tabular-nums">$ 0,00</div>
         </div>
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Deuda Total Proveedores</div>
-          <div id="kpi-deuda" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
+          <div id="kpi-deuda" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
           <div class="text-[11px] text-slate-500 mt-1">Saldo pendiente de pago</div>
         </div>
       </div>
 
-      <!-- VISTA 1: GASTO POR SUCURSAL Y EN QUÉ GASTA CADA UNA -->
+      <!-- VISTA 1: GASTO POR SUCURSAL (CLICKEABLE PARA VER DETALLE POR SECTOR) -->
       <section id="view-sucursales" class="space-y-4">
-        <div id="sucursales-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+        <div id="sucursales-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
       </section>
 
       <!-- VISTA 2: LISTADO DE FACTURAS / COMPRAS -->
       <section id="view-compras" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-xs sm:text-sm">
+          <table class="w-full text-xs sm:text-sm min-w-[780px]">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
               <tr>
                 <th class="px-4 py-3 text-left font-semibold">Fecha</th>
-                <th class="px-4 py-3 text-left font-semibold">Sucursal Imputada</th>
+                <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
+                <th class="px-4 py-3 text-left font-semibold">Sector</th>
                 <th class="px-4 py-3 text-left font-semibold">Proveedor</th>
                 <th class="px-4 py-3 text-left font-semibold">Rubro</th>
                 <th class="px-4 py-3 text-left font-semibold">Comprobante / Detalle</th>
@@ -170,7 +167,7 @@
         <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 font-bold text-sm text-slate-800">Saldos por Proveedor</div>
           <div class="overflow-x-auto">
-            <table class="w-full text-xs sm:text-sm">
+            <table class="w-full text-xs sm:text-sm min-w-[680px]">
               <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
                 <tr>
                   <th class="px-4 py-3 text-left font-semibold">Proveedor</th>
@@ -189,7 +186,7 @@
         <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 font-bold text-sm text-slate-800">Últimos Pagos Realizados a Proveedores</div>
           <div class="overflow-x-auto">
-            <table class="w-full text-xs sm:text-sm">
+            <table class="w-full text-xs sm:text-sm min-w-[560px]">
               <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
                 <tr>
                   <th class="px-4 py-3 text-left font-semibold">Fecha</th>
@@ -206,19 +203,79 @@
     </main>
   </div>
 
+  <!-- MODAL DETALLE DE SUCURSAL POR SECTOR -->
+  <div id="modal-suc-detalle" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="sd-title" class="text-base font-bold truncate">Sucursal</h3>
+          <p id="sd-sub" class="text-xs text-slate-300 mt-0.5 truncate">Detalle de gastos por sector</p>
+        </div>
+        <button type="button" onclick="closeSucDetalle()" class="text-slate-300 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <div class="p-5 space-y-5 overflow-y-auto flex-1">
+        <!-- Resumen por Sector (clickeable para filtrar tabla) -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Gasto por Sector (clic en un sector para filtrar)</h4>
+            <div id="sd-total-pill" class="text-sm font-extrabold text-slate-900 tabular-nums">$ 0,00</div>
+          </div>
+          <div id="sd-sectors-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"></div>
+        </div>
+
+        <!-- Desglose por Rubro dentro del sector seleccionado -->
+        <div id="sd-rubros-wrap" class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+          <div class="text-xs font-bold text-slate-700">Distribución por Rubro</div>
+          <div id="sd-rubros-list" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2"></div>
+        </div>
+
+        <!-- Comprobantes de la sucursal -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <span id="sd-list-title" class="text-xs font-bold text-slate-700">Comprobantes de la sucursal</span>
+            <span id="sd-list-count" class="text-[11px] font-semibold text-slate-500">0 comprobantes</span>
+          </div>
+          <div class="overflow-x-auto max-h-72">
+            <table class="w-full text-xs min-w-[620px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase sticky top-0">
+                <tr>
+                  <th class="px-3 py-2 text-left font-semibold">Fecha</th>
+                  <th class="px-3 py-2 text-left font-semibold">Sector</th>
+                  <th class="px-3 py-2 text-left font-semibold">Proveedor</th>
+                  <th class="px-3 py-2 text-left font-semibold">Rubro</th>
+                  <th class="px-3 py-2 text-left font-semibold">Comprobante / Detalle</th>
+                  <th class="px-3 py-2 text-right font-semibold">Importe</th>
+                  <th class="px-3 py-2 text-right font-semibold">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="sd-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="openCompraForCurrentSuc()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">+ Registrar Compra aquí</button>
+          <button type="button" onclick="exportSucDetalleExcel()" class="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Exportar Excel</button>
+        </div>
+        <button type="button" onclick="closeSucDetalle()" class="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL COMPRA (con lectura automática de factura por foto) -->
-  <div id="modal-compra" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+  <div id="modal-compra" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
     <form onsubmit="saveCompra(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <h3 id="comp-title" class="text-base font-bold text-slate-900">Registrar Compra / Gasto</h3>
         <button type="button" onclick="closeCompraModal()" class="text-slate-400 hover:text-slate-700">✕</button>
       </div>
-      <div class="p-6 space-y-3.5 text-xs max-h-[80vh] overflow-y-auto">
+      <div class="p-5 sm:p-6 space-y-3.5 text-xs max-h-[78vh] overflow-y-auto">
         <input type="hidden" id="c-id" />
 
         <!-- Lector de imagen de factura -->
-        <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
-          <div>
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+          <div class="min-w-0">
             <div class="font-semibold text-slate-800">Autocompletar desde foto de factura</div>
             <div id="scan-inv-status" class="text-[11px] text-slate-500">Suba una foto o pegue una captura (Ctrl+V)</div>
           </div>
@@ -228,11 +285,18 @@
           </label>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Sucursal Destino (¿Quién gasta?) *</label>
+            <label class="block font-semibold text-slate-600 mb-1">Sucursal Destino *</label>
             <select id="c-suc" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"></select>
           </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Sector *</label>
+            <select id="c-sector" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <div class="flex items-center justify-between mb-1">
               <label class="block font-semibold text-slate-600">Rubro / Tipo de Egreso *</label>
@@ -240,13 +304,13 @@
             </div>
             <select id="c-rubro" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
           </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Proveedor *</label>
             <select id="c-prov" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
           </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Condición de Pago</label>
             <select id="c-cond" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
@@ -254,9 +318,6 @@
               <option value="contado">Pagado al Contado</option>
             </select>
           </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Tipo Comprobante</label>
             <select id="c-tipo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
@@ -265,12 +326,19 @@
             </select>
           </div>
           <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
+            <input type="date" id="c-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
             <label class="block font-semibold text-slate-600 mb-1">N° Comprobante</label>
             <input type="text" id="c-num" placeholder="0001-00012345" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
           </div>
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
-            <input type="date" id="c-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+            <label class="block font-semibold text-slate-600 mb-1">Vencimiento (opcional)</label>
+            <input type="date" id="c-vto" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
           </div>
         </div>
 
@@ -279,15 +347,9 @@
           <input type="text" id="c-det" required placeholder="Ej: Bolsas camiseta y film / Factura eléctrica / Media res" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block font-semibold text-slate-600 mb-1">Importe Total ($) *</label>
-            <input type="number" step="0.01" min="0.01" id="c-monto" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
-          </div>
-          <div>
-            <label class="block font-semibold text-slate-600 mb-1">Vencimiento (opcional)</label>
-            <input type="date" id="c-vto" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-          </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Importe Total ($) *</label>
+          <input type="number" step="0.01" min="0.01" id="c-monto" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
         </div>
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
@@ -307,11 +369,11 @@
       <div class="p-6 space-y-3 text-xs">
         <input type="hidden" id="p-id" />
         <div><label class="block font-semibold text-slate-600 mb-1">Nombre Comercial *</label><input type="text" id="p-nombre" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="block font-semibold text-slate-600 mb-1">CUIT</label><input type="text" id="p-cuit" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
           <div><label class="block font-semibold text-slate-600 mb-1">Rubro Principal</label><select id="p-rubro" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select></div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="block font-semibold text-slate-600 mb-1">Teléfono</label><input type="text" id="p-tel" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
           <div><label class="block font-semibold text-slate-600 mb-1">CBU / Alias</label><input type="text" id="p-cbu" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         </div>
@@ -332,7 +394,7 @@
       </div>
       <div class="p-6 space-y-3 text-xs">
         <div><label class="block font-semibold text-slate-600 mb-1">Proveedor *</label><select id="pg-prov" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select></div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="block font-semibold text-slate-600 mb-1">Fecha *</label><input type="date" id="pg-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
           <div><label class="block font-semibold text-slate-600 mb-1">Medio de Pago</label>
             <select id="pg-medio" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
@@ -357,27 +419,6 @@
     </form>
   </div>
 
-  <!-- MODAL SUCURSALES -->
-  <div id="modal-suc" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-        <h3 class="text-base font-bold text-slate-900">Sucursales y Centros de Costo</h3>
-        <button type="button" onclick="document.getElementById('modal-suc').classList.add('hidden')" class="text-slate-400 hover:text-slate-700">✕</button>
-      </div>
-      <div class="p-6 space-y-3 text-xs">
-        <p class="text-[11px] text-slate-500">Las sucursales son compartidas con Tesorería, Personal y Cierre de Mes.</p>
-        <form onsubmit="addSucursal(event)" class="flex gap-2">
-          <input type="text" id="new-suc-name" required placeholder="Nombre de nueva sucursal..." class="flex-1 px-3 py-2 rounded-lg border border-slate-300" />
-          <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 text-white font-semibold">Agregar</button>
-        </form>
-        <button type="button" onclick="syncSucursalesInterpases()" class="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">
-          Sincronizar sucursales desde Interpases
-        </button>
-        <div id="suc-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-60 overflow-y-auto"></div>
-      </div>
-    </div>
-  </div>
-
   <script>
     const sb = window.supabase.createClient(
       'https://poapdyxqowccorwlenkn.supabase.co',
@@ -395,6 +436,25 @@
       'Impuestos y Tasas',
       'Otros Egresos'
     ];
+    let SECTORES = ['Carne', 'Fiambre', 'Verduras', 'Panadería', 'Almacén'];
+
+    let sucursales = [];
+    let proveedores = [];
+    let compras = [];
+    let pagos = [];
+    let activeSucDetalleId = null;
+    let activeSucSectorFilter = '';
+
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
+    const todayISO = () => new Date().toISOString().slice(0, 10);
+
+    function parseCompraSector(c) {
+      if (window.SuiteMaster && window.SuiteMaster.parseSectorDetalle) {
+        return window.SuiteMaster.parseSectorDetalle(c.detalle, c.rubro, SECTORES);
+      }
+      return { sector: 'General', cleanDetalle: c.detalle || '' };
+    }
 
     function populateRubroSelects() {
       const prevF = document.getElementById('f-rubro').value;
@@ -409,6 +469,16 @@
       if (prevP) document.getElementById('p-rubro').value = prevP;
     }
 
+    function populateSectorSelects() {
+      const prevF = document.getElementById('f-sector').value;
+      const prevC = document.getElementById('c-sector').value;
+      const sOpts = SECTORES.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      document.getElementById('f-sector').innerHTML = '<option value="">Todos los sectores</option>' + sOpts + '<option value="General">General</option>';
+      document.getElementById('c-sector').innerHTML = sOpts + '<option value="General">General (sin sector específico)</option>';
+      if (prevF) document.getElementById('f-sector').value = prevF;
+      if (prevC) document.getElementById('c-sector').value = prevC;
+    }
+
     async function quickAddRubro() {
       const nombre = window.prompt('Nuevo tipo de egreso / rubro (se compartirá con Tesorería):');
       if (!nombre || !nombre.trim()) return;
@@ -420,20 +490,12 @@
       } catch (err) { alert('Error: ' + err.message); }
     }
 
-    let sucursales = [];
-    let proveedores = [];
-    let compras = [];
-    let pagos = [];
-
-    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-    const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
-    const todayISO = () => new Date().toISOString().slice(0, 10);
-
     (function init() {
       const now = new Date();
       document.getElementById('f-desde').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
       document.getElementById('f-hasta').value = todayISO();
       populateRubroSelects();
+      populateSectorSelects();
 
       window.addEventListener('paste', (e) => {
         if (document.getElementById('modal-compra').classList.contains('hidden')) return;
@@ -451,36 +513,39 @@
       ['sucursales', 'compras', 'proveedores'].forEach(k => {
         document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
         document.getElementById('nav-' + k).className = k === t
-          ? 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white'
-          : 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white';
+          ? 'shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white whitespace-nowrap'
+          : 'shrink-0 lg:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap';
       });
     }
 
     async function loadAll() {
       const sg = document.getElementById('sucursales-grid');
       try {
-        if (!window.supabase) throw new Error('No se pudo cargar la librería de conexión. Verifique su conexión a internet y presione Actualizar.');
-        const [sR, prR, cR, pgR] = await Promise.all([
-          sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre'),
+        if (!window.supabase) throw new Error('No se pudo cargar la librería de conexión.');
+        const [branchesList, sectorsList, sharedTypes, prR, cR, pgR] = await Promise.all([
+          window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
+          window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
+          window.SuiteMaster ? window.SuiteMaster.getExpenseTypes(sb) : Promise.resolve([]),
           sb.from('compras_proveedores_saldos').select('*').order('nombre'),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').order('fecha', { ascending: false }).limit(1000),
           sb.from('compras_pagos').select('*').eq('estado', 'aplicado').order('fecha', { ascending: false }).limit(300)
         ]);
-        const firstErr = sR.error || prR.error || cR.error || pgR.error;
+        const firstErr = prR.error || cR.error || pgR.error;
         if (firstErr) throw firstErr;
-        sucursales = sR.data || [];
+
+        sucursales = branchesList || [];
+        if (sectorsList && sectorsList.length) SECTORES = sectorsList;
         proveedores = prR.data || [];
         compras = cR.data || [];
         pagos = pgR.data || [];
 
-        if (window.SuiteMaster) {
-          const sharedTypes = await window.SuiteMaster.getExpenseTypes(sb);
+        if (sharedTypes && sharedTypes.length) {
           const labels = sharedTypes.map(x => x.label);
-          // Preservar cualquier rubro histórico existente en compras
           compras.forEach(c => { if (c.rubro && !labels.includes(c.rubro)) labels.push(c.rubro); });
           RUBROS = labels;
-          populateRubroSelects();
         }
+        populateRubroSelects();
+        populateSectorSelects();
 
         const fs = document.getElementById('f-suc');
         const prevS = fs.value;
@@ -493,6 +558,9 @@
         fp.value = prevP;
 
         renderAll();
+        if (activeSucDetalleId && !document.getElementById('modal-suc-detalle').classList.contains('hidden')) {
+          renderSucDetalleModal();
+        }
       } catch (err) {
         if (sg) {
           sg.innerHTML = `<div class="col-span-full bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800"><strong>Error al cargar Compras:</strong> ${esc(err && err.message ? err.message : String(err))}</div>`;
@@ -504,18 +572,24 @@
       const d = document.getElementById('f-desde').value;
       const h = document.getElementById('f-hasta').value;
       const s = document.getElementById('f-suc').value;
+      const sec = document.getElementById('f-sector').value;
       const r = document.getElementById('f-rubro').value;
       const p = document.getElementById('f-prov').value;
       const q = (document.getElementById('f-q')?.value || '').trim().toLowerCase();
       const provMap = {}; proveedores.forEach(x => provMap[x.id] = x.nombre);
+      const activeIds = new Set(sucursales.map(x => x.id));
+
       return compras.filter(c => {
+        if (activeIds.size && c.sucursal_id && !activeIds.has(c.sucursal_id)) return false;
         if (d && c.fecha < d) return false;
         if (h && c.fecha > h) return false;
         if (s && c.sucursal_id !== s) return false;
+        const parsed = parseCompraSector(c);
+        if (sec && parsed.sector !== sec) return false;
         if (r && c.rubro !== r) return false;
         if (p && c.proveedor_id !== p) return false;
         if (q) {
-          const hay = [c.sucursal_nombre, provMap[c.proveedor_id], c.rubro, c.tipo_comprobante, c.numero_comprobante, c.detalle].join(' ').toLowerCase();
+          const hay = [c.sucursal_nombre, parsed.sector, provMap[c.proveedor_id], c.rubro, c.tipo_comprobante, c.numero_comprobante, parsed.cleanDetalle].join(' ').toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -530,84 +604,98 @@
 
       let total = 0;
       const bySuc = {};
-      const byRubGlobal = {};
-      sucursales.forEach(s => bySuc[s.id] = { id: s.id, nombre: s.nombre, total: 0, count: 0, rubros: {} });
+      const bySecGlobal = {};
+      sucursales.forEach(s => bySuc[s.id] = { id: s.id, nombre: s.nombre, total: 0, count: 0, sectores: {}, rubros: {} });
 
       list.forEach(c => {
         const val = c.tipo_comprobante === 'Nota de Crédito' ? -Number(c.monto_total) : Number(c.monto_total);
+        const parsed = parseCompraSector(c);
         total += val;
-        byRubGlobal[c.rubro] = (byRubGlobal[c.rubro] || 0) + val;
-        if (!bySuc[c.sucursal_id]) bySuc[c.sucursal_id] = { id: c.sucursal_id, nombre: c.sucursal_nombre, total: 0, count: 0, rubros: {} };
-        bySuc[c.sucursal_id].total += val;
-        bySuc[c.sucursal_id].count++;
-        bySuc[c.sucursal_id].rubros[c.rubro] = (bySuc[c.sucursal_id].rubros[c.rubro] || 0) + val;
+        bySecGlobal[parsed.sector] = (bySecGlobal[parsed.sector] || 0) + val;
+        if (bySuc[c.sucursal_id]) {
+          bySuc[c.sucursal_id].total += val;
+          bySuc[c.sucursal_id].count++;
+          bySuc[c.sucursal_id].sectores[parsed.sector] = (bySuc[c.sucursal_id].sectores[parsed.sector] || 0) + val;
+          bySuc[c.sucursal_id].rubros[c.rubro] = (bySuc[c.sucursal_id].rubros[c.rubro] || 0) + val;
+        }
       });
 
       const sucArr = Object.values(bySuc).sort((a, b) => b.total - a.total);
-      const rubArr = Object.entries(byRubGlobal).sort((a, b) => b[1] - a[1]);
+      const secArr = Object.entries(bySecGlobal).sort((a, b) => b[1] - a[1]);
       const deudaTotal = proveedores.reduce((a, b) => a + Math.max(0, Number(b.saldo_pendiente || 0)), 0);
 
       document.getElementById('kpi-total').textContent = fmtMoney(total);
       document.getElementById('kpi-cant').textContent = list.length + ' comprobantes en período';
       document.getElementById('kpi-top-suc').textContent = sucArr[0] && sucArr[0].total > 0 ? sucArr[0].nombre : '—';
       document.getElementById('kpi-top-suc-val').textContent = sucArr[0] ? fmtMoney(sucArr[0].total) : '$ 0,00';
-      document.getElementById('kpi-top-rub').textContent = rubArr[0] ? rubArr[0][0] : '—';
-      document.getElementById('kpi-top-rub-val').textContent = rubArr[0] ? fmtMoney(rubArr[0][1]) : '$ 0,00';
+      document.getElementById('kpi-top-sec').textContent = secArr[0] ? secArr[0][0] : '—';
+      document.getElementById('kpi-top-sec-val').textContent = secArr[0] ? fmtMoney(secArr[0][1]) : '$ 0,00';
       document.getElementById('kpi-deuda').textContent = fmtMoney(deudaTotal);
 
-      // Vista 1: Tarjetas de Gasto por Sucursal y en qué gastó cada una
+      // Vista 1: Tarjetas de Sucursal clickeables (con desglose por sector)
       const sg = document.getElementById('sucursales-grid');
-      sg.innerHTML = sucArr.map(s => {
-        const rubs = Object.entries(s.rubros).sort((a, b) => b[1] - a[1]);
-        const pctGlobal = total > 0 ? Math.round((s.total / total) * 100) : 0;
-        return `
-          <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
-            <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-              <div>
-                <h3 class="text-base font-bold text-slate-900">${esc(s.nombre)}</h3>
-                <p class="text-xs text-slate-500">${s.count} compras imputadas · ${pctGlobal}% del gasto total</p>
+      if (!sucArr.length) {
+        sg.innerHTML = '<div class="col-span-full bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-400">No hay sucursales activas configuradas.</div>';
+      } else {
+        sg.innerHTML = sucArr.map(s => {
+          const secs = Object.entries(s.sectores).sort((a, b) => b[1] - a[1]);
+          const pctGlobal = total > 0 ? Math.round((s.total / total) * 100) : 0;
+          return `
+            <div onclick="openSucDetalle('${esc(s.id)}')" class="bg-white border border-slate-200 hover:border-blue-500 hover:shadow-md rounded-xl p-5 shadow-sm space-y-4 cursor-pointer transition group">
+              <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-base font-bold text-slate-900 group-hover:text-blue-700 transition truncate">${esc(s.nombre)}</h3>
+                  </div>
+                  <p class="text-xs text-slate-500">${s.count} compras imputadas · ${pctGlobal}% del gasto total</p>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-lg font-extrabold text-slate-900 tabular-nums">${fmtMoney(s.total)}</div>
+                  <div class="text-[11px] font-semibold text-blue-600 group-hover:underline">Ver detalle por sector →</div>
+                </div>
               </div>
-              <div class="text-right">
-                <div class="text-lg font-extrabold text-slate-900 tabular-nums">${fmtMoney(s.total)}</div>
-              </div>
-            </div>
-            ${rubs.length === 0 ? '<p class="text-xs text-slate-400 py-2">Sin gastos imputados en este período.</p>' : `
-              <div class="space-y-2">
-                ${rubs.map(([rName, rVal]) => {
-                  const pct = s.total > 0 ? Math.min(100, Math.max(2, Math.round((rVal / s.total) * 100))) : 0;
-                  return `
-                    <div class="text-xs">
-                      <div class="flex justify-between font-medium mb-1">
-                        <span class="text-slate-700">${esc(rName)}</span>
-                        <span class="font-bold text-slate-900 tabular-nums">${fmtMoney(rVal)} (${pct}%)</span>
-                      </div>
-                      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div class="h-full bg-blue-600 rounded-full" style="width:${pct}%"></div>
-                      </div>
-                    </div>`;
-                }).join('')}
-              </div>
-            `}
-          </div>`;
-      }).join('');
+              ${secs.length === 0 ? '<p class="text-xs text-slate-400 py-2">Sin gastos imputados en este período. Clic para ver o cargar compras.</p>' : `
+                <div class="space-y-2">
+                  ${secs.map(([secName, secVal]) => {
+                    const pct = s.total > 0 ? Math.min(100, Math.max(3, Math.round((secVal / s.total) * 100))) : 0;
+                    return `
+                      <div class="text-xs">
+                        <div class="flex justify-between gap-2 font-medium mb-1">
+                          <span class="text-slate-700 font-semibold truncate">${esc(secName)}</span>
+                          <span class="font-bold text-slate-900 tabular-nums shrink-0">${fmtMoney(secVal)} (${pct}%)</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div class="h-full bg-blue-600 rounded-full" style="width:${pct}%"></div>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>
+              `}
+            </div>`;
+        }).join('');
+      }
 
       // Vista 2: Compras
       const ctb = document.getElementById('compras-tbody');
       ctb.innerHTML = list.length === 0
-        ? '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No hay compras registradas con estos filtros.</td></tr>'
-        : list.map(c => `
-          <tr class="hover:bg-slate-50">
-            <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(c.fecha)}</td>
-            <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">${esc(c.sucursal_nombre)}</span></td>
-            <td class="px-4 py-3 font-semibold text-slate-900">${esc(provMap[c.proveedor_id] || '-')}</td>
-            <td class="px-4 py-3 text-xs text-slate-600">${esc(c.rubro)}</td>
-            <td class="px-4 py-3 text-xs"><div class="font-semibold text-slate-800">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')}</div><div class="text-slate-500">${esc(c.detalle)}</div></td>
-            <td class="px-4 py-3 text-right font-bold tabular-nums text-slate-900">${fmtMoney(c.monto_total)}</td>
-            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-              <button onclick="openCompraModal('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
-              <button onclick="anularCompra('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Anular</button>
-            </td>
-          </tr>`).join('');
+        ? '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay compras registradas con estos filtros.</td></tr>'
+        : list.map(c => {
+          const parsed = parseCompraSector(c);
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(c.fecha)}</td>
+              <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200 whitespace-nowrap">${esc(c.sucursal_nombre)}</span></td>
+              <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">${esc(parsed.sector)}</span></td>
+              <td class="px-4 py-3 font-semibold text-slate-900">${esc(provMap[c.proveedor_id] || '-')}</td>
+              <td class="px-4 py-3 text-xs text-slate-600">${esc(c.rubro)}</td>
+              <td class="px-4 py-3 text-xs"><div class="font-semibold text-slate-800">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')}</div><div class="text-slate-500">${esc(parsed.cleanDetalle)}</div></td>
+              <td class="px-4 py-3 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">${fmtMoney(c.monto_total)}</td>
+              <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                <button onclick="openCompraModal('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+                <button onclick="anularCompra('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Anular</button>
+              </td>
+            </tr>`;
+        }).join('');
 
       // Vista 3: Proveedores y Pagos
       const ptb = document.getElementById('prov-tbody');
@@ -620,7 +708,7 @@
             <td class="px-4 py-3 text-right tabular-nums">${fmtMoney(p.total_compras)}</td>
             <td class="px-4 py-3 text-right text-emerald-700 tabular-nums">${fmtMoney(p.total_pagos)}</td>
             <td class="px-4 py-3 text-right font-bold tabular-nums ${Number(p.saldo_pendiente) > 0 ? 'text-rose-700' : 'text-slate-900'}">${fmtMoney(p.saldo_pendiente)}</td>
-            <td class="px-4 py-3 text-right space-x-1">
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
               <button onclick="openPagoModal('${p.id}')" class="px-2.5 py-1 text-xs font-semibold rounded bg-slate-900 text-white">Pagar</button>
               <button onclick="openProvModal('${p.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white">Editar</button>
             </td>
@@ -638,7 +726,154 @@
           </tr>`).join('');
     }
 
-    function openCompraModal(id) {
+    // === MODAL DETALLE DE SUCURSAL POR SECTOR ===
+    function openSucDetalle(sucId) {
+      activeSucDetalleId = sucId;
+      activeSucSectorFilter = '';
+      renderSucDetalleModal();
+      document.getElementById('modal-suc-detalle').classList.remove('hidden');
+    }
+
+    function closeSucDetalle() {
+      document.getElementById('modal-suc-detalle').classList.add('hidden');
+      activeSucDetalleId = null;
+    }
+
+    function selectSucDetalleSector(sec) {
+      activeSucSectorFilter = (activeSucSectorFilter === sec) ? '' : sec;
+      renderSucDetalleModal();
+    }
+
+    function renderSucDetalleModal() {
+      const suc = sucursales.find(s => s.id === activeSucDetalleId);
+      if (!suc) return;
+      const d = document.getElementById('f-desde').value;
+      const h = document.getElementById('f-hasta').value;
+      const provMap = {};
+      proveedores.forEach(p => provMap[p.id] = p.nombre);
+
+      const sucCompras = (window._filtCompras || []).filter(c => c.sucursal_id === suc.id);
+      const totalSuc = sucCompras.reduce((a, c) => a + (c.tipo_comprobante === 'Nota de Crédito' ? -Number(c.monto_total) : Number(c.monto_total)), 0);
+
+      document.getElementById('sd-title').textContent = suc.nombre;
+      document.getElementById('sd-sub').textContent = `Período ${d || 'inicio'} al ${h || 'hoy'} · ${sucCompras.length} comprobantes`;
+      document.getElementById('sd-total-pill').textContent = 'Total Sucursal: ' + fmtMoney(totalSuc);
+
+      // Construir totales por cada sector de la empresa + General si tiene datos
+      const secTotals = {};
+      SECTORES.forEach(s => secTotals[s] = { total: 0, count: 0 });
+      sucCompras.forEach(c => {
+        const parsed = parseCompraSector(c);
+        const val = c.tipo_comprobante === 'Nota de Crédito' ? -Number(c.monto_total) : Number(c.monto_total);
+        if (!secTotals[parsed.sector]) secTotals[parsed.sector] = { total: 0, count: 0 };
+        secTotals[parsed.sector].total += val;
+        secTotals[parsed.sector].count++;
+      });
+
+      const secEntries = Object.entries(secTotals).filter(([k, v]) => SECTORES.includes(k) || v.count > 0);
+      const grid = document.getElementById('sd-sectors-grid');
+      grid.innerHTML = `
+        <button type="button" onclick="selectSucDetalleSector('')" class="text-left rounded-xl p-3 border transition ${activeSucSectorFilter === '' ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-800'}">
+          <div class="text-[11px] font-semibold uppercase ${activeSucSectorFilter === '' ? 'text-blue-100' : 'text-slate-500'}">Todos los sectores</div>
+          <div class="text-sm font-extrabold tabular-nums mt-0.5">${fmtMoney(totalSuc)}</div>
+          <div class="text-[10px] mt-0.5 ${activeSucSectorFilter === '' ? 'text-blue-100' : 'text-slate-400'}">${sucCompras.length} comp. · 100%</div>
+        </button>
+      ` + secEntries.map(([secName, info]) => {
+        const active = activeSucSectorFilter === secName;
+        const pct = totalSuc > 0 ? Math.round((info.total / totalSuc) * 100) : 0;
+        return `
+          <button type="button" onclick="selectSucDetalleSector('${esc(secName)}')" class="text-left rounded-xl p-3 border transition ${active ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-800'}">
+            <div class="text-[11px] font-semibold uppercase truncate ${active ? 'text-blue-100' : 'text-slate-500'}">${esc(secName)}</div>
+            <div class="text-sm font-extrabold tabular-nums mt-0.5">${fmtMoney(info.total)}</div>
+            <div class="text-[10px] mt-0.5 ${active ? 'text-blue-100' : 'text-slate-400'}">${info.count} comp. · ${pct}%</div>
+          </button>`;
+      }).join('');
+
+      const filtered = activeSucSectorFilter
+        ? sucCompras.filter(c => parseCompraSector(c).sector === activeSucSectorFilter)
+        : sucCompras;
+      const totalFilt = filtered.reduce((a, c) => a + (c.tipo_comprobante === 'Nota de Crédito' ? -Number(c.monto_total) : Number(c.monto_total)), 0);
+
+      // Rubros dentro de la selección
+      const rubMap = {};
+      filtered.forEach(c => {
+        const val = c.tipo_comprobante === 'Nota de Crédito' ? -Number(c.monto_total) : Number(c.monto_total);
+        rubMap[c.rubro] = (rubMap[c.rubro] || 0) + val;
+      });
+      const rubList = Object.entries(rubMap).sort((a, b) => b[1] - a[1]);
+      const rubEl = document.getElementById('sd-rubros-list');
+      rubEl.innerHTML = rubList.length === 0
+        ? '<p class="text-xs text-slate-400 col-span-full">Sin gastos en esta selección.</p>'
+        : rubList.map(([rName, rVal]) => {
+          const pct = totalFilt > 0 ? Math.min(100, Math.max(2, Math.round((rVal / totalFilt) * 100))) : 0;
+          return `
+            <div class="text-xs">
+              <div class="flex justify-between gap-2 mb-1">
+                <span class="text-slate-700 truncate">${esc(rName)}</span>
+                <span class="font-bold text-slate-900 tabular-nums shrink-0">${fmtMoney(rVal)} (${pct}%)</span>
+              </div>
+              <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                <div class="h-full bg-slate-800 rounded-full" style="width:${pct}%"></div>
+              </div>
+            </div>`;
+        }).join('');
+
+      document.getElementById('sd-list-title').textContent = activeSucSectorFilter
+        ? `Comprobantes de ${suc.nombre} — Sector ${activeSucSectorFilter}`
+        : `Todos los comprobantes de ${suc.nombre}`;
+      document.getElementById('sd-list-count').textContent = `${filtered.length} comprobantes · ${fmtMoney(totalFilt)}`;
+
+      const tb = document.getElementById('sd-tbody');
+      tb.innerHTML = filtered.length === 0
+        ? '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No hay compras para esta sucursal y sector en el período.</td></tr>'
+        : filtered.map(c => {
+          const parsed = parseCompraSector(c);
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2.5 whitespace-nowrap text-slate-600">${esc(c.fecha)}</td>
+              <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">${esc(parsed.sector)}</span></td>
+              <td class="px-3 py-2.5 font-semibold text-slate-900">${esc(provMap[c.proveedor_id] || '-')}</td>
+              <td class="px-3 py-2.5 text-slate-600">${esc(c.rubro)}</td>
+              <td class="px-3 py-2.5"><div class="font-medium text-slate-800">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')}</div><div class="text-[11px] text-slate-500">${esc(parsed.cleanDetalle)}</div></td>
+              <td class="px-3 py-2.5 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">${fmtMoney(c.monto_total)}</td>
+              <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                <button type="button" onclick="openCompraModal('${c.id}')" class="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+              </td>
+            </tr>`;
+        }).join('');
+    }
+
+    function openCompraForCurrentSuc() {
+      const sucId = activeSucDetalleId;
+      const sec = activeSucSectorFilter;
+      openCompraModal(null, sucId, sec);
+    }
+
+    function exportSucDetalleExcel() {
+      const suc = sucursales.find(s => s.id === activeSucDetalleId);
+      if (!suc) return;
+      const provMap = {}; proveedores.forEach(p => provMap[p.id] = p.nombre);
+      let list = (window._filtCompras || []).filter(c => c.sucursal_id === suc.id);
+      if (activeSucSectorFilter) list = list.filter(c => parseCompraSector(c).sector === activeSucSectorFilter);
+      const ws = XLSX.utils.json_to_sheet(list.map(c => {
+        const parsed = parseCompraSector(c);
+        return {
+          Fecha: c.fecha,
+          Sucursal: c.sucursal_nombre,
+          Sector: parsed.sector,
+          Proveedor: provMap[c.proveedor_id] || '',
+          Rubro: c.rubro,
+          Comprobante: `${c.tipo_comprobante} ${c.numero_comprobante || ''}`,
+          Detalle: parsed.cleanDetalle,
+          Importe: c.monto_total
+        };
+      }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Detalle_Sucursal');
+      XLSX.writeFile(wb, `Compras_${suc.nombre.replace(/\s+/g, '_')}.xlsx`);
+    }
+
+    function openCompraModal(id, presetSucId, presetSector) {
       if (proveedores.length === 0) {
         alert('Primero registre al menos un Proveedor.');
         openProvModal(null);
@@ -649,18 +884,24 @@
       document.getElementById('c-id').value = c?.id || '';
       document.getElementById('c-suc').innerHTML = sucursales.map(s => `<option value="${s.id}" data-name="${esc(s.nombre)}">${esc(s.nombre)}</option>`).join('');
       document.getElementById('c-prov').innerHTML = proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('');
+      populateSectorSelects();
+
       if (c) {
+        const parsed = parseCompraSector(c);
         document.getElementById('c-suc').value = c.sucursal_id;
+        document.getElementById('c-sector').value = SECTORES.includes(parsed.sector) ? parsed.sector : 'General';
         document.getElementById('c-rubro').value = c.rubro;
         document.getElementById('c-prov').value = c.proveedor_id;
         document.getElementById('c-cond').value = c.condicion_pago;
         document.getElementById('c-tipo').value = c.tipo_comprobante;
         document.getElementById('c-num').value = c.numero_comprobante || '';
         document.getElementById('c-fecha').value = c.fecha;
-        document.getElementById('c-det').value = c.detalle;
+        document.getElementById('c-det').value = parsed.cleanDetalle;
         document.getElementById('c-monto').value = c.monto_total;
         document.getElementById('c-vto').value = c.fecha_vencimiento || '';
       } else {
+        if (presetSucId) document.getElementById('c-suc').value = presetSucId;
+        if (presetSector) document.getElementById('c-sector').value = presetSector;
         document.getElementById('c-num').value = '';
         document.getElementById('c-fecha').value = todayISO();
         document.getElementById('c-det').value = '';
@@ -700,6 +941,11 @@
       const id = document.getElementById('c-id').value;
       const sucSel = document.getElementById('c-suc');
       const sucName = sucSel.options[sucSel.selectedIndex].dataset.name || sucSel.options[sucSel.selectedIndex].text;
+      const sector = document.getElementById('c-sector').value || 'General';
+      const rawDet = document.getElementById('c-det').value.trim();
+      const encodedDet = window.SuiteMaster && window.SuiteMaster.encodeSectorDetalle
+        ? window.SuiteMaster.encodeSectorDetalle(sector, rawDet)
+        : rawDet;
       const user = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
       const payload = {
         proveedor_id: document.getElementById('c-prov').value,
@@ -711,7 +957,7 @@
         numero_comprobante: document.getElementById('c-num').value.trim() || null,
         fecha: document.getElementById('c-fecha').value,
         fecha_vencimiento: document.getElementById('c-vto').value || null,
-        detalle: document.getElementById('c-det').value.trim(),
+        detalle: encodedDet,
         monto_total: Number(document.getElementById('c-monto').value),
         creado_por: user
       };
@@ -720,7 +966,7 @@
         : await sb.from('compras_comprobantes').insert(payload);
       if (res.error) { alert('Error: ' + res.error.message); return; }
       if (window.SuiteAudit) {
-        window.SuiteAudit.log('Compras y Proveedores', id ? 'EDICIÓN' : 'ALTA', `${payload.tipo_comprobante} ${payload.numero_comprobante || ''}`, `Sucursal: ${sucName} · Rubro: ${payload.rubro} · Monto: ${fmtMoney(payload.monto_total)}`);
+        window.SuiteAudit.log('Compras y Proveedores', id ? 'EDICIÓN' : 'ALTA', `${payload.tipo_comprobante} ${payload.numero_comprobante || ''}`, `Sucursal: ${sucName} · Sector: ${sector} · Rubro: ${payload.rubro} · Monto: ${fmtMoney(payload.monto_total)}`);
       }
       closeCompraModal();
       await loadAll();
@@ -802,54 +1048,22 @@
       await loadAll();
     }
 
-    function openSucursalModal() {
-      document.getElementById('suc-list').innerHTML = sucursales.map(s => `
-        <div class="px-4 py-2.5 flex items-center justify-between">
-          <div>
-            <span class="font-semibold text-slate-800">${esc(s.nombre)}</span>
-            ${s.codigo ? `<span class="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">${esc(s.codigo)}</span>` : ''}
-          </div>
-          <span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Activa</span>
-        </div>`).join('');
-      document.getElementById('modal-suc').classList.remove('hidden');
-    }
-    async function addSucursal(e) {
-      e.preventDefault();
-      const name = document.getElementById('new-suc-name').value.trim();
-      if (!name) return;
-      try {
-        await window.SuiteMaster.addBranch(sb, name, '');
-        document.getElementById('new-suc-name').value = '';
-        await loadAll();
-        openSucursalModal();
-      } catch (err) { alert('Error: ' + err.message); }
-    }
-    async function syncSucursalesInterpases() {
-      try {
-        const res = await window.SuiteMaster.syncBranchesFromInterpases(sb);
-        const parts = [];
-        if (res.added > 0) parts.push(`${res.added} traída(s) desde Interpases`);
-        if (res.pushed > 0) parts.push(`${res.pushed} enviada(s) hacia Interpases`);
-        alert(parts.length
-          ? 'Sincronización completada: ' + parts.join(' · ') + '.'
-          : 'Todas las sucursales ya coinciden entre el Panel e Interpases.');
-        await loadAll();
-        openSucursalModal();
-      } catch (err) { alert('No se pudo sincronizar: ' + err.message); }
-    }
-
     function exportExcel() {
       const list = window._filtCompras || [];
       const provMap = {}; proveedores.forEach(p => provMap[p.id] = p.nombre);
-      const ws = XLSX.utils.json_to_sheet(list.map(c => ({
-        Fecha: c.fecha,
-        Sucursal: c.sucursal_nombre,
-        Proveedor: provMap[c.proveedor_id] || '',
-        Rubro: c.rubro,
-        Comprobante: `${c.tipo_comprobante} ${c.numero_comprobante || ''}`,
-        Detalle: c.detalle,
-        Importe: c.monto_total
-      })));
+      const ws = XLSX.utils.json_to_sheet(list.map(c => {
+        const parsed = parseCompraSector(c);
+        return {
+          Fecha: c.fecha,
+          Sucursal: c.sucursal_nombre,
+          Sector: parsed.sector,
+          Proveedor: provMap[c.proveedor_id] || '',
+          Rubro: c.rubro,
+          Comprobante: `${c.tipo_comprobante} ${c.numero_comprobante || ''}`,
+          Detalle: parsed.cleanDetalle,
+          Importe: c.monto_total
+        };
+      }));
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Compras_Sucursales');
       XLSX.writeFile(wb, 'Gastos_y_Compras_por_Sucursal.xlsx');
@@ -861,18 +1075,22 @@
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ orientation: 'landscape' });
       doc.setFontSize(14);
-      doc.text('Reporte de Compras y Gastos Imputados por Sucursal', 14, 16);
+      doc.text('Reporte de Compras y Gastos por Sucursal y Sector', 14, 16);
       doc.autoTable({
         startY: 22,
-        head: [['Fecha', 'Sucursal', 'Proveedor', 'Rubro', 'Comprobante', 'Detalle', 'Monto']],
-        body: list.map(c => [c.fecha, c.sucursal_nombre, provMap[c.proveedor_id] || '-', c.rubro, `${c.tipo_comprobante} ${c.numero_comprobante || ''}`, c.detalle, fmtMoney(c.monto_total)]),
+        head: [['Fecha', 'Sucursal', 'Sector', 'Proveedor', 'Rubro', 'Comprobante', 'Detalle', 'Monto']],
+        body: list.map(c => {
+          const parsed = parseCompraSector(c);
+          return [c.fecha, c.sucursal_nombre, parsed.sector, provMap[c.proveedor_id] || '-', c.rubro, `${c.tipo_comprobante} ${c.numero_comprobante || ''}`, parsed.cleanDetalle, fmtMoney(c.monto_total)];
+        }),
         styles: { fontSize: 8 }
       });
-      doc.save('Gastos_por_Sucursal.pdf');
+      doc.save('Gastos_por_Sucursal_y_Sector.pdf');
     }
 
     if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('compras-proveedores');
     loadAll();
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(loadAll, 20000);
   </script>
 </body>
 </html>

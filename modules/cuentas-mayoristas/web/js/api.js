@@ -528,6 +528,31 @@ window.Api = {
     } catch {}
   },
 
+  async syncChecksToTreasury(cheques, clientes) {
+    if (!this.treasuryClient || !Array.isArray(cheques)) return;
+    try {
+      const cliMap = {};
+      (clientes || []).forEach((c) => { cliMap[String(c.id)] = c.nombre || ""; });
+      const active = cheques
+        .filter((ch) => ch && (ch.estado === "en_cartera" || !ch.estado))
+        .map((ch) => ({
+          id: String(ch.id),
+          numero: ch.numero || "",
+          banco: ch.banco || "",
+          emisor: ch.librador || ch.emisor || cliMap[String(ch.cliente_id)] || "",
+          cliente: (ch.clientes && ch.clientes.nombre) || cliMap[String(ch.cliente_id)] || ch.librador || "",
+          fecha_vencimiento: ch.fecha_cobro || ch.fecha_vencimiento || "",
+          monto: Number(ch.monto || 0),
+          estado: "en_cartera",
+        }));
+      await this.treasuryClient.from("sistema_config").upsert({
+        clave: "mayoristas_cheques_cartera",
+        valor: JSON.stringify(active),
+        updated_at: new Date().toISOString(),
+      });
+    } catch {}
+  },
+
   async getPendingTreasuryPayments() {
     if (!this.treasuryClient) return [];
     try {

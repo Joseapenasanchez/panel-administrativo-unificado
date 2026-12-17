@@ -17,8 +17,8 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
     <!-- Header -->
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
       <div>
@@ -30,10 +30,6 @@
           <button id="tab-movs" onclick="switchTab('movs')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Movimientos</button>
           <button id="tab-reportes" onclick="switchTab('reportes')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Reportes por Sucursal</button>
         </div>
-        <button onclick="loadData(true)" id="btn-refresh" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm transition">
-          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-          <span>Actualizar</span>
-        </button>
       </div>
     </header>
 
@@ -626,8 +622,6 @@
     }
 
     async function loadData(force) {
-      const btn = document.getElementById('btn-refresh');
-      btn.disabled = true;
       try {
         const r = await fetch('/api/admin/interpases-data' + (force ? '?refresh=1' : ''));
         const data = await r.json();
@@ -636,7 +630,6 @@
 
         if (!force && !autoRefreshedEmpty && allInterpases.length === 0) {
           autoRefreshedEmpty = true;
-          btn.disabled = false;
           return loadData(true);
         }
 
@@ -660,9 +653,7 @@
         fillSel('f-sector', Array.from(sectors).sort(), 'Todos');
         renderAll();
       } catch (e) {
-        document.getElementById('status-count').textContent = 'No se pudieron cargar los datos. Intente actualizar.';
-      } finally {
-        btn.disabled = false;
+        document.getElementById('status-count').textContent = 'Sincronizando movimientos...';
       }
     }
 
@@ -671,7 +662,8 @@
     }
     initDefaultDates();
     loadData(false);
-    setInterval(() => loadData(false), 30000);
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(() => loadData(false), 25000);
+    else setInterval(() => loadData(false), 30000);
   </script>
 </body>
 </html>

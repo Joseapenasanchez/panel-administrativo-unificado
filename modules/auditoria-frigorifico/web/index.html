@@ -18,8 +18,8 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
     <!-- Header -->
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
       <div>
@@ -57,7 +57,6 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="loadAll()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Actualizar</button>
         <button onclick="exportAuditExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Excel</button>
         <button onclick="exportAuditPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">PDF Auditoría</button>
       </div>
@@ -524,7 +523,8 @@
       window.SuiteContext.applyReadOnlyGuard('auditoria-frigorifico');
     }
     loadAll();
-    setInterval(loadAll, 20000);
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(loadAll, 20000);
+    else setInterval(loadAll, 20000);
   </script>
 </body>
 </html>

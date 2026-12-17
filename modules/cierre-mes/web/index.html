@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cierre de Mes — Balance por Sucursal</title>
+  <title>Cierre de Mes — Balance por Sucursal y Sector</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -17,26 +17,25 @@
     @media print {
       .no-print { display: none !important; }
       body { background: #fff !important; }
-      .print-break { page-break-before: always; }
     }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
     <!-- Header -->
-    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
-      <div>
-        <h1 class="text-xl font-bold text-slate-900">Cierre de Mes — Balance por Sucursal</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Consolidado mensual de retiros de caja, compras, interpases, egresos de tesorería y personal por sucursal</p>
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+      <div class="min-w-0">
+        <h1 class="text-lg sm:text-xl font-bold text-slate-900">Cierre de Mes — Ventas, Compras e Interpases</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Balance comercial mensual consolidado por sucursal y sector</p>
       </div>
       <div class="no-print flex flex-wrap items-center gap-2">
-        <input type="month" id="f-mes" onchange="loadAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
-        <select id="f-suc" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
+        <input type="month" id="f-mes" onchange="loadAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
+        <select id="f-suc" onchange="renderAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white max-w-[175px]">
           <option value="">Todas las sucursales</option>
         </select>
-        <button onclick="loadAll(true)" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">
-          Actualizar
-        </button>
+        <select id="f-sec" onchange="renderAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white max-w-[160px]">
+          <option value="">Todos los sectores</option>
+        </select>
         <button onclick="exportExcel()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">
           Exportar Excel
         </button>
@@ -48,169 +47,235 @@
 
     <div id="status-banner" class="hidden rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 font-medium"></div>
 
-    <!-- KPIs Globales del Mes -->
-    <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Retiros de Caja (Ing.)</div>
-        <div id="kpi-retiros" class="text-xl font-bold text-emerald-700 mt-1 tabular-nums">$ 0,00</div>
-        <div id="kpi-retiros-sub" class="text-[11px] text-slate-400 mt-0.5">0 retiros</div>
+    <!-- Tabs -->
+    <div class="no-print flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
+        <button id="tab-sucursales" onclick="switchTab('sucursales')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Balance por Sucursal</button>
+        <button id="tab-sectores" onclick="switchTab('sectores')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Reporte por Sector / Sucursal</button>
+        <button id="tab-ventas" onclick="switchTab('ventas')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Cargar Ventas del Mes</button>
       </div>
-      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+      <span id="periodo-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200"></span>
+    </div>
+
+    <!-- KPIs Globales del Mes -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Ventas del Mes</div>
+        <div id="kpi-ventas" class="text-xl font-bold text-emerald-700 mt-1 tabular-nums truncate">$ 0,00</div>
+        <div id="kpi-ventas-sub" class="text-[11px] text-slate-400 mt-0.5">Cargadas por sucursal/sector</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Compras del Mes</div>
-        <div id="kpi-compras" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
+        <div id="kpi-compras" class="text-xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
         <div id="kpi-compras-sub" class="text-[11px] text-slate-400 mt-0.5">0 comprobantes</div>
       </div>
-      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Interpases Movidos</div>
-        <div id="kpi-interpases" class="text-xl font-bold text-blue-700 mt-1 tabular-nums">$ 0,00</div>
-        <div id="kpi-interpases-sub" class="text-[11px] text-slate-400 mt-0.5">0 mov. · 0 kg</div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Interpases Recibidos</div>
+        <div id="kpi-int-rec" class="text-xl font-bold text-amber-700 mt-1 tabular-nums truncate">$ 0,00</div>
+        <div id="kpi-int-rec-sub" class="text-[11px] text-slate-400 mt-0.5">0,00 kg</div>
       </div>
-      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Gastos Tesorería + RRHH</div>
-        <div id="kpi-gastos" class="text-xl font-bold text-rose-700 mt-1 tabular-nums">$ 0,00</div>
-        <div id="kpi-gastos-sub" class="text-[11px] text-slate-400 mt-0.5">Egresos imputados</div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Interpases Enviados</div>
+        <div id="kpi-int-env" class="text-xl font-bold text-blue-700 mt-1 tabular-nums truncate">$ 0,00</div>
+        <div id="kpi-int-env-sub" class="text-[11px] text-slate-400 mt-0.5">0,00 kg</div>
       </div>
-      <div class="bg-slate-900 text-white rounded-xl p-4 shadow-sm col-span-2 lg:col-span-1">
-        <div class="text-[11px] font-semibold uppercase text-slate-400">Resultado Consolidado</div>
-        <div id="kpi-balance" class="text-xl font-bold mt-1 tabular-nums">$ 0,00</div>
-        <div class="text-[10px] text-slate-400 mt-0.5">Retiros + Int.Env − Comp − Int.Rec − Gastos</div>
-      </div>
-    </section>
-
-    <!-- Tabla Comparativa de Balance por Sucursal -->
-    <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-bold text-slate-900">Balance Mensual Comparativo por Sucursal</h2>
-          <p class="text-[11px] text-slate-500">Haga clic en una sucursal para ver el desglose completo de compras, interpases, retiros y gastos</p>
-        </div>
-        <span id="periodo-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200"></span>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs sm:text-sm">
-          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
-            <tr>
-              <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
-              <th class="px-3 py-3 text-right font-semibold">Retiros Caja (+)</th>
-              <th class="px-3 py-3 text-right font-semibold">Int. Enviados (+)</th>
-              <th class="px-3 py-3 text-right font-semibold">Int. Recibidos (-)</th>
-              <th class="px-3 py-3 text-right font-semibold">Compras (-)</th>
-              <th class="px-3 py-3 text-right font-semibold">Egr. Tesorería (-)</th>
-              <th class="px-3 py-3 text-right font-semibold">Personal (-)</th>
-              <th class="px-4 py-3 text-right font-semibold">Balance Neto</th>
-            </tr>
-          </thead>
-          <tbody id="balance-tbody" class="divide-y divide-slate-100"></tbody>
-          <tfoot id="balance-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
-        </table>
+      <div class="bg-slate-900 text-white rounded-xl p-4 shadow-sm sm:col-span-2 lg:col-span-1 min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-400">Resultado Bruto</div>
+        <div id="kpi-resultado" class="text-xl font-bold mt-1 tabular-nums truncate">$ 0,00</div>
+        <div id="kpi-margen" class="text-[11px] text-slate-300 mt-0.5">Margen: 0,0%</div>
       </div>
     </section>
 
-    <!-- Panel de Detalle de Sucursal Seleccionada -->
-    <section id="detail-section" class="hidden space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-slate-200">
-        <div>
-          <h2 id="detail-title" class="text-lg font-bold text-slate-900">Detalle de Sucursal</h2>
-          <p id="detail-sub" class="text-xs text-slate-500"></p>
-        </div>
-        <button onclick="clearSelectedBranch()" class="no-print px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
-          Cerrar detalle
-        </button>
-      </div>
-
-      <!-- Compras + Rubros -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-          <h3 class="text-xs font-bold uppercase text-slate-600 mb-3">Compras por Rubro</h3>
-          <div id="detail-rubros" class="space-y-2 text-xs"></div>
-        </div>
-        <div class="lg:col-span-2 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-            <h3 class="text-xs font-bold uppercase text-slate-700">Facturas y Compras Imputadas</h3>
-            <span id="detail-comp-tot" class="text-xs font-bold text-slate-900 tabular-nums"></span>
+    <!-- VISTA 1: BALANCE POR SUCURSAL -->
+    <div id="view-sucursales" class="space-y-5">
+      <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Balance Mensual Comparativo por Sucursal</h2>
+            <p class="text-[11px] text-slate-500">Costo Neto = Compras + Interpases Recibidos − Interpases Enviados. Clic en una sucursal para ver el desglose por sector.</p>
           </div>
-          <div class="overflow-x-auto max-h-72">
-            <table class="w-full text-xs">
-              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
-                <tr>
-                  <th class="px-3 py-2 text-left">Fecha</th>
-                  <th class="px-3 py-2 text-left">Rubro</th>
-                  <th class="px-3 py-2 text-left">Comprobante / Detalle</th>
-                  <th class="px-3 py-2 text-right">Importe</th>
-                </tr>
-              </thead>
-              <tbody id="detail-comp-tbody" class="divide-y divide-slate-100"></tbody>
-            </table>
-          </div>
+          <button onclick="switchTab('ventas')" class="no-print px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">
+            Editar Ventas del Mes
+          </button>
         </div>
-      </div>
-
-      <!-- Interpases -->
-      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
-          <h3 class="text-xs font-bold uppercase text-slate-700">Interpases del Mes (Recibidos y Enviados)</h3>
-          <span id="detail-int-tot" class="text-xs font-bold text-blue-700 tabular-nums"></span>
-        </div>
-        <div class="overflow-x-auto max-h-80">
-          <table class="w-full text-xs">
-            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm min-w-[780px]">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
               <tr>
-                <th class="px-3 py-2 text-left">Fecha</th>
-                <th class="px-3 py-2 text-left">Sentido</th>
-                <th class="px-3 py-2 text-left">Contraparte</th>
-                <th class="px-3 py-2 text-left">Estado</th>
-                <th class="px-3 py-2 text-right">Kilos</th>
-                <th class="px-3 py-2 text-right">Importe</th>
+                <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
+                <th class="px-3 py-3 text-right font-semibold">Ventas (+)</th>
+                <th class="px-3 py-3 text-right font-semibold">Compras (-)</th>
+                <th class="px-3 py-3 text-right font-semibold">Int. Recibidos (-)</th>
+                <th class="px-3 py-3 text-right font-semibold">Int. Enviados (+)</th>
+                <th class="px-3 py-3 text-right font-semibold">Costo Neto</th>
+                <th class="px-3 py-3 text-right font-semibold">Resultado Bruto</th>
+                <th class="px-4 py-3 text-right font-semibold">Margen</th>
               </tr>
             </thead>
-            <tbody id="detail-int-tbody" class="divide-y divide-slate-100"></tbody>
+            <tbody id="balance-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="balance-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
           </table>
         </div>
-      </div>
+      </section>
 
-      <!-- Tesorería y Personal -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-            <h3 class="text-xs font-bold uppercase text-slate-700">Tesorería (Retiros de Caja y Egresos)</h3>
-            <span id="detail-tes-tot" class="text-xs font-bold text-slate-800 tabular-nums"></span>
+      <!-- Detalle de Sucursal Seleccionada -->
+      <section id="detail-section" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t-2 border-slate-200">
+          <div>
+            <h2 id="detail-title" class="text-base sm:text-lg font-bold text-slate-900">Detalle de Sucursal</h2>
+            <p id="detail-sub" class="text-xs text-slate-500"></p>
           </div>
-          <div class="overflow-x-auto max-h-64">
-            <table class="w-full text-xs">
+          <button onclick="clearSelectedBranch()" class="no-print px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
+            Cerrar detalle
+          </button>
+        </div>
+
+        <!-- Desglose por Sector de la sucursal -->
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 font-bold text-xs uppercase text-slate-700">
+            Balance por Sector de esta Sucursal
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs min-w-[680px]">
               <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
                 <tr>
-                  <th class="px-3 py-2 text-left">Fecha</th>
-                  <th class="px-3 py-2 text-left">Tipo</th>
-                  <th class="px-3 py-2 text-left">Motivo / Resp.</th>
-                  <th class="px-3 py-2 text-right">Importe</th>
+                  <th class="px-3 py-2 text-left font-semibold">Sector</th>
+                  <th class="px-3 py-2 text-right font-semibold">Ventas</th>
+                  <th class="px-3 py-2 text-right font-semibold">Compras</th>
+                  <th class="px-3 py-2 text-right font-semibold">Int. Recibidos</th>
+                  <th class="px-3 py-2 text-right font-semibold">Int. Enviados</th>
+                  <th class="px-3 py-2 text-right font-semibold">Costo Neto</th>
+                  <th class="px-3 py-2 text-right font-semibold">Resultado</th>
+                  <th class="px-3 py-2 text-right font-semibold">Margen</th>
                 </tr>
               </thead>
-              <tbody id="detail-tes-tbody" class="divide-y divide-slate-100"></tbody>
+              <tbody id="detail-sec-tbody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
         </div>
 
-        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-            <h3 class="text-xs font-bold uppercase text-slate-700">Personal Asignado a la Sucursal</h3>
-            <span id="detail-rrhh-tot" class="text-xs font-bold text-slate-800 tabular-nums"></span>
+        <!-- Compras e Interpases de la sucursal -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center gap-2">
+              <h3 class="text-xs font-bold uppercase text-slate-700">Compras Imputadas</h3>
+              <span id="detail-comp-tot" class="text-xs font-bold text-slate-900 tabular-nums"></span>
+            </div>
+            <div class="overflow-x-auto max-h-72">
+              <table class="w-full text-xs min-w-[440px]">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+                  <tr>
+                    <th class="px-3 py-2 text-left">Fecha</th>
+                    <th class="px-3 py-2 text-left">Sector</th>
+                    <th class="px-3 py-2 text-left">Comprobante / Detalle</th>
+                    <th class="px-3 py-2 text-right">Importe</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-comp-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
           </div>
-          <div class="overflow-x-auto max-h-64">
-            <table class="w-full text-xs">
-              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
-                <tr>
-                  <th class="px-3 py-2 text-left">Empleado</th>
-                  <th class="px-3 py-2 text-right">Base</th>
-                  <th class="px-3 py-2 text-right">Extras/Bonos</th>
-                  <th class="px-3 py-2 text-right">Neto</th>
-                </tr>
-              </thead>
-              <tbody id="detail-rrhh-tbody" class="divide-y divide-slate-100"></tbody>
-            </table>
+
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center gap-2">
+              <h3 class="text-xs font-bold uppercase text-slate-700">Interpases del Mes</h3>
+              <span id="detail-int-tot" class="text-xs font-bold text-blue-700 tabular-nums"></span>
+            </div>
+            <div class="overflow-x-auto max-h-72">
+              <table class="w-full text-xs min-w-[480px]">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+                  <tr>
+                    <th class="px-3 py-2 text-left">Fecha</th>
+                    <th class="px-3 py-2 text-left">Sector</th>
+                    <th class="px-3 py-2 text-left">Sentido / Contraparte</th>
+                    <th class="px-3 py-2 text-right">Kg</th>
+                    <th class="px-3 py-2 text-right">Importe</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-int-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
+
+    <!-- VISTA 2: REPORTE POR SECTOR / SUCURSAL -->
+    <div id="view-sectores" class="hidden space-y-5">
+      <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+          <h2 class="text-sm font-bold text-slate-900">Consolidado por Sector (Todas las Sucursales filtradas)</h2>
+          <p class="text-[11px] text-slate-500">Use los selectores de Sucursal y Sector arriba para obtener el reporte exacto que necesite</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm min-w-[720px]">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-3 text-left font-semibold">Sector</th>
+                <th class="px-3 py-3 text-right font-semibold">Ventas (+)</th>
+                <th class="px-3 py-3 text-right font-semibold">Compras (-)</th>
+                <th class="px-3 py-3 text-right font-semibold">Int. Recibidos (-)</th>
+                <th class="px-3 py-3 text-right font-semibold">Int. Enviados (+)</th>
+                <th class="px-3 py-3 text-right font-semibold">Costo Neto</th>
+                <th class="px-3 py-3 text-right font-semibold">Resultado Bruto</th>
+                <th class="px-4 py-3 text-right font-semibold">Margen</th>
+              </tr>
+            </thead>
+            <tbody id="sec-global-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="sec-global-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+          <h2 class="text-sm font-bold text-slate-900">Detalle Combinado por Sucursal y Sector</h2>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs min-w-[760px]">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+              <tr>
+                <th class="px-4 py-2.5 text-left font-semibold">Sucursal</th>
+                <th class="px-3 py-2.5 text-left font-semibold">Sector</th>
+                <th class="px-3 py-2.5 text-right font-semibold">Ventas</th>
+                <th class="px-3 py-2.5 text-right font-semibold">Compras</th>
+                <th class="px-3 py-2.5 text-right font-semibold">Int. Recibidos</th>
+                <th class="px-3 py-2.5 text-right font-semibold">Int. Enviados</th>
+                <th class="px-3 py-2.5 text-right font-semibold">Costo Neto</th>
+                <th class="px-3 py-2.5 text-right font-semibold">Resultado</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Margen</th>
+              </tr>
+            </thead>
+            <tbody id="sec-matrix-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- VISTA 3: CARGA DE VENTAS MENSUALES POR SUCURSAL Y SECTOR -->
+    <div id="view-ventas" class="hidden space-y-4">
+      <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Carga de Ventas Mensuales por Sucursal y Sector</h2>
+            <p class="text-[11px] text-slate-500">Ingrese el monto total vendido en el mes para cada sector de cada sucursal. El balance se recalcula al instante.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="ventas-save-status" class="text-xs font-semibold text-emerald-700"></span>
+            <button id="btn-save-ventas" onclick="saveVentas(false)" class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+              Guardar Ventas del Mes
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs min-w-[720px]">
+            <thead id="ventas-thead" class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase"></thead>
+            <tbody id="ventas-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="ventas-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </section>
+    </div>
   </div>
 
   <script>
@@ -221,17 +286,74 @@
 
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
     const fmtKg = (n) => Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+    const fmtPct = (v, r) => v > 0 ? ((r / v) * 100).toFixed(1).replace('.', ',') + '%' : '—';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const normKey = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeBranchKey(s) : String(s || '').toLowerCase().trim());
 
-    let rawBranches = [];
+    function parseNum(v) {
+      if (typeof v === 'number') return isFinite(v) ? v : 0;
+      if (v == null || v === '') return 0;
+      const s = String(v).trim().replace(/\$/g, '').replace(/\s+/g, '');
+      const n = Number(s);
+      if (isFinite(n)) return n;
+      const alt = Number(s.replace(/\./g, '').replace(',', '.'));
+      return isFinite(alt) ? alt : 0;
+    }
+    function parseDateYmd(raw) {
+      if (!raw) return '';
+      const s = String(raw).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (m) return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+      return '';
+    }
+    function parseItemsArr(raw) {
+      if (Array.isArray(raw)) return raw;
+      if (typeof raw === 'string' && raw.trim()) {
+        try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
+      }
+      return [];
+    }
+    function getIntItems(it) {
+      const env = parseItemsArr(it.itemsEnviados);
+      return env.length ? env : parseItemsArr(it.items);
+    }
+    function getIntSector(it) {
+      const raw = (it.sector && String(it.sector).trim()) || (getIntItems(it)[0]?.rubro || '');
+      if (window.SuiteMaster && window.SuiteMaster.normalizeSector) {
+        return window.SuiteMaster.normalizeSector(raw, SECTORES);
+      }
+      return raw ? String(raw).trim() : 'General';
+    }
+    function getIntMonto(it) {
+      const direct = parseNum(it.totalEnviado ?? it.totalMonto ?? it.montoTotal ?? it.total ?? 0);
+      if (direct > 0) return direct;
+      return getIntItems(it).reduce((a, b) => a + parseNum(b.subtotal || (parseNum(b.cantidad) * parseNum(b.precioUnitario))), 0);
+    }
+    function getIntMontoDev(it) {
+      const direct = parseNum(it.totalDevuelto ?? 0);
+      if (direct > 0) return direct;
+      return parseItemsArr(it.itemsDevueltos).reduce((a, b) => a + parseNum(b.subtotal || (parseNum(b.cantidad) * parseNum(b.precioUnitario))), 0);
+    }
+    function getIntKg(it) {
+      const direct = parseNum(it.totalKgEnviado ?? 0);
+      if (direct > 0) return direct;
+      return getIntItems(it).reduce((a, x) => String(x.unidad || '').toLowerCase().includes('kg') ? a + parseNum(x.cantidad) : a, 0);
+    }
+    function getIntKgDev(it) {
+      const direct = parseNum(it.totalKgDevuelto ?? 0);
+      if (direct > 0) return direct;
+      return parseItemsArr(it.itemsDevueltos).reduce((a, x) => String(x.unidad || '').toLowerCase().includes('kg') ? a + parseNum(x.cantidad) : a, 0);
+    }
+
+    let SECTORES = ['Carne', 'Fiambre', 'Verduras', 'Panadería', 'Almacén'];
+    let activeBranches = [];
     let rawCompras = [];
-    let rawTesoreria = [];
-    let rawEmpleados = [];
-    let rawNovedades = [];
     let rawInterpases = [];
-    let computedRows = [];
+    let ventasData = {}; // { branchKey: { sectorName: number } }
     let selectedBranchKey = null;
+    let activeTab = 'sucursales';
+    let saveTimer = null;
 
     document.getElementById('f-mes').value = new Date().toISOString().slice(0, 7);
 
@@ -241,6 +363,16 @@
       const lastDay = new Date(y, m, 0).getDate();
       const end = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
       return { start, end };
+    }
+
+    function switchTab(t) {
+      activeTab = t;
+      ['sucursales', 'sectores', 'ventas'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
+        document.getElementById('tab-' + k).className = k === t
+          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition'
+          : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+      });
     }
 
     async function fetchInterpasesData(forceRefresh) {
@@ -266,142 +398,47 @@
       banner.classList.add('hidden');
 
       try {
-        const [bR, cR, tR, eR, nR, intData] = await Promise.all([
-          sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre'),
+        const [branchesList, sectorsList, cR, vR, intData] = await Promise.all([
+          window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
+          window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
-          sb.from('tesoreria_movimientos').select('*').eq('anulado', false).gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
-          sb.from('rrhh_empleados').select('*').eq('activo', true),
-          sb.from('rrhh_novedades').select('*').eq('periodo', ym).neq('estado', 'anulado'),
+          sb.from('sistema_config').select('valor').eq('clave', 'cierre_ventas_' + ym).maybeSingle(),
           fetchInterpasesData(forceRefresh)
         ]);
 
-        rawBranches = bR.data || [];
+        if (sectorsList && sectorsList.length) SECTORES = sectorsList;
+        activeBranches = (branchesList || []).map(b => ({ id: b.id, key: normKey(b.nombre), nombre: b.nombre }));
         rawCompras = cR.data || [];
-        rawTesoreria = tR.data || [];
-        rawEmpleados = eR.data || [];
-        rawNovedades = nR.data || [];
+
+        try {
+          ventasData = (vR && vR.data && vR.data.valor) ? JSON.parse(vR.data.valor) : {};
+          if (!ventasData || typeof ventasData !== 'object') ventasData = {};
+        } catch { ventasData = {}; }
+
         rawInterpases = (intData && Array.isArray(intData.interpases) ? intData.interpases : []).filter(it => {
           const st = String(it.estado || '').toUpperCase();
           if (st === 'ANULADO') return false;
-          const f = String(it.fechaCreacion || it.fecha || '').slice(0, 7);
+          const f = parseDateYmd(it.fechaCreacion || it.fecha).slice(0, 7);
           return f === ym;
         });
 
-        // Incorporar sucursales de Interpases en memoria para unificar vista sin perder datos
-        const extSucs = (intData && Array.isArray(intData.sucursales)) ? intData.sucursales : [];
-        const branchMap = {};
-        const ensureBranch = (name) => {
-          const clean = String(name || '').trim();
-          const key = normKey(clean);
-          if (!key || key === 'admin' || key === 'administrador') return null;
-          if (!branchMap[key]) {
-            branchMap[key] = {
-              key,
-              nombre: clean,
-              retirosTotal: 0, retirosList: [],
-              egrTesTotal: 0, egrTesList: [],
-              comprasTotal: 0, comprasList: [], comprasRubros: {},
-              intEnvTotal: 0, intEnvKg: 0,
-              intRecTotal: 0, intRecKg: 0,
-              intList: [],
-              rrhhTotal: 0, rrhhList: []
-            };
-          }
-          return branchMap[key];
-        };
-
-        rawBranches.forEach(b => ensureBranch(b.nombre));
-        extSucs.forEach(s => ensureBranch(s.nombre || s.name));
-
-        // 1. Compras
-        rawCompras.forEach(c => {
-          const b = ensureBranch(c.sucursal_nombre || 'Sin Sucursal');
-          if (!b) return;
-          const val = c.tipo_comprobante === 'Nota de Crédito' ? -Number(c.monto_total || 0) : Number(c.monto_total || 0);
-          b.comprasTotal += val;
-          b.comprasList.push(c);
-          const rub = c.rubro || 'Otros';
-          b.comprasRubros[rub] = (b.comprasRubros[rub] || 0) + val;
-        });
-
-        // 2. Tesorería (Retiros de caja y Egresos imputados a sucursal)
-        rawTesoreria.forEach(m => {
-          const sucRef = m.comprobante_ref;
-          if (!sucRef) return;
-          const b = ensureBranch(sucRef);
-          if (!b) return;
-          const val = Number(m.monto || 0);
-          if (m.tipo === 'ingreso' && m.categoria === 'retiro_caja') {
-            b.retirosTotal += val;
-            b.retirosList.push(m);
-          } else if (m.tipo === 'egreso') {
-            b.egrTesTotal += val;
-            b.egrTesList.push(m);
-          }
-        });
-
-        // 3. Interpases del mes
-        rawInterpases.forEach(it => {
-          const origName = it.origenNombre || it.origen || '';
-          const destName = it.destinoNombre || it.destino || '';
-          const montoEnv = Number(it.totalEnviado || it.total || 0);
-          const kgEnv = Number(it.totalKgEnviado || 0);
-          const montoDev = Number(it.totalDevuelto || 0);
-          const kgDev = Number(it.totalKgDevuelto || 0);
-          const fecha = String(it.fechaCreacion || it.fecha || '').slice(0, 10);
-
-          const bOrig = ensureBranch(origName);
-          if (bOrig) {
-            bOrig.intEnvTotal += montoEnv;
-            bOrig.intEnvKg += kgEnv;
-            bOrig.intList.push({ fecha, sentido: 'ENVIADO', contraparte: destName, estado: it.estado, kg: kgEnv, monto: montoEnv, id: it.id });
-            if (montoDev > 0) {
-              bOrig.intRecTotal += montoDev;
-              bOrig.intRecKg += kgDev;
-              bOrig.intList.push({ fecha, sentido: 'DEVOLUCIÓN PROD.', contraparte: destName, estado: it.estado, kg: kgDev, monto: montoDev, id: it.id });
-            }
-          }
-          const bDest = ensureBranch(destName);
-          if (bDest && normKey(destName) !== normKey(origName)) {
-            bDest.intRecTotal += montoEnv;
-            bDest.intRecKg += kgEnv;
-            bDest.intList.push({ fecha, sentido: 'RECIBIDO', contraparte: origName, estado: it.estado, kg: kgEnv, monto: montoEnv, id: it.id });
-          }
-        });
-
-        // 4. Personal por sucursal/sector
-        rawEmpleados.forEach(emp => {
-          const b = ensureBranch(emp.sector);
-          if (!b) return;
-          const mine = rawNovedades.filter(n => n.empleado_id === emp.id);
-          let extras = 0, desc = 0;
-          mine.forEach(n => {
-            const m = Number(n.monto || 0);
-            if (n.tipo === 'bono' || n.tipo === 'hora_extra') extras += m;
-            else if (['adelanto', 'mercaderia', 'ausencia', 'tardanza', 'descuento'].includes(n.tipo)) desc += m;
-          });
-          const base = Number(emp.sueldo_base || 0);
-          const neto = base + extras - desc;
-          const costoTotal = base + extras; // costo laboral real (los adelantos ya salieron como anticipo)
-          b.rrhhTotal += costoTotal;
-          b.rrhhList.push({ emp, base, extras, desc, neto, costoTotal });
-        });
-
-        computedRows = Object.values(branchMap).map(b => {
-          b.balance = b.retirosTotal + b.intEnvTotal - b.intRecTotal - b.comprasTotal - b.egrTesTotal - b.rrhhTotal;
-          return b;
-        }).sort((a, b) => a.nombre.localeCompare(b.nombre));
-
+        // Actualizar filtros de Sucursal y Sector
         const fSuc = document.getElementById('f-suc');
         const prevSuc = fSuc.value;
-        fSuc.innerHTML = '<option value="">Todas las sucursales</option>' + computedRows.map(b => `<option value="${esc(b.key)}">${esc(b.nombre)}</option>`).join('');
+        fSuc.innerHTML = '<option value="">Todas las sucursales</option>' + activeBranches.map(b => `<option value="${esc(b.key)}">${esc(b.nombre)}</option>`).join('');
         fSuc.value = prevSuc;
 
+        const fSec = document.getElementById('f-sec');
+        const prevSec = fSec.value;
+        fSec.innerHTML = '<option value="">Todos los sectores</option>' + SECTORES.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('') + '<option value="General">General</option>';
+        fSec.value = prevSec;
+
         if (!intData) {
-          banner.textContent = 'Nota: el servicio local de Interpases aún está sincronizando; presione "Actualizar" en unos segundos para incluir los interpases del mes.';
+          banner.textContent = 'Nota: el servicio local de Interpases está sincronizando; se actualizará automáticamente en unos segundos.';
           banner.classList.remove('hidden');
         }
 
+        renderVentasGrid();
         renderAll();
       } catch (err) {
         banner.textContent = 'Error cargando datos del Cierre de Mes: ' + (err.message || err);
@@ -409,69 +446,274 @@
       }
     }
 
-    function renderAll() {
+    function getAllSectorsWithData() {
+      const set = new Set(SECTORES);
+      rawCompras.forEach(c => {
+        const sec = window.SuiteMaster ? window.SuiteMaster.parseSectorDetalle(c.detalle, c.rubro, SECTORES).sector : 'General';
+        if (sec) set.add(sec);
+      });
+      rawInterpases.forEach(it => {
+        const sec = getIntSector(it);
+        if (sec) set.add(sec);
+      });
+      return Array.from(set);
+    }
+
+    function buildModel() {
+      const allSectors = getAllSectorsWithData();
       const fSucKey = document.getElementById('f-suc').value;
-      const rows = fSucKey ? computedRows.filter(r => r.key === fSucKey) : computedRows;
+      const fSecVal = document.getElementById('f-sec').value;
 
-      const sumRet = rows.reduce((a, b) => a + b.retirosTotal, 0);
-      const cntRet = rows.reduce((a, b) => a + b.retirosList.length, 0);
-      const sumComp = rows.reduce((a, b) => a + b.comprasTotal, 0);
-      const cntComp = rows.reduce((a, b) => a + b.comprasList.length, 0);
-      const sumIntEnv = rows.reduce((a, b) => a + b.intEnvTotal, 0);
-      const sumIntRec = rows.reduce((a, b) => a + b.intRecTotal, 0);
-      const sumIntKg = rows.reduce((a, b) => a + b.intEnvKg, 0);
-      const sumEgrTes = rows.reduce((a, b) => a + b.egrTesTotal, 0);
-      const sumRrhh = rows.reduce((a, b) => a + b.rrhhTotal, 0);
-      const sumBal = rows.reduce((a, b) => a + b.balance, 0);
+      const branchMap = {};
+      activeBranches.forEach(b => {
+        const secMap = {};
+        allSectors.forEach(s => {
+          secMap[s] = { sector: s, ventas: 0, compras: 0, intRec: 0, intRecKg: 0, intEnv: 0, intEnvKg: 0 };
+        });
+        branchMap[b.key] = {
+          key: b.key,
+          nombre: b.nombre,
+          sectores: secMap,
+          comprasList: [],
+          intList: []
+        };
+      });
 
-      document.getElementById('kpi-retiros').textContent = fmtMoney(sumRet);
-      document.getElementById('kpi-retiros-sub').textContent = `${cntRet} retiro(s) de caja`;
-      document.getElementById('kpi-compras').textContent = fmtMoney(sumComp);
-      document.getElementById('kpi-compras-sub').textContent = `${cntComp} comprobante(s)`;
-      document.getElementById('kpi-interpases').textContent = fmtMoney(sumIntEnv);
-      document.getElementById('kpi-interpases-sub').textContent = `${rawInterpases.length} mov. · ${fmtKg(sumIntKg)}`;
-      document.getElementById('kpi-gastos').textContent = fmtMoney(sumEgrTes + sumRrhh);
-      document.getElementById('kpi-gastos-sub').textContent = `Tes: ${fmtMoney(sumEgrTes)} · RRHH: ${fmtMoney(sumRrhh)}`;
-      document.getElementById('kpi-balance').textContent = fmtMoney(sumBal);
+      const ensureSec = (bObj, secName) => {
+        const s = secName || 'General';
+        if (!bObj.sectores[s]) {
+          bObj.sectores[s] = { sector: s, ventas: 0, compras: 0, intRec: 0, intRecKg: 0, intEnv: 0, intEnvKg: 0 };
+        }
+        return bObj.sectores[s];
+      };
 
+      // 1. Ventas cargadas
+      Object.entries(ventasData).forEach(([bKey, secObj]) => {
+        const b = branchMap[bKey];
+        if (!b || !secObj || typeof secObj !== 'object') return;
+        Object.entries(secObj).forEach(([secName, val]) => {
+          const num = parseNum(val);
+          if (num !== 0) ensureSec(b, secName).ventas += num;
+        });
+      });
+
+      // 2. Compras
+      rawCompras.forEach(c => {
+        const bKey = normKey(c.sucursal_nombre);
+        const b = branchMap[bKey];
+        if (!b) return;
+        const parsed = window.SuiteMaster ? window.SuiteMaster.parseSectorDetalle(c.detalle, c.rubro, SECTORES) : { sector: 'General', cleanDetalle: c.detalle || '' };
+        const val = c.tipo_comprobante === 'Nota de Crédito' ? -parseNum(c.monto_total) : parseNum(c.monto_total);
+        ensureSec(b, parsed.sector).compras += val;
+        b.comprasList.push({ ...c, _sector: parsed.sector, _cleanDetalle: parsed.cleanDetalle, _val: val });
+      });
+
+      // 3. Interpases
+      rawInterpases.forEach(it => {
+        const origName = it.origenNombre || it.origen || '';
+        const destName = it.destinoNombre || it.destino || '';
+        const origKey = normKey(origName);
+        const destKey = normKey(destName);
+        const sec = getIntSector(it);
+        const fecha = parseDateYmd(it.fechaCreacion || it.fecha);
+        const montoEnv = getIntMonto(it);
+        const kgEnv = getIntKg(it);
+        const montoDev = getIntMontoDev(it);
+        const kgDev = getIntKgDev(it);
+
+        const bOrig = branchMap[origKey];
+        if (bOrig) {
+          const st = ensureSec(bOrig, sec);
+          st.intEnv += montoEnv;
+          st.intEnvKg += kgEnv;
+          bOrig.intList.push({ fecha, sector: sec, sentido: 'ENVIADO', contraparte: destName, estado: it.estado, kg: kgEnv, monto: montoEnv });
+          if (montoDev > 0) {
+            st.intRec += montoDev;
+            st.intRecKg += kgDev;
+            bOrig.intList.push({ fecha, sector: sec, sentido: 'DEVOLUCIÓN', contraparte: destName, estado: it.estado, kg: kgDev, monto: montoDev });
+          }
+        }
+        const bDest = branchMap[destKey];
+        if (bDest && destKey !== origKey) {
+          const st = ensureSec(bDest, sec);
+          st.intRec += montoEnv;
+          st.intRecKg += kgEnv;
+          bDest.intList.push({ fecha, sector: sec, sentido: 'RECIBIDO', contraparte: origName, estado: it.estado, kg: kgEnv, monto: montoEnv });
+        }
+      });
+
+      // Aplicar filtros y calcular totales
+      const branches = Object.values(branchMap)
+        .filter(b => !fSucKey || b.key === fSucKey)
+        .map(b => {
+          const secRows = Object.values(b.sectores)
+            .filter(s => !fSecVal || s.sector === fSecVal)
+            .map(s => {
+              const costo = s.compras + s.intRec - s.intEnv;
+              const resultado = s.ventas - costo;
+              return { ...s, costo, resultado };
+            });
+
+          const ventas = secRows.reduce((a, x) => a + x.ventas, 0);
+          const compras = secRows.reduce((a, x) => a + x.compras, 0);
+          const intRec = secRows.reduce((a, x) => a + x.intRec, 0);
+          const intRecKg = secRows.reduce((a, x) => a + x.intRecKg, 0);
+          const intEnv = secRows.reduce((a, x) => a + x.intEnv, 0);
+          const intEnvKg = secRows.reduce((a, x) => a + x.intEnvKg, 0);
+          const costo = compras + intRec - intEnv;
+          const resultado = ventas - costo;
+
+          const comprasFilt = fSecVal ? b.comprasList.filter(c => c._sector === fSecVal) : b.comprasList;
+          const intFilt = fSecVal ? b.intList.filter(it => it.sector === fSecVal) : b.intList;
+
+          return {
+            key: b.key,
+            nombre: b.nombre,
+            ventas, compras, intRec, intRecKg, intEnv, intEnvKg, costo, resultado,
+            secRows,
+            comprasList: comprasFilt,
+            intList: intFilt
+          };
+        })
+        .sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+      // Consolidado por sector
+      const bySector = {};
+      branches.forEach(b => {
+        b.secRows.forEach(s => {
+          if (!bySector[s.sector]) {
+            bySector[s.sector] = { sector: s.sector, ventas: 0, compras: 0, intRec: 0, intRecKg: 0, intEnv: 0, intEnvKg: 0 };
+          }
+          bySector[s.sector].ventas += s.ventas;
+          bySector[s.sector].compras += s.compras;
+          bySector[s.sector].intRec += s.intRec;
+          bySector[s.sector].intRecKg += s.intRecKg;
+          bySector[s.sector].intEnv += s.intEnv;
+          bySector[s.sector].intEnvKg += s.intEnvKg;
+        });
+      });
+
+      const sectorTotals = Object.values(bySector)
+        .filter(s => SECTORES.includes(s.sector) || s.ventas || s.compras || s.intRec || s.intEnv)
+        .map(s => {
+          const costo = s.compras + s.intRec - s.intEnv;
+          return { ...s, costo, resultado: s.ventas - costo };
+        });
+
+      return { branches, sectorTotals };
+    }
+
+    function renderAll() {
+      const model = buildModel();
+      window._lastModel = model;
+      const rows = model.branches;
+
+      const sumV = rows.reduce((a, x) => a + x.ventas, 0);
+      const sumC = rows.reduce((a, x) => a + x.compras, 0);
+      const cntC = rows.reduce((a, x) => a + x.comprasList.length, 0);
+      const sumIR = rows.reduce((a, x) => a + x.intRec, 0);
+      const sumIRKg = rows.reduce((a, x) => a + x.intRecKg, 0);
+      const sumIE = rows.reduce((a, x) => a + x.intEnv, 0);
+      const sumIEKg = rows.reduce((a, x) => a + x.intEnvKg, 0);
+      const sumCosto = sumC + sumIR - sumIE;
+      const sumRes = sumV - sumCosto;
+
+      document.getElementById('kpi-ventas').textContent = fmtMoney(sumV);
+      document.getElementById('kpi-compras').textContent = fmtMoney(sumC);
+      document.getElementById('kpi-compras-sub').textContent = `${cntC} comprobante(s)`;
+      document.getElementById('kpi-int-rec').textContent = fmtMoney(sumIR);
+      document.getElementById('kpi-int-rec-sub').textContent = fmtKg(sumIRKg);
+      document.getElementById('kpi-int-env').textContent = fmtMoney(sumIE);
+      document.getElementById('kpi-int-env-sub').textContent = fmtKg(sumIEKg);
+      document.getElementById('kpi-resultado').textContent = fmtMoney(sumRes);
+      document.getElementById('kpi-margen').textContent = 'Margen bruto: ' + fmtPct(sumV, sumRes);
+
+      // Tabla Balance por Sucursal
       const tb = document.getElementById('balance-tbody');
-      if (!rows.length) {
-        tb.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay sucursales o movimientos registrados para este mes.</td></tr>';
-      } else {
-        tb.innerHTML = rows.map(r => `
+      tb.innerHTML = !rows.length
+        ? '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay sucursales activas para mostrar.</td></tr>'
+        : rows.map(r => `
           <tr onclick="selectBranch('${esc(r.key)}')" class="cursor-pointer transition ${selectedBranchKey === r.key ? 'bg-blue-50/70' : 'hover:bg-slate-50'}">
             <td class="px-4 py-3 font-bold text-slate-900">
               <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full ${r.balance >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                <span class="w-2 h-2 rounded-full ${r.resultado >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
                 <span>${esc(r.nombre)}</span>
               </div>
             </td>
-            <td class="px-3 py-3 text-right tabular-nums text-emerald-700 font-semibold">${fmtMoney(r.retirosTotal)}</td>
-            <td class="px-3 py-3 text-right tabular-nums text-blue-700">${fmtMoney(r.intEnvTotal)}</td>
-            <td class="px-3 py-3 text-right tabular-nums text-amber-700">${fmtMoney(r.intRecTotal)}</td>
-            <td class="px-3 py-3 text-right tabular-nums text-slate-800">${fmtMoney(r.comprasTotal)}</td>
-            <td class="px-3 py-3 text-right tabular-nums text-rose-700">${fmtMoney(r.egrTesTotal)}</td>
-            <td class="px-3 py-3 text-right tabular-nums text-slate-600">${fmtMoney(r.rrhhTotal)}</td>
-            <td class="px-4 py-3 text-right tabular-nums font-extrabold ${r.balance >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtMoney(r.balance)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-emerald-700 font-semibold">${fmtMoney(r.ventas)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-slate-800">${fmtMoney(r.compras)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-amber-700">${fmtMoney(r.intRec)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-blue-700">${fmtMoney(r.intEnv)}</td>
+            <td class="px-3 py-3 text-right tabular-nums font-semibold text-slate-700">${fmtMoney(r.costo)}</td>
+            <td class="px-3 py-3 text-right tabular-nums font-extrabold ${r.resultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtMoney(r.resultado)}</td>
+            <td class="px-4 py-3 text-right tabular-nums font-bold text-xs text-slate-600">${fmtPct(r.ventas, r.resultado)}</td>
           </tr>`).join('');
-      }
 
       document.getElementById('balance-tfoot').innerHTML = `
         <tr>
           <td class="px-4 py-3 uppercase text-xs">Totales (${rows.length} sucursales)</td>
-          <td class="px-3 py-3 text-right tabular-nums text-emerald-800">${fmtMoney(sumRet)}</td>
-          <td class="px-3 py-3 text-right tabular-nums text-blue-800">${fmtMoney(sumIntEnv)}</td>
-          <td class="px-3 py-3 text-right tabular-nums text-amber-800">${fmtMoney(sumIntRec)}</td>
-          <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(sumComp)}</td>
-          <td class="px-3 py-3 text-right tabular-nums text-rose-800">${fmtMoney(sumEgrTes)}</td>
-          <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(sumRrhh)}</td>
-          <td class="px-4 py-3 text-right tabular-nums text-sm ${sumBal >= 0 ? 'text-emerald-800' : 'text-rose-800'}">${fmtMoney(sumBal)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-emerald-800">${fmtMoney(sumV)}</td>
+          <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(sumC)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-amber-800">${fmtMoney(sumIR)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-blue-800">${fmtMoney(sumIE)}</td>
+          <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(sumCosto)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-sm ${sumRes >= 0 ? 'text-emerald-800' : 'text-rose-800'}">${fmtMoney(sumRes)}</td>
+          <td class="px-4 py-3 text-right tabular-nums text-xs">${fmtPct(sumV, sumRes)}</td>
         </tr>`;
 
-      if (fSucKey) {
-        selectedBranchKey = fSucKey;
-      }
-      renderSelectedBranch();
+      // Vista 2: Consolidado por Sector
+      const secT = model.sectorTotals;
+      document.getElementById('sec-global-tbody').innerHTML = secT.map(s => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-3 font-bold text-slate-900">${esc(s.sector)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-emerald-700 font-semibold">${fmtMoney(s.ventas)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-slate-800">${fmtMoney(s.compras)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-amber-700">${fmtMoney(s.intRec)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-blue-700">${fmtMoney(s.intEnv)}</td>
+          <td class="px-3 py-3 text-right tabular-nums font-semibold">${fmtMoney(s.costo)}</td>
+          <td class="px-3 py-3 text-right tabular-nums font-extrabold ${s.resultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtMoney(s.resultado)}</td>
+          <td class="px-4 py-3 text-right tabular-nums text-xs font-bold text-slate-600">${fmtPct(s.ventas, s.resultado)}</td>
+        </tr>`).join('');
+
+      document.getElementById('sec-global-tfoot').innerHTML = `
+        <tr>
+          <td class="px-4 py-3 uppercase text-xs">Totales</td>
+          <td class="px-3 py-3 text-right tabular-nums text-emerald-800">${fmtMoney(sumV)}</td>
+          <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(sumC)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-amber-800">${fmtMoney(sumIR)}</td>
+          <td class="px-3 py-3 text-right tabular-nums text-blue-800">${fmtMoney(sumIE)}</td>
+          <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(sumCosto)}</td>
+          <td class="px-3 py-3 text-right tabular-nums ${sumRes >= 0 ? 'text-emerald-800' : 'text-rose-800'}">${fmtMoney(sumRes)}</td>
+          <td class="px-4 py-3 text-right tabular-nums text-xs">${fmtPct(sumV, sumRes)}</td>
+        </tr>`;
+
+      // Matriz combinada Sucursal × Sector
+      const matrixRows = [];
+      rows.forEach(b => {
+        b.secRows.forEach(s => {
+          if (SECTORES.includes(s.sector) || s.ventas || s.compras || s.intRec || s.intEnv) {
+            matrixRows.push({ suc: b.nombre, ...s });
+          }
+        });
+      });
+      document.getElementById('sec-matrix-tbody').innerHTML = matrixRows.length === 0
+        ? '<tr><td colspan="9" class="px-4 py-8 text-center text-slate-400">Sin datos para estos filtros.</td></tr>'
+        : matrixRows.map(m => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-semibold text-slate-900">${esc(m.suc)}</td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${esc(m.sector)}</span></td>
+            <td class="px-3 py-2.5 text-right tabular-nums text-emerald-700 font-semibold">${fmtMoney(m.ventas)}</td>
+            <td class="px-3 py-2.5 text-right tabular-nums">${fmtMoney(m.compras)}</td>
+            <td class="px-3 py-2.5 text-right tabular-nums text-amber-700">${fmtMoney(m.intRec)}</td>
+            <td class="px-3 py-2.5 text-right tabular-nums text-blue-700">${fmtMoney(m.intEnv)}</td>
+            <td class="px-3 py-2.5 text-right tabular-nums font-semibold">${fmtMoney(m.costo)}</td>
+            <td class="px-3 py-2.5 text-right tabular-nums font-bold ${m.resultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtMoney(m.resultado)}</td>
+            <td class="px-4 py-2.5 text-right tabular-nums text-slate-600">${fmtPct(m.ventas, m.resultado)}</td>
+          </tr>`).join('');
+
+      const fSucKey = document.getElementById('f-suc').value;
+      if (fSucKey) selectedBranchKey = fSucKey;
+      renderSelectedBranch(rows);
     }
 
     function selectBranch(key) {
@@ -485,86 +727,219 @@
       renderAll();
     }
 
-    function renderSelectedBranch() {
+    function renderSelectedBranch(rows) {
       const sec = document.getElementById('detail-section');
-      const b = selectedBranchKey ? computedRows.find(r => r.key === selectedBranchKey) : null;
+      const b = selectedBranchKey ? rows.find(r => r.key === selectedBranchKey) : null;
       if (!b) { sec.classList.add('hidden'); return; }
       sec.classList.remove('hidden');
 
       document.getElementById('detail-title').textContent = `Detalle Mensual — ${b.nombre}`;
-      document.getElementById('detail-sub').textContent = `Período ${document.getElementById('f-mes').value} · Balance neto resultante: ${fmtMoney(b.balance)}`;
+      document.getElementById('detail-sub').textContent = `Período ${document.getElementById('f-mes').value} · Resultado Bruto: ${fmtMoney(b.resultado)} (${fmtPct(b.ventas, b.resultado)})`;
 
-      // Rubros
-      const rubArr = Object.entries(b.comprasRubros).sort((a, x) => x[1] - a[1]);
-      document.getElementById('detail-rubros').innerHTML = rubArr.length
-        ? rubArr.map(([rn, rv]) => {
-            const pct = b.comprasTotal > 0 ? Math.min(100, Math.round((rv / b.comprasTotal) * 100)) : 0;
-            return `<div><div class="flex justify-between font-medium mb-1"><span>${esc(rn)}</span><strong class="tabular-nums">${fmtMoney(rv)} (${pct}%)</strong></div><div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-blue-600" style="width:${pct}%"></div></div></div>`;
-          }).join('')
-        : '<div class="text-slate-400">Sin compras imputadas en este mes.</div>';
+      const visSecs = b.secRows.filter(s => SECTORES.includes(s.sector) || s.ventas || s.compras || s.intRec || s.intEnv);
+      document.getElementById('detail-sec-tbody').innerHTML = visSecs.map(s => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 font-semibold text-slate-900">${esc(s.sector)}</td>
+          <td class="px-3 py-2 text-right tabular-nums text-emerald-700 font-semibold">${fmtMoney(s.ventas)}</td>
+          <td class="px-3 py-2 text-right tabular-nums">${fmtMoney(s.compras)}</td>
+          <td class="px-3 py-2 text-right tabular-nums text-amber-700">${fmtMoney(s.intRec)}</td>
+          <td class="px-3 py-2 text-right tabular-nums text-blue-700">${fmtMoney(s.intEnv)}</td>
+          <td class="px-3 py-2 text-right tabular-nums font-semibold">${fmtMoney(s.costo)}</td>
+          <td class="px-3 py-2 text-right tabular-nums font-bold ${s.resultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${fmtMoney(s.resultado)}</td>
+          <td class="px-3 py-2 text-right tabular-nums text-slate-600">${fmtPct(s.ventas, s.resultado)}</td>
+        </tr>`).join('');
 
-      // Compras
-      document.getElementById('detail-comp-tot').textContent = fmtMoney(b.comprasTotal);
+      document.getElementById('detail-comp-tot').textContent = fmtMoney(b.compras);
       document.getElementById('detail-comp-tbody').innerHTML = b.comprasList.length
-        ? b.comprasList.map(c => `<tr><td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(c.fecha)}</td><td class="px-3 py-2 text-slate-600">${esc(c.rubro)}</td><td class="px-3 py-2 font-medium">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')} · ${esc(c.detalle)}</td><td class="px-3 py-2 text-right font-bold tabular-nums">${fmtMoney(c.monto_total)}</td></tr>`).join('')
-        : '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Sin facturas de compra.</td></tr>';
+        ? b.comprasList.map(c => `
+          <tr>
+            <td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(c.fecha)}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${esc(c._sector)}</span></td>
+            <td class="px-3 py-2">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')} · ${esc(c._cleanDetalle)}</td>
+            <td class="px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">${fmtMoney(c._val)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Sin compras en este período.</td></tr>';
 
-      // Interpases
-      document.getElementById('detail-int-tot').textContent = `Env: ${fmtMoney(b.intEnvTotal)} (${fmtKg(b.intEnvKg)}) · Rec: ${fmtMoney(b.intRecTotal)} (${fmtKg(b.intRecKg)})`;
+      document.getElementById('detail-int-tot').textContent = `Rec: ${fmtMoney(b.intRec)} · Env: ${fmtMoney(b.intEnv)}`;
       document.getElementById('detail-int-tbody').innerHTML = b.intList.length
-        ? b.intList.map(it => `<tr><td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(it.fecha)}</td><td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${it.sentido === 'ENVIADO' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${esc(it.sentido)}</span></td><td class="px-3 py-2 font-semibold">${esc(it.contraparte)}</td><td class="px-3 py-2 text-slate-500">${esc(it.estado || '')}</td><td class="px-3 py-2 text-right tabular-nums">${fmtKg(it.kg)}</td><td class="px-3 py-2 text-right font-bold tabular-nums">${fmtMoney(it.monto)}</td></tr>`).join('')
-        : '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Sin interpases en este mes.</td></tr>';
+        ? b.intList.map(it => `
+          <tr>
+            <td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(it.fecha)}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${esc(it.sector)}</span></td>
+            <td class="px-3 py-2">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${it.sentido === 'ENVIADO' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}">${esc(it.sentido)}</span>
+              <span class="ml-1 font-medium">${esc(it.contraparte)}</span>
+            </td>
+            <td class="px-3 py-2 text-right tabular-nums whitespace-nowrap">${fmtKg(it.kg)}</td>
+            <td class="px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">${fmtMoney(it.monto)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">Sin interpases en este período.</td></tr>';
+    }
 
-      // Tesorería
-      const tesAll = [...b.retirosList, ...b.egrTesList].sort((a, x) => String(x.fecha).localeCompare(String(a.fecha)));
-      document.getElementById('detail-tes-tot').textContent = `Retiros: +${fmtMoney(b.retirosTotal)} · Egresos: -${fmtMoney(b.egrTesTotal)}`;
-      document.getElementById('detail-tes-tbody').innerHTML = tesAll.length
-        ? tesAll.map(m => `<tr><td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(m.fecha)}</td><td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${m.tipo === 'ingreso' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${m.categoria === 'retiro_caja' ? 'Retiro Caja' : 'Egreso'}</span></td><td class="px-3 py-2">${esc(m.motivo)} <span class="text-slate-400">(${esc(m.responsable || '-')})</span></td><td class="px-3 py-2 text-right font-bold tabular-nums ${m.tipo === 'ingreso' ? 'text-emerald-700' : 'text-rose-700'}">${m.tipo === 'ingreso' ? '+' : '-'}${fmtMoney(m.monto)}</td></tr>`).join('')
-        : '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Sin movimientos de tesorería.</td></tr>';
+    // === VISTA 3: CARGA DE VENTAS MENSUALES ===
+    function renderVentasGrid() {
+      const readOnly = window.SuiteContext && window.SuiteContext.getModuleAccess && window.SuiteContext.getModuleAccess('cierre-mes') === 'read';
+      const th = document.getElementById('ventas-thead');
+      th.innerHTML = `
+        <tr>
+          <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
+          ${SECTORES.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)}</th>`).join('')}
+          <th class="px-4 py-3 text-right font-semibold text-emerald-700">Total Sucursal</th>
+        </tr>`;
 
-      // RRHH
-      document.getElementById('detail-rrhh-tot').textContent = fmtMoney(b.rrhhTotal);
-      document.getElementById('detail-rrhh-tbody').innerHTML = b.rrhhList.length
-        ? b.rrhhList.map(x => `<tr><td class="px-3 py-2 font-semibold">${esc(x.emp.apellido)}, ${esc(x.emp.nombre)}</td><td class="px-3 py-2 text-right tabular-nums">${fmtMoney(x.base)}</td><td class="px-3 py-2 text-right tabular-nums text-emerald-700">+${fmtMoney(x.extras)}</td><td class="px-3 py-2 text-right font-bold tabular-nums">${fmtMoney(x.neto)}</td></tr>`).join('')
-        : '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Sin empleados asignados a esta sucursal.</td></tr>';
+      const tb = document.getElementById('ventas-tbody');
+      if (!activeBranches.length) {
+        tb.innerHTML = `<tr><td colspan="${SECTORES.length + 2}" class="px-4 py-8 text-center text-slate-400">No hay sucursales activas.</td></tr>`;
+        return;
+      }
+
+      tb.innerHTML = activeBranches.map(b => {
+        const bObj = ventasData[b.key] || {};
+        const rowSum = SECTORES.reduce((a, s) => a + parseNum(bObj[s]), 0);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">${esc(b.nombre)}</td>
+            ${SECTORES.map(s => {
+              const val = parseNum(bObj[s]);
+              return `
+                <td class="px-2 py-2 text-right">
+                  <input type="number" step="0.01" min="0"
+                    value="${val > 0 ? val : ''}"
+                    placeholder="0"
+                    ${readOnly ? 'readonly' : ''}
+                    data-bkey="${esc(b.key)}"
+                    data-sec="${esc(s)}"
+                    oninput="onVentaInput(this)"
+                    class="w-28 sm:w-32 px-2.5 py-1.5 text-right tabular-nums text-xs font-semibold rounded-lg border border-slate-300 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" />
+                </td>`;
+            }).join('')}
+            <td id="vrow-${esc(b.key)}" class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(rowSum)}</td>
+          </tr>`;
+      }).join('');
+
+      updateVentasTotalsFoot();
+      const btn = document.getElementById('btn-save-ventas');
+      if (btn && readOnly) btn.classList.add('hidden');
+    }
+
+    function onVentaInput(el) {
+      const bKey = el.dataset.bkey;
+      const sec = el.dataset.sec;
+      const val = parseNum(el.value);
+      if (!ventasData[bKey]) ventasData[bKey] = {};
+      ventasData[bKey][sec] = val;
+
+      const rowSum = SECTORES.reduce((a, s) => a + parseNum(ventasData[bKey][s]), 0);
+      const cell = document.getElementById('vrow-' + bKey);
+      if (cell) cell.textContent = fmtMoney(rowSum);
+
+      updateVentasTotalsFoot();
+      renderAll();
+
+      const st = document.getElementById('ventas-save-status');
+      if (st) st.textContent = 'Cambios sin guardar...';
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => saveVentas(true), 1200);
+    }
+
+    function updateVentasTotalsFoot() {
+      const colSums = SECTORES.map(s => activeBranches.reduce((a, b) => a + parseNum((ventasData[b.key] || {})[s]), 0));
+      const grand = colSums.reduce((a, x) => a + x, 0);
+      document.getElementById('ventas-tfoot').innerHTML = `
+        <tr>
+          <td class="px-4 py-3 uppercase text-xs">Total por Sector</td>
+          ${colSums.map(v => `<td class="px-3 py-3 text-right tabular-nums">${fmtMoney(v)}</td>`).join('')}
+          <td class="px-4 py-3 text-right tabular-nums text-emerald-800 text-sm">${fmtMoney(grand)}</td>
+        </tr>`;
+    }
+
+    async function saveVentas(silent) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      const ym = document.getElementById('f-mes').value;
+      const st = document.getElementById('ventas-save-status');
+      try {
+        const { error } = await sb.from('sistema_config').upsert({
+          clave: 'cierre_ventas_' + ym,
+          valor: JSON.stringify(ventasData),
+          updated_at: new Date().toISOString()
+        });
+        if (error) throw error;
+        if (st) st.textContent = 'Ventas guardadas';
+        if (!silent && window.SuiteAudit) {
+          window.SuiteAudit.log('Cierre de Mes', 'EDICIÓN', `Ventas ${ym}`, 'Actualización de ventas mensuales por sucursal y sector');
+        }
+      } catch (err) {
+        if (st) st.textContent = 'Error al guardar';
+        if (!silent) alert('Error al guardar ventas: ' + err.message);
+      }
     }
 
     function exportExcel() {
       const ym = document.getElementById('f-mes').value;
+      const model = window._lastModel || buildModel();
       const wb = XLSX.utils.book_new();
-      const wsBal = XLSX.utils.json_to_sheet(computedRows.map(r => ({
+
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(model.branches.map(r => ({
         Sucursal: r.nombre,
-        Retiros_Caja: r.retirosTotal,
-        Interpases_Enviados: r.intEnvTotal,
-        Interpases_Enviados_Kg: r.intEnvKg,
-        Interpases_Recibidos: r.intRecTotal,
-        Interpases_Recibidos_Kg: r.intRecKg,
-        Compras: r.comprasTotal,
-        Egresos_Tesoreria: r.egrTesTotal,
-        Costo_Personal: r.rrhhTotal,
-        Balance_Neto: r.balance
-      })));
-      XLSX.utils.book_append_sheet(wb, wsBal, 'Balance_Sucursales');
+        Ventas: r.ventas,
+        Compras: r.compras,
+        Interpases_Recibidos: r.intRec,
+        Interpases_Enviados: r.intEnv,
+        Costo_Neto: r.costo,
+        Resultado_Bruto: r.resultado,
+        Margen: fmtPct(r.ventas, r.resultado)
+      }))), 'Balance_Sucursales');
+
+      const mat = [];
+      model.branches.forEach(b => b.secRows.forEach(s => {
+        if (SECTORES.includes(s.sector) || s.ventas || s.compras || s.intRec || s.intEnv) {
+          mat.push({
+            Sucursal: b.nombre,
+            Sector: s.sector,
+            Ventas: s.ventas,
+            Compras: s.compras,
+            Interpases_Recibidos: s.intRec,
+            Interpases_Enviados: s.intEnv,
+            Costo_Neto: s.costo,
+            Resultado_Bruto: s.resultado,
+            Margen: fmtPct(s.ventas, s.resultado)
+          });
+        }
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mat), 'Sucursal_x_Sector');
+
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(model.sectorTotals.map(s => ({
+        Sector: s.sector,
+        Ventas: s.ventas,
+        Compras: s.compras,
+        Interpases_Recibidos: s.intRec,
+        Interpases_Enviados: s.intEnv,
+        Costo_Neto: s.costo,
+        Resultado_Bruto: s.resultado,
+        Margen: fmtPct(s.ventas, s.resultado)
+      }))), 'Balance_Sectores');
 
       if (rawCompras.length) {
-        const wsComp = XLSX.utils.json_to_sheet(rawCompras.map(c => ({
-          Fecha: c.fecha, Sucursal: c.sucursal_nombre, Rubro: c.rubro,
-          Comprobante: `${c.tipo_comprobante} ${c.numero_comprobante || ''}`, Detalle: c.detalle, Importe: c.monto_total
-        })));
-        XLSX.utils.book_append_sheet(wb, wsComp, 'Compras');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rawCompras.map(c => {
+          const parsed = window.SuiteMaster ? window.SuiteMaster.parseSectorDetalle(c.detalle, c.rubro, SECTORES) : { sector: 'General', cleanDetalle: c.detalle || '' };
+          return {
+            Fecha: c.fecha, Sucursal: c.sucursal_nombre, Sector: parsed.sector, Rubro: c.rubro,
+            Comprobante: `${c.tipo_comprobante} ${c.numero_comprobante || ''}`, Detalle: parsed.cleanDetalle, Importe: c.monto_total
+          };
+        })), 'Compras');
       }
       if (rawInterpases.length) {
-        const wsInt = XLSX.utils.json_to_sheet(rawInterpases.map(it => ({
-          Fecha: String(it.fechaCreacion || '').slice(0, 10), Origen: it.origenNombre, Destino: it.destinoNombre,
-          Tipo: it.tipo, Estado: it.estado, KgEnviado: it.totalKgEnviado, MontoEnviado: it.totalEnviado, MontoDevuelto: it.totalDevuelto
-        })));
-        XLSX.utils.book_append_sheet(wb, wsInt, 'Interpases');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rawInterpases.map(it => ({
+          Fecha: parseDateYmd(it.fechaCreacion || it.fecha), Origen: it.origenNombre, Destino: it.destinoNombre,
+          Sector: getIntSector(it), Estado: it.estado, KgEnviado: getIntKg(it), MontoEnviado: getIntMonto(it), MontoDevuelto: getIntMontoDev(it)
+        }))), 'Interpases');
       }
       XLSX.writeFile(wb, `Cierre_de_Mes_${ym}.xlsx`);
     }
 
     if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('cierre-mes');
     loadAll();
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(() => loadAll(false), 25000);
   </script>
 </body>
 </html>

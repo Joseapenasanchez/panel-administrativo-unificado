@@ -18,20 +18,20 @@
     .tabular-nums { font-variant-numeric: tabular-nums; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
     <!-- Header -->
-    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
-      <div>
+    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-200">
+      <div class="min-w-0">
         <h1 class="text-xl font-bold text-slate-900">Personal y Liquidaciones</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Legajos, adelantos, bonos, horas extras, ausencias, tardanzas, mercadería y liquidación de haberes</p>
+        <p class="text-xs text-slate-500 mt-0.5">Legajos, estados de cuenta, cierres diarios/semanales/quincenales/mensuales, adelantos, descuentos con tarjeta, bonos y recibos PDF</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <input type="month" id="periodo-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
-        <select id="f-suc-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
+        <select id="f-suc-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white max-w-full">
           <option value="">Todas las sucursales</option>
         </select>
-        <button data-edit-only="true" onclick="openNovModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+        <button data-edit-only="true" onclick="openNovModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
           + Registrar Novedad
         </button>
         <button data-edit-only="true" onclick="openEmpModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
@@ -41,13 +41,13 @@
     </header>
 
     <!-- KPIs del Período -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Personal Activo</div>
         <div id="kpi-emps" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Adelantos + Mercadería</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Adelantos + Tarjeta + Merc.</div>
         <div id="kpi-desc" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">$ 0,00</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
@@ -62,14 +62,14 @@
 
     <!-- Tabs -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
+      <div class="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
         <button id="tab-resumen" onclick="switchTab('resumen')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Liquidación del Período</button>
         <button id="tab-novedades" onclick="switchTab('novedades')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Novedades</button>
         <button id="tab-nomina" onclick="switchTab('nomina')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Nómina</button>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <input type="text" id="f-emp-search" oninput="renderAll()" placeholder="Buscar empleado, DNI o detalle..." class="w-56 px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
-        <button onclick="exportPlanillaExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">Exportar Excel</button>
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <input type="text" id="f-emp-search" oninput="renderAll()" placeholder="Buscar empleado, DNI o detalle..." class="flex-1 sm:w-56 px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+        <button onclick="exportPlanillaExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">Excel</button>
         <button onclick="exportPlanillaPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">Planilla PDF</button>
       </div>
     </div>
@@ -80,15 +80,16 @@
         <table class="w-full text-xs sm:text-sm">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
             <tr>
-              <th class="px-4 py-3 text-left font-semibold">Empleado</th>
-              <th class="px-4 py-3 text-right font-semibold">Sueldo Base</th>
-              <th class="px-4 py-3 text-right font-semibold">Bonos / Extras</th>
-              <th class="px-4 py-3 text-right font-semibold">Adelantos</th>
-              <th class="px-4 py-3 text-right font-semibold">Mercadería</th>
-              <th class="px-4 py-3 text-right font-semibold">Otros Desc.</th>
-              <th class="px-4 py-3 text-center font-semibold">Aus. / Tard.</th>
-              <th class="px-4 py-3 text-right font-semibold">Neto a Pagar</th>
-              <th class="px-4 py-3 text-right font-semibold">Recibo</th>
+              <th class="px-3.5 py-3 text-left font-semibold">Empleado</th>
+              <th class="px-3 py-3 text-center font-semibold">Cierre</th>
+              <th class="px-3 py-3 text-right font-semibold">Base</th>
+              <th class="px-3 py-3 text-right font-semibold">Bonos/Extras</th>
+              <th class="px-3 py-3 text-right font-semibold">Adelantos</th>
+              <th class="px-3 py-3 text-right font-semibold">Mercadería</th>
+              <th class="px-3 py-3 text-right font-semibold">Desc. Tarjeta</th>
+              <th class="px-3 py-3 text-right font-semibold">Otros Desc.</th>
+              <th class="px-3 py-3 text-right font-semibold">Neto</th>
+              <th class="px-3.5 py-3 text-right font-semibold">Acciones</th>
             </tr>
           </thead>
           <tbody id="resumen-tbody" class="divide-y divide-slate-100"></tbody>
@@ -99,16 +100,17 @@
     <!-- Vista Novedades -->
     <section id="view-novedades" class="hidden space-y-3">
       <div class="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap gap-3">
-        <select id="f-nov-emp" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"></select>
+        <select id="f-nov-emp" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white max-w-full"></select>
         <select id="f-nov-tipo" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
           <option value="">Todos los tipos</option>
           <option value="adelanto">Adelanto</option>
+          <option value="descuento_tarjeta">Descuento con Tarjeta</option>
+          <option value="mercaderia">Mercadería</option>
           <option value="bono">Bono</option>
           <option value="hora_extra">Horas Extras</option>
           <option value="ausencia">Ausencia</option>
           <option value="tardanza">Tardanza</option>
-          <option value="mercaderia">Mercadería</option>
-          <option value="descuento">Descuento</option>
+          <option value="descuento">Otros Descuentos</option>
         </select>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
@@ -131,17 +133,20 @@
       </div>
     </section>
 
-    <!-- Vista Nómina -->
+    <!-- Vista Nómina (Click en empleado abre su Estado de Cuenta) -->
     <section id="view-nomina" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="px-4 py-2.5 bg-blue-50/60 border-b border-blue-100 text-[11px] text-blue-900 font-medium">
+        Haga click en cualquier empleado para ver su estado de cuenta, historial de movimientos y configurar su frecuencia de cierre (diario, semanal, quincenal o mensual).
+      </div>
       <div class="overflow-x-auto">
         <table class="w-full text-xs sm:text-sm">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
             <tr>
               <th class="px-4 py-3 text-left font-semibold">Apellido y Nombre</th>
               <th class="px-4 py-3 text-left font-semibold">DNI / CUIL</th>
-              <th class="px-4 py-3 text-left font-semibold">Puesto / Sector</th>
+              <th class="px-4 py-3 text-left font-semibold">Puesto / Sucursal</th>
+              <th class="px-4 py-3 text-center font-semibold">Tipo de Cierre</th>
               <th class="px-4 py-3 text-right font-semibold">Sueldo Base</th>
-              <th class="px-4 py-3 text-right font-semibold">Valor Hora Extra</th>
               <th class="px-4 py-3 text-center font-semibold">Estado</th>
               <th class="px-4 py-3 text-right font-semibold">Acciones</th>
             </tr>
@@ -152,14 +157,80 @@
     </section>
   </div>
 
+  <!-- Modal Estado de Cuenta del Empleado -->
+  <div id="modal-emp-cuenta" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="ec-nombre" class="text-base sm:text-lg font-bold truncate">Estado de Cuenta</h3>
+          <p id="ec-sub" class="text-xs text-slate-300 mt-0.5 truncate"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button data-edit-only="true" onclick="openNovModal(currentAccountEmpId)" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white">+ Novedad</button>
+          <button onclick="exportReciboPdfByEmpId(currentAccountEmpId)" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700">Recibo PDF</button>
+          <button data-edit-only="true" onclick="closeAccountModal(); openEmpModal(currentAccountEmpId);" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Editar Legajo</button>
+          <button type="button" onclick="closeAccountModal()" class="p-1.5 text-slate-400 hover:text-white">✕</button>
+        </div>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-5 flex-1">
+        <!-- Configuración de Cierre + Filtro de Historial -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-bold text-slate-700">Frecuencia de Cierre / Liquidación:</span>
+            <select id="ec-frecuencia" onchange="updateEmpFrecuencia(this.value)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-900">
+              <option value="mensual">Mensual</option>
+              <option value="quincenal">Quincenal</option>
+              <option value="semanal">Semanal</option>
+              <option value="diario">Por Día</option>
+            </select>
+            <span id="ec-frec-saved" class="hidden text-[11px] font-semibold text-emerald-700">Guardado</span>
+          </div>
+          <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <button id="ec-scope-periodo" onclick="setAccountScope('periodo')" class="px-3 py-1 rounded-md font-semibold bg-slate-900 text-white">Período Actual</button>
+            <button id="ec-scope-todos" onclick="setAccountScope('todos')" class="px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900">Todo el Historial</button>
+          </div>
+        </div>
+
+        <!-- KPIs de la Cuenta -->
+        <div id="ec-kpis" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs"></div>
+
+        <!-- Historial de Movimientos del Empleado -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <span class="text-xs font-bold uppercase text-slate-600">Historial de Movimientos y Novedades</span>
+            <span id="ec-mov-count" class="text-[11px] font-semibold text-slate-500">0 movimientos</span>
+          </div>
+          <div class="overflow-x-auto max-h-80">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase sticky top-0">
+                <tr>
+                  <th class="px-3 py-2.5 text-left">Fecha</th>
+                  <th class="px-3 py-2.5 text-left">Período</th>
+                  <th class="px-3 py-2.5 text-left">Tipo</th>
+                  <th class="px-3 py-2.5 text-left">Detalle / Motivo</th>
+                  <th class="px-3 py-2.5 text-center">Ref.</th>
+                  <th class="px-3 py-2.5 text-right">Haber (+)</th>
+                  <th class="px-3 py-2.5 text-right">Deducción (-)</th>
+                  <th class="px-3 py-2.5 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="ec-movs-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal Empleado -->
   <div id="modal-emp" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-    <form onsubmit="saveEmpleado(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+    <form onsubmit="saveEmpleado(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <h3 id="emp-title" class="text-base font-bold text-slate-900">Empleado</h3>
         <button type="button" onclick="closeEmpModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
       </div>
-      <div class="p-6 grid grid-cols-2 gap-3 text-xs">
+      <div class="p-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs overflow-y-auto">
         <input type="hidden" id="e-id" />
         <div><label class="block font-semibold text-slate-600 mb-1">Nombre *</label><input type="text" id="e-nombre" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">Apellido *</label><input type="text" id="e-apellido" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
@@ -167,14 +238,23 @@
         <div><label class="block font-semibold text-slate-600 mb-1">CUIL</label><input type="text" id="e-cuil" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">Puesto</label><input type="text" id="e-puesto" placeholder="Ej: Carnicero / Chofer / Cajero" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div>
-          <label class="block font-semibold text-slate-600 mb-1">Sucursal / Sector</label>
+          <label class="block font-semibold text-slate-600 mb-1">Sucursal</label>
           <select id="e-sector" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Tipo de Cierre / Liquidación</label>
+          <select id="e-frecuencia" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+            <option value="mensual">Mensual</option>
+            <option value="quincenal">Quincenal</option>
+            <option value="semanal">Semanal</option>
+            <option value="diario">Por Día</option>
+          </select>
         </div>
         <div><label class="block font-semibold text-slate-600 mb-1">Sueldo Base ($)</label><input type="number" step="0.01" min="0" id="e-sueldo" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">Valor Hora Extra ($)</label><input type="number" step="0.01" min="0" id="e-vhe" value="0" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">Fecha Ingreso</label><input type="date" id="e-ingreso" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
-        <div><label class="block font-semibold text-slate-600 mb-1">Teléfono</label><input type="text" id="e-tel" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
-        <div class="col-span-2"><label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="e-activo" checked class="w-4 h-4" /> Empleado activo</label></div>
+        <div class="sm:col-span-2"><label class="block font-semibold text-slate-600 mb-1">Teléfono</label><input type="text" id="e-tel" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div class="sm:col-span-2"><label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="e-activo" checked class="w-4 h-4" /> Empleado activo</label></div>
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
         <button type="button" onclick="closeEmpModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
@@ -183,29 +263,30 @@
     </form>
   </div>
 
-  <!-- Modal Novedad (Campos claros según cada tipo) -->
+  <!-- Modal Novedad -->
   <div id="modal-nov" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-    <form onsubmit="saveNovedad(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+    <form onsubmit="saveNovedad(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <h3 class="text-base font-bold text-slate-900">Registrar Novedad de Personal</h3>
         <button type="button" onclick="closeNovModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
       </div>
-      <div class="p-6 space-y-3.5 text-xs">
+      <div class="p-6 space-y-3.5 text-xs overflow-y-auto">
         <div>
           <label class="block font-semibold text-slate-600 mb-1">Empleado *</label>
           <select id="n-emp" required onchange="onNovContextChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Tipo de Novedad *</label>
             <select id="n-tipo" onchange="onNovTipoChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
               <option value="adelanto">Adelanto de Sueldo</option>
+              <option value="descuento_tarjeta">Descuento con Tarjeta</option>
               <option value="mercaderia">Retiro de Mercadería</option>
               <option value="bono">Bono / Premio</option>
               <option value="hora_extra">Horas Extras</option>
               <option value="ausencia">Ausencia / Falta</option>
               <option value="tardanza">Tardanza</option>
-              <option value="descuento">Descuento / Sanción</option>
+              <option value="descuento">Otro Descuento / Sanción</option>
             </select>
           </div>
           <div>
@@ -214,7 +295,7 @@
           </div>
         </div>
 
-        <!-- Campos específicos: Horas Extras -->
+        <!-- Horas Extras -->
         <div id="nf-horas-wrap" class="hidden grid grid-cols-2 gap-3 bg-blue-50/70 border border-blue-200 rounded-xl p-3">
           <div>
             <label class="block font-semibold text-blue-900 mb-1">Horas trabajadas *</label>
@@ -226,7 +307,7 @@
           </div>
         </div>
 
-        <!-- Campos específicos: Ausencia -->
+        <!-- Ausencia -->
         <div id="nf-ausencia-wrap" class="hidden grid grid-cols-2 gap-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
           <div>
             <label class="block font-semibold text-amber-900 mb-1">Días de ausencia *</label>
@@ -241,22 +322,21 @@
           </div>
         </div>
 
-        <!-- Campos específicos: Tardanza -->
+        <!-- Tardanza -->
         <div id="nf-tardanza-wrap" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3">
           <label class="block font-semibold text-slate-700 mb-1">Minutos de tardanza *</label>
           <input type="number" step="1" min="1" id="n-minutos" value="15" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold" />
         </div>
 
-        <!-- Importe (siempre claro con etiqueta adaptada al tipo) -->
         <div>
-          <label id="n-monto-lbl" class="block font-semibold text-slate-600 mb-1">Importe del Adelanto ($) *</label>
+          <label id="n-monto-lbl" class="block font-semibold text-slate-600 mb-1">Importe ($) *</label>
           <input type="number" step="0.01" min="0" id="n-monto" value="" required placeholder="0.00" class="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold text-sm" />
-          <p id="n-monto-hint" class="text-[11px] text-slate-500 mt-1">Se descontará del neto a pagar del período.</p>
+          <p id="n-monto-hint" class="text-[11px] text-slate-500 mt-1">Se descontará automáticamente del neto a pagar.</p>
         </div>
 
         <div>
           <label id="n-desc-lbl" class="block font-semibold text-slate-600 mb-1">Motivo / Observación *</label>
-          <input type="text" id="n-desc" required placeholder="Ej: Adelanto de quincena en efectivo" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          <input type="text" id="n-desc" required placeholder="Ej: Adelanto quincena en efectivo" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
         </div>
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
@@ -272,25 +352,67 @@
       'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
     );
 
+    const FREQ_LABELS = {
+      mensual: { label: 'Mensual', cls: 'bg-slate-100 text-slate-700' },
+      quincenal: { label: 'Quincenal', cls: 'bg-blue-50 text-blue-700' },
+      semanal: { label: 'Semanal', cls: 'bg-indigo-50 text-indigo-700' },
+      diario: { label: 'Por Día', cls: 'bg-amber-50 text-amber-800' }
+    };
+
     const TIPO_META = {
-      adelanto: { label: 'Adelanto', signo: 'resta', uni: 'u', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
-      mercaderia: { label: 'Mercadería', signo: 'resta', uni: 'kg', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
-      bono: { label: 'Bono', signo: 'suma', uni: 'u', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-      hora_extra: { label: 'Horas Extras', signo: 'suma', uni: 'hs', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-      ausencia: { label: 'Ausencia', signo: 'resta', uni: 'dias', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-      tardanza: { label: 'Tardanza', signo: 'informativo', uni: 'min', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
-      descuento: { label: 'Descuento', signo: 'resta', uni: 'u', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+      adelanto: { label: 'Adelanto', signo: 'resta', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+      descuento_tarjeta: { label: 'Desc. Tarjeta', signo: 'resta', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
+      mercaderia: { label: 'Mercadería', signo: 'resta', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+      bono: { label: 'Bono', signo: 'suma', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      hora_extra: { label: 'Horas Extras', signo: 'suma', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+      ausencia: { label: 'Ausencia', signo: 'resta', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+      tardanza: { label: 'Tardanza', signo: 'resta', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+      descuento: { label: 'Descuento', signo: 'resta', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+      otro: { label: 'Otro', signo: 'resta', cls: 'bg-slate-100 text-slate-700 border-slate-200' }
     };
 
     let empleados = [];
     let novedades = [];
     let sucursales = [];
+    let empFrecuencias = {}; // { [empId]: 'mensual'|'quincenal'|'semanal'|'diario' }
+    let currentAccountEmpId = null;
+    let currentAccountScope = 'periodo';
 
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const todayISO = () => new Date().toISOString().slice(0, 10);
 
     document.getElementById('periodo-global').value = todayISO().slice(0, 7);
+
+    function isTarjetaDiscount(n) {
+      if (!n) return false;
+      if (String(n.unidad || '').toLowerCase() === 'tarjeta') return true;
+      const txt = String(n.descripcion || '').toLowerCase();
+      return (n.tipo === 'descuento' || n.tipo === 'otro' || n.tipo === 'adelanto') && txt.includes('tarjeta');
+    }
+
+    function getNovEffectiveKind(n) {
+      if (isTarjetaDiscount(n)) return 'descuento_tarjeta';
+      return n.tipo || 'otro';
+    }
+
+    function getNovSigno(n) {
+      if (n.tipo === 'bono' || n.tipo === 'hora_extra') return 'suma';
+      if (Number(n.monto || 0) > 0) return 'resta';
+      return n.signo || 'informativo';
+    }
+
+    function getEmpFreq(empId) {
+      return empFrecuencias[empId] || 'mensual';
+    }
+
+    function formatNovRef(n) {
+      if (n.tipo === 'hora_extra') return `${n.cantidad} hs`;
+      if (n.tipo === 'ausencia') return `${n.cantidad} ${Number(n.cantidad) === 1 ? 'día' : 'días'}${n.unidad === 'dias_just' ? ' (Just.)' : ' (Injust.)'}`;
+      if (n.tipo === 'tardanza') return `${n.cantidad} min`;
+      if (isTarjetaDiscount(n)) return 'Tarjeta';
+      return '—';
+    }
 
     function switchTab(t) {
       ['resumen', 'novedades', 'nomina'].forEach(k => {
@@ -302,26 +424,27 @@
     }
 
     async function loadAll() {
-      const [eR, nR] = await Promise.all([
+      const [eR, nR, fR] = await Promise.all([
         sb.from('rrhh_empleados').select('*').order('apellido').order('nombre'),
-        sb.from('rrhh_novedades').select('*').neq('estado', 'anulado').order('fecha', { ascending: false }).limit(1000)
+        sb.from('rrhh_novedades').select('*').neq('estado', 'anulado').order('fecha', { ascending: false }).limit(1500),
+        sb.from('sistema_config').select('valor').eq('clave', 'rrhh_emp_frecuencias').maybeSingle()
       ]);
       empleados = eR.data || [];
       novedades = nR.data || [];
+      try { empFrecuencias = fR.data?.valor ? JSON.parse(fR.data.valor) : {}; } catch { empFrecuencias = {}; }
+
       if (window.SuiteMaster) {
         sucursales = await window.SuiteMaster.getBranches(sb);
       }
 
-      const sectorNames = Array.from(new Set([
-        ...sucursales.map(s => s.nombre),
-        ...empleados.map(e => e.sector).filter(Boolean),
-        'General'
-      ]));
+      // Solo sucursales activas de la empresa (+ General)
+      const activeNames = sucursales.map(s => s.nombre);
+      const sectorNames = Array.from(new Set([...activeNames, 'General']));
 
       const sGlobal = document.getElementById('f-suc-global');
       const prevSuc = sGlobal.value;
-      sGlobal.innerHTML = '<option value="">Todas las sucursales</option>' + sectorNames.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
-      sGlobal.value = prevSuc;
+      sGlobal.innerHTML = '<option value="">Todas las sucursales</option>' + activeNames.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      sGlobal.value = activeNames.includes(prevSuc) ? prevSuc : '';
 
       const eSec = document.getElementById('e-sector');
       eSec.innerHTML = sectorNames.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
@@ -330,14 +453,36 @@
       const prev = fSel.value;
       fSel.innerHTML = '<option value="">Todos los empleados</option>' + empleados.map(e => `<option value="${e.id}">${esc(e.apellido)}, ${esc(e.nombre)}</option>`).join('');
       fSel.value = prev;
+
       renderAll();
+      if (currentAccountEmpId && !document.getElementById('modal-emp-cuenta').classList.contains('hidden')) {
+        renderAccountModal();
+      }
+    }
+
+    function calcEmpLiquidation(emp, periodo) {
+      const mine = novedades.filter(n => n.empleado_id === emp.id && (!periodo || n.periodo === periodo));
+      let bonos = 0, extras = 0, adelantos = 0, merc = 0, descTarjeta = 0, otrosDesc = 0, aus = 0, tard = 0;
+      mine.forEach(n => {
+        const m = Number(n.monto || 0);
+        if (n.tipo === 'bono') bonos += m;
+        else if (n.tipo === 'hora_extra') extras += m;
+        else if (isTarjetaDiscount(n)) descTarjeta += m;
+        else if (n.tipo === 'adelanto') adelantos += m;
+        else if (n.tipo === 'mercaderia') merc += m;
+        else if (n.tipo === 'ausencia') { aus += Number(n.cantidad || 1); otrosDesc += m; }
+        else if (n.tipo === 'tardanza') { tard += Number(n.cantidad || 0); otrosDesc += m; }
+        else if (m > 0) otrosDesc += m;
+      });
+      const base = Number(emp.sueldo_base || 0);
+      const neto = base + bonos + extras - adelantos - merc - descTarjeta - otrosDesc;
+      return { emp, base, bonos, extras, adelantos, merc, descTarjeta, otrosDesc, aus, tard, neto, mine };
     }
 
     function computeLiquidaciones() {
       const periodo = document.getElementById('periodo-global').value;
       const sucFilt = document.getElementById('f-suc-global')?.value || '';
       const q = (document.getElementById('f-emp-search')?.value || '').trim().toLowerCase();
-      const novPeriodo = novedades.filter(n => n.periodo === periodo);
       return empleados.filter(e => {
         if (!e.activo) return false;
         if (sucFilt && (e.sector || '') !== sucFilt) return false;
@@ -346,23 +491,7 @@
           if (!hay.includes(q)) return false;
         }
         return true;
-      }).map(e => {
-        const mine = novPeriodo.filter(n => n.empleado_id === e.id);
-        let bonos = 0, extras = 0, adelantos = 0, merc = 0, otrosDesc = 0, aus = 0, tard = 0;
-        mine.forEach(n => {
-          const m = Number(n.monto || 0);
-          if (n.tipo === 'bono') bonos += m;
-          else if (n.tipo === 'hora_extra') extras += m;
-          else if (n.tipo === 'adelanto') adelantos += m;
-          else if (n.tipo === 'mercaderia') merc += m;
-          else if (n.tipo === 'ausencia') { aus += Number(n.cantidad || 1); otrosDesc += m; }
-          else if (n.tipo === 'tardanza') { tard += Number(n.cantidad || 0); otrosDesc += m; }
-          else if (n.tipo === 'descuento') otrosDesc += m;
-        });
-        const base = Number(e.sueldo_base || 0);
-        const neto = base + bonos + extras - adelantos - merc - otrosDesc;
-        return { emp: e, base, bonos, extras, adelantos, merc, otrosDesc, aus, tard, neto, mine };
-      });
+      }).map(e => calcEmpLiquidation(e, periodo));
     }
 
     function renderAll() {
@@ -371,29 +500,39 @@
       window._currentLiqs = liqs;
 
       document.getElementById('kpi-emps').textContent = liqs.length;
-      document.getElementById('kpi-desc').textContent = fmtMoney(liqs.reduce((a, b) => a + b.adelantos + b.merc, 0));
+      document.getElementById('kpi-desc').textContent = fmtMoney(liqs.reduce((a, b) => a + b.adelantos + b.merc + b.descTarjeta, 0));
       document.getElementById('kpi-extras').textContent = fmtMoney(liqs.reduce((a, b) => a + b.bonos + b.extras, 0));
       document.getElementById('kpi-neto').textContent = fmtMoney(liqs.reduce((a, b) => a + b.neto, 0));
 
       // Resumen
       const rtb = document.getElementById('resumen-tbody');
       if (!liqs.length) {
-        rtb.innerHTML = '<tr><td colspan="9" class="px-4 py-10 text-center text-slate-400">Agregue empleados en la nómina para comenzar a liquidar.</td></tr>';
+        rtb.innerHTML = '<tr><td colspan="10" class="px-4 py-10 text-center text-slate-400">Agregue empleados en la nómina para comenzar a liquidar.</td></tr>';
       } else {
-        rtb.innerHTML = liqs.map((l, idx) => `
-          <tr class="hover:bg-slate-50">
-            <td class="px-4 py-3"><div class="font-semibold text-slate-900">${esc(l.emp.apellido)}, ${esc(l.emp.nombre)}</div><div class="text-[11px] text-slate-400">${esc(l.emp.puesto || l.emp.sector || '')}</div></td>
-            <td class="px-4 py-3 text-right tabular-nums">${fmtMoney(l.base)}</td>
-            <td class="px-4 py-3 text-right text-emerald-700 font-semibold tabular-nums">+${fmtMoney(l.bonos + l.extras)}</td>
-            <td class="px-4 py-3 text-right text-rose-700 tabular-nums">-${fmtMoney(l.adelantos)}</td>
-            <td class="px-4 py-3 text-right text-orange-700 tabular-nums">-${fmtMoney(l.merc)}</td>
-            <td class="px-4 py-3 text-right text-slate-600 tabular-nums">-${fmtMoney(l.otrosDesc)}</td>
-            <td class="px-4 py-3 text-center text-xs text-slate-600">${l.aus} d · ${l.tard} m</td>
-            <td class="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">${fmtMoney(l.neto)}</td>
-            <td class="px-4 py-3 text-right">
-              <button onclick="exportReciboPdf(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-blue-700">Recibo PDF</button>
-            </td>
-          </tr>`).join('');
+        rtb.innerHTML = liqs.map((l) => {
+          const fq = FREQ_LABELS[getEmpFreq(l.emp.id)] || FREQ_LABELS.mensual;
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3.5 py-3">
+                <button onclick="openAccountModal('${l.emp.id}')" class="text-left group">
+                  <div class="font-semibold text-slate-900 group-hover:text-blue-600 group-hover:underline">${esc(l.emp.apellido)}, ${esc(l.emp.nombre)}</div>
+                  <div class="text-[11px] text-slate-400">${esc(l.emp.puesto || l.emp.sector || '')}</div>
+                </button>
+              </td>
+              <td class="px-3 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${fq.cls}">${fq.label}</span></td>
+              <td class="px-3 py-3 text-right tabular-nums">${fmtMoney(l.base)}</td>
+              <td class="px-3 py-3 text-right text-emerald-700 font-semibold tabular-nums">+${fmtMoney(l.bonos + l.extras)}</td>
+              <td class="px-3 py-3 text-right text-rose-700 tabular-nums">-${fmtMoney(l.adelantos)}</td>
+              <td class="px-3 py-3 text-right text-orange-700 tabular-nums">-${fmtMoney(l.merc)}</td>
+              <td class="px-3 py-3 text-right text-purple-700 font-semibold tabular-nums">-${fmtMoney(l.descTarjeta)}</td>
+              <td class="px-3 py-3 text-right text-slate-600 tabular-nums">-${fmtMoney(l.otrosDesc)}</td>
+              <td class="px-3 py-3 text-right font-bold text-slate-900 tabular-nums">${fmtMoney(l.neto)}</td>
+              <td class="px-3.5 py-3 text-right whitespace-nowrap space-x-1">
+                <button onclick="openAccountModal('${l.emp.id}')" class="px-2 py-1 text-[11px] font-semibold rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700">Cuenta</button>
+                <button onclick="exportReciboPdfByEmpId('${l.emp.id}')" class="px-2 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-blue-700">PDF</button>
+              </td>
+            </tr>`;
+        }).join('');
       }
 
       // Novedades
@@ -407,7 +546,7 @@
       const filtNov = novedades.filter(n => {
         if (n.periodo !== periodo) return false;
         if (fEmp && n.empleado_id !== fEmp) return false;
-        if (fTipo && n.tipo !== fTipo) return false;
+        if (fTipo && getNovEffectiveKind(n) !== fTipo) return false;
         const empObj = empObjMap[n.empleado_id];
         if (sucFilt && (!empObj || empObj.sector !== sucFilt)) return false;
         if (q) {
@@ -420,28 +559,25 @@
       if (!filtNov.length) {
         ntb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">Sin novedades registradas para este período.</td></tr>';
       } else {
-        const formatRef = (n) => {
-          if (n.tipo === 'hora_extra') return `${n.cantidad} hs`;
-          if (n.tipo === 'ausencia') return `${n.cantidad} ${Number(n.cantidad) === 1 ? 'día' : 'días'}${n.unidad === 'dias_just' ? ' (Just.)' : ' (Injust.)'}`;
-          if (n.tipo === 'tardanza') return `${n.cantidad} min`;
-          return '—';
-        };
         ntb.innerHTML = filtNov.map(n => {
-          const meta = TIPO_META[n.tipo] || { label: n.tipo, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+          const kind = getNovEffectiveKind(n);
+          const meta = TIPO_META[kind] || TIPO_META.otro;
           return `
             <tr class="hover:bg-slate-50">
               <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(n.fecha)}</td>
-              <td class="px-4 py-3 font-semibold text-slate-900">${esc(empMap[n.empleado_id] || '-')}</td>
+              <td class="px-4 py-3 font-semibold text-slate-900">
+                <button onclick="openAccountModal('${n.empleado_id}')" class="hover:text-blue-600 hover:underline text-left">${esc(empMap[n.empleado_id] || '-')}</button>
+              </td>
               <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.cls}">${meta.label}</span></td>
               <td class="px-4 py-3 text-slate-700">${esc(n.descripcion)}</td>
-              <td class="px-4 py-3 text-center tabular-nums text-xs text-slate-600">${formatRef(n)}</td>
+              <td class="px-4 py-3 text-center tabular-nums text-xs text-slate-600">${formatNovRef(n)}</td>
               <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtMoney(n.monto)}</td>
               <td class="px-4 py-3 text-right"><button data-edit-only="true" onclick="anularNov('${n.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700">Anular</button></td>
             </tr>`;
         }).join('');
       }
 
-      // Nómina
+      // Nómina (fila clickeable -> abre Estado de Cuenta)
       const mtb = document.getElementById('nomina-tbody');
       const filtNom = empleados.filter(e => {
         if (sucFilt && (e.sector || '') !== sucFilt) return false;
@@ -451,18 +587,135 @@
         }
         return true;
       });
-      mtb.innerHTML = filtNom.map(e => `
-        <tr class="hover:bg-slate-50">
-          <td class="px-4 py-3 font-semibold text-slate-900">${esc(e.apellido)}, ${esc(e.nombre)}</td>
-          <td class="px-4 py-3 text-slate-600">${esc(e.dni || '-')} ${e.cuil ? '· ' + esc(e.cuil) : ''}</td>
-          <td class="px-4 py-3 text-slate-600">${esc(e.puesto || '-')} · ${esc(e.sector || '-')}</td>
-          <td class="px-4 py-3 text-right font-semibold tabular-nums">${fmtMoney(e.sueldo_base)}</td>
-          <td class="px-4 py-3 text-right tabular-nums text-slate-600">${fmtMoney(e.valor_hora_extra)}</td>
-          <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${e.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'}">${e.activo ? 'Activo' : 'Inactivo'}</span></td>
-          <td class="px-4 py-3 text-right"><button onclick="openEmpModal('${e.id}')" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100">Editar</button></td>
-        </tr>`).join('');
+      mtb.innerHTML = filtNom.map(e => {
+        const fq = FREQ_LABELS[getEmpFreq(e.id)] || FREQ_LABELS.mensual;
+        return `
+          <tr onclick="openAccountModal('${e.id}')" class="hover:bg-blue-50/50 cursor-pointer transition">
+            <td class="px-4 py-3 font-semibold text-slate-900 hover:text-blue-700">${esc(e.apellido)}, ${esc(e.nombre)}</td>
+            <td class="px-4 py-3 text-slate-600">${esc(e.dni || '-')} ${e.cuil ? '· ' + esc(e.cuil) : ''}</td>
+            <td class="px-4 py-3 text-slate-600">${esc(e.puesto || '-')} · ${esc(e.sector || '-')}</td>
+            <td class="px-4 py-3 text-center"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${fq.cls}">${fq.label}</span></td>
+            <td class="px-4 py-3 text-right font-semibold tabular-nums">${fmtMoney(e.sueldo_base)}</td>
+            <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${e.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'}">${e.activo ? 'Activo' : 'Inactivo'}</span></td>
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1" onclick="event.stopPropagation()">
+              <button onclick="openAccountModal('${e.id}')" class="px-2.5 py-1 text-xs font-semibold rounded-md bg-slate-900 hover:bg-slate-800 text-white">Estado Cuenta</button>
+              <button data-edit-only="true" onclick="openEmpModal('${e.id}')" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+            </td>
+          </tr>`;
+      }).join('');
     }
 
+    // ==================== ESTADO DE CUENTA DEL EMPLEADO ====================
+    function openAccountModal(empId) {
+      if (!empId) return;
+      currentAccountEmpId = empId;
+      currentAccountScope = 'periodo';
+      renderAccountModal();
+      document.getElementById('modal-emp-cuenta').classList.remove('hidden');
+    }
+
+    function closeAccountModal() {
+      document.getElementById('modal-emp-cuenta').classList.add('hidden');
+    }
+
+    function setAccountScope(scope) {
+      currentAccountScope = scope;
+      renderAccountModal();
+    }
+
+    function renderAccountModal() {
+      const emp = empleados.find(e => e.id === currentAccountEmpId);
+      if (!emp) return;
+      const periodo = document.getElementById('periodo-global').value;
+      const scopePeriodo = currentAccountScope === 'periodo';
+
+      document.getElementById('ec-nombre').textContent = `${emp.apellido}, ${emp.nombre}`;
+      document.getElementById('ec-sub').textContent = `${emp.puesto || 'Personal'} · ${emp.sector || 'General'} · DNI ${emp.dni || '-'} · Base: ${fmtMoney(emp.sueldo_base)}`;
+      document.getElementById('ec-frecuencia').value = getEmpFreq(emp.id);
+
+      document.getElementById('ec-scope-periodo').className = scopePeriodo
+        ? 'px-3 py-1 rounded-md font-semibold bg-slate-900 text-white'
+        : 'px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900';
+      document.getElementById('ec-scope-todos').className = !scopePeriodo
+        ? 'px-3 py-1 rounded-md font-semibold bg-slate-900 text-white'
+        : 'px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900';
+
+      const l = calcEmpLiquidation(emp, scopePeriodo ? periodo : null);
+
+      document.getElementById('ec-kpis').innerHTML = `
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase font-semibold text-slate-500">Sueldo Base</div>
+          <div class="font-bold text-slate-900 mt-0.5 tabular-nums">${fmtMoney(l.base)}</div>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase font-semibold text-emerald-700">Bonos / Extras</div>
+          <div class="font-bold text-emerald-800 mt-0.5 tabular-nums">+${fmtMoney(l.bonos + l.extras)}</div>
+        </div>
+        <div class="bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase font-semibold text-rose-700">Adelantos</div>
+          <div class="font-bold text-rose-800 mt-0.5 tabular-nums">-${fmtMoney(l.adelantos)}</div>
+        </div>
+        <div class="bg-purple-50 border border-purple-200 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase font-semibold text-purple-700">Desc. Tarjeta</div>
+          <div class="font-bold text-purple-800 mt-0.5 tabular-nums">-${fmtMoney(l.descTarjeta)}</div>
+        </div>
+        <div class="bg-orange-50 border border-orange-200 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase font-semibold text-orange-700">Merc. / Otros</div>
+          <div class="font-bold text-orange-800 mt-0.5 tabular-nums">-${fmtMoney(l.merc + l.otrosDesc)}</div>
+        </div>
+        <div class="bg-blue-50 border border-blue-200 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase font-semibold text-blue-700">${scopePeriodo ? 'Neto Período' : 'Saldo Acumulado'}</div>
+          <div class="font-extrabold text-blue-900 mt-0.5 tabular-nums">${fmtMoney(l.neto)}</div>
+        </div>
+      `;
+
+      document.getElementById('ec-mov-count').textContent = `${l.mine.length} movimiento(s)`;
+      const tb = document.getElementById('ec-movs-tbody');
+      if (!l.mine.length) {
+        tb.innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">Sin movimientos registrados en este rango.</td></tr>';
+      } else {
+        tb.innerHTML = l.mine.map(n => {
+          const kind = getNovEffectiveKind(n);
+          const meta = TIPO_META[kind] || TIPO_META.otro;
+          const sig = getNovSigno(n);
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2.5 whitespace-nowrap text-slate-600">${esc(n.fecha)}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap text-slate-500">${esc(n.periodo || '')}</td>
+              <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.cls}">${meta.label}</span></td>
+              <td class="px-3 py-2.5 text-slate-800">${esc(n.descripcion)}</td>
+              <td class="px-3 py-2.5 text-center text-slate-500">${formatNovRef(n)}</td>
+              <td class="px-3 py-2.5 text-right font-semibold text-emerald-700 tabular-nums">${sig === 'suma' ? fmtMoney(n.monto) : '—'}</td>
+              <td class="px-3 py-2.5 text-right font-semibold text-rose-700 tabular-nums">${sig === 'resta' ? fmtMoney(n.monto) : '—'}</td>
+              <td class="px-3 py-2.5 text-right"><button data-edit-only="true" onclick="anularNov('${n.id}')" class="text-[11px] font-semibold text-slate-400 hover:text-rose-700">Anular</button></td>
+            </tr>`;
+        }).join('');
+      }
+    }
+
+    async function saveFrecuenciasMap() {
+      await sb.from('sistema_config').upsert({
+        clave: 'rrhh_emp_frecuencias',
+        valor: JSON.stringify(empFrecuencias),
+        updated_at: new Date().toISOString()
+      });
+    }
+
+    async function updateEmpFrecuencia(val) {
+      if (!currentAccountEmpId) return;
+      empFrecuencias[currentAccountEmpId] = val;
+      await saveFrecuenciasMap();
+      const emp = empleados.find(e => e.id === currentAccountEmpId);
+      if (window.SuiteAudit && emp) {
+        window.SuiteAudit.log('Personal y RRHH', 'EDICIÓN', `${emp.apellido}, ${emp.nombre}`, `Frecuencia de cierre actualizada a ${FREQ_LABELS[val]?.label || val}`);
+      }
+      const badge = document.getElementById('ec-frec-saved');
+      badge.classList.remove('hidden');
+      setTimeout(() => badge.classList.add('hidden'), 1800);
+      renderAll();
+    }
+
+    // ==================== MODALES ALTA/EDICIÓN ====================
     function openEmpModal(id) {
       const emp = id ? empleados.find(x => x.id === id) : null;
       document.getElementById('emp-title').textContent = emp ? 'Editar Empleado' : 'Nuevo Empleado';
@@ -472,7 +725,8 @@
       document.getElementById('e-dni').value = emp?.dni || '';
       document.getElementById('e-cuil').value = emp?.cuil || '';
       document.getElementById('e-puesto').value = emp?.puesto || '';
-      document.getElementById('e-sector').value = emp?.sector || '';
+      document.getElementById('e-sector').value = emp?.sector || (sucursales[0]?.nombre || 'General');
+      document.getElementById('e-frecuencia').value = emp ? getEmpFreq(emp.id) : 'mensual';
       document.getElementById('e-sueldo').value = emp?.sueldo_base ?? '';
       document.getElementById('e-vhe').value = emp?.valor_hora_extra ?? 0;
       document.getElementById('e-ingreso').value = emp?.fecha_ingreso || '';
@@ -485,6 +739,7 @@
     async function saveEmpleado(e) {
       e.preventDefault();
       const id = document.getElementById('e-id').value;
+      const frec = document.getElementById('e-frecuencia').value || 'mensual';
       const payload = {
         nombre: document.getElementById('e-nombre').value.trim(),
         apellido: document.getElementById('e-apellido').value.trim(),
@@ -498,18 +753,26 @@
         telefono: document.getElementById('e-tel').value.trim() || null,
         activo: document.getElementById('e-activo').checked
       };
-      const res = id ? await sb.from('rrhh_empleados').update(payload).eq('id', id) : await sb.from('rrhh_empleados').insert(payload);
+      const res = id
+        ? await sb.from('rrhh_empleados').update(payload).eq('id', id).select('id').single()
+        : await sb.from('rrhh_empleados').insert(payload).select('id').single();
       if (res.error) { alert('Error: ' + res.error.message); return; }
-      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', id ? 'EDICIÓN' : 'ALTA', `${payload.apellido}, ${payload.nombre}`, `Sueldo base: $${payload.sueldo_base} · Sector: ${payload.sector}`);
+      const savedId = res.data?.id || id;
+      if (savedId) {
+        empFrecuencias[savedId] = frec;
+        await saveFrecuenciasMap();
+      }
+      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', id ? 'EDICIÓN' : 'ALTA', `${payload.apellido}, ${payload.nombre}`, `Sueldo base: $${payload.sueldo_base} · Sucursal: ${payload.sector} · Cierre: ${frec}`);
       closeEmpModal();
       await loadAll();
     }
 
-    function openNovModal() {
+    function openNovModal(preselectEmpId) {
       const activos = empleados.filter(e => e.activo);
       if (!activos.length) { alert('Primero agregue al menos un empleado en Nómina.'); return; }
       const sel = document.getElementById('n-emp');
       sel.innerHTML = activos.map(e => `<option value="${e.id}">${esc(e.apellido)}, ${esc(e.nombre)}</option>`).join('');
+      if (preselectEmpId) sel.value = preselectEmpId;
       document.getElementById('n-fecha').value = todayISO();
       document.getElementById('n-tipo').value = 'adelanto';
       document.getElementById('n-horas').value = 1;
@@ -537,17 +800,12 @@
     function recalcHorasExtras() {
       const hs = Number(document.getElementById('n-horas').value || 0);
       const vh = Number(document.getElementById('n-val-hora').value || 0);
-      if (hs > 0 && vh > 0) {
-        document.getElementById('n-monto').value = (hs * vh).toFixed(2);
-      }
+      if (hs > 0 && vh > 0) document.getElementById('n-monto').value = (hs * vh).toFixed(2);
     }
 
     function recalcAusencia() {
       const cond = document.getElementById('n-aus-cond').value;
-      if (cond === 'justificada') {
-        document.getElementById('n-monto').value = '0';
-        return;
-      }
+      if (cond === 'justificada') { document.getElementById('n-monto').value = '0'; return; }
       const emp = empleados.find(x => x.id === document.getElementById('n-emp').value);
       const dias = Number(document.getElementById('n-dias').value || 1);
       if (emp && Number(emp.sueldo_base) > 0) {
@@ -573,6 +831,12 @@
         dLbl.textContent = 'Motivo / Referencia *';
         dInp.placeholder = 'Ej: Adelanto quincena en efectivo';
         mInp.value = '';
+      } else if (t === 'descuento_tarjeta') {
+        mLbl.textContent = 'Importe Descuento con Tarjeta ($) *';
+        mHint.textContent = 'Se descontará del neto y figurará desglosado en el recibo PDF.';
+        dLbl.textContent = 'Detalle del consumo con tarjeta *';
+        dInp.placeholder = 'Ej: Compra con tarjeta débito/crédito en sucursal';
+        mInp.value = '';
       } else if (t === 'mercaderia') {
         mLbl.textContent = 'Importe Total de Mercadería ($) *';
         mHint.textContent = 'Monto a descontar por mercadería retirada por el empleado.';
@@ -589,7 +853,7 @@
         mLbl.textContent = 'Total a Pagar por Horas Extras ($) *';
         mHint.textContent = 'Se calcula automáticamente según horas x valor hora (puede ajustarlo).';
         dLbl.textContent = 'Detalle / Turno *';
-        dInp.placeholder = 'Ej: Horas extras sábado tarde / descarga cámara';
+        dInp.placeholder = 'Ej: Horas extras sábado tarde';
         onNovContextChange();
       } else if (t === 'ausencia') {
         mLbl.textContent = 'Descuento a Aplicar ($)';
@@ -614,37 +878,48 @@
 
     async function saveNovedad(e) {
       e.preventDefault();
-      const tipo = document.getElementById('n-tipo').value;
+      const uiTipo = document.getElementById('n-tipo').value;
       const fecha = document.getElementById('n-fecha').value;
+      const monto = Number(document.getElementById('n-monto').value || 0);
 
+      let dbTipo = uiTipo;
       let cantidad = 1;
-      let unidad = tipo;
-      if (tipo === 'hora_extra') {
+      let unidad = uiTipo;
+      let signo = TIPO_META[uiTipo]?.signo || 'resta';
+
+      if (uiTipo === 'descuento_tarjeta') {
+        dbTipo = 'descuento';
+        unidad = 'tarjeta';
+        signo = 'resta';
+      } else if (uiTipo === 'hora_extra') {
         cantidad = Number(document.getElementById('n-horas').value || 1);
         unidad = 'hs';
-      } else if (tipo === 'ausencia') {
+        signo = 'suma';
+      } else if (uiTipo === 'ausencia') {
         cantidad = Number(document.getElementById('n-dias').value || 1);
         unidad = document.getElementById('n-aus-cond').value === 'justificada' ? 'dias_just' : 'dias';
-      } else if (tipo === 'tardanza') {
+        signo = monto > 0 ? 'resta' : 'informativo';
+      } else if (uiTipo === 'tardanza') {
         cantidad = Number(document.getElementById('n-minutos').value || 0);
         unidad = 'min';
+        signo = monto > 0 ? 'resta' : 'informativo';
       }
 
       const payload = {
         empleado_id: document.getElementById('n-emp').value,
         fecha,
         periodo: fecha.slice(0, 7),
-        tipo,
-        signo: TIPO_META[tipo]?.signo || 'informativo',
+        tipo: dbTipo,
+        signo,
         cantidad,
         unidad,
-        monto: Number(document.getElementById('n-monto').value || 0),
+        monto,
         descripcion: document.getElementById('n-desc').value.trim(),
         estado: 'pendiente'
       };
       const { error } = await sb.from('rrhh_novedades').insert(payload);
       if (error) { alert('Error: ' + error.message); return; }
-      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', 'ALTA', `Novedad ${tipo}`, `${payload.descripcion} ($${payload.monto})`);
+      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', 'ALTA', `Novedad ${TIPO_META[uiTipo]?.label || uiTipo}`, `${payload.descripcion} ($${payload.monto})`);
       closeNovModal();
       await loadAll();
     }
@@ -655,37 +930,73 @@
       await loadAll();
     }
 
-    function exportReciboPdf(idx) {
-      const l = (window._currentLiqs || [])[idx];
-      if (!l) return;
+    function exportReciboPdfByEmpId(empId) {
+      const emp = empleados.find(e => e.id === empId);
+      if (!emp) return;
+      const periodo = document.getElementById('periodo-global').value;
+      const l = calcEmpLiquidation(emp, periodo);
+      const fq = FREQ_LABELS[getEmpFreq(emp.id)]?.label || 'Mensual';
+
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF();
-      const periodo = document.getElementById('periodo-global').value;
       doc.setFontSize(14);
       doc.text('RESUMEN DE LIQUIDACIÓN DE HABERES', 14, 18);
       doc.setFontSize(10);
       doc.text(`Empleado: ${l.emp.apellido}, ${l.emp.nombre}   |   DNI: ${l.emp.dni || '-'}   |   Período: ${periodo}`, 14, 26);
-      doc.text(`Sector: ${l.emp.sector || '-'}   |   Puesto: ${l.emp.puesto || '-'}`, 14, 32);
+      doc.text(`Sucursal: ${l.emp.sector || '-'}   |   Puesto: ${l.emp.puesto || '-'}   |   Cierre: ${fq}`, 14, 32);
 
       const rows = [
         ['Sueldo Base', fmtMoney(l.base), ''],
-        ...l.mine.map(n => [
-          `${n.fecha} · ${(TIPO_META[n.tipo]?.label || n.tipo)} — ${n.descripcion}`,
-          n.signo === 'suma' ? fmtMoney(n.monto) : '',
-          n.signo === 'resta' ? fmtMoney(n.monto) : ''
-        ])
+        ...l.mine.map(n => {
+          const kind = getNovEffectiveKind(n);
+          const lbl = TIPO_META[kind]?.label || n.tipo;
+          const sig = getNovSigno(n);
+          const ref = formatNovRef(n);
+          const descFull = `${n.fecha} · ${lbl}${ref !== '—' ? ' (' + ref + ')' : ''} — ${n.descripcion}`;
+          return [
+            descFull,
+            sig === 'suma' && Number(n.monto) > 0 ? fmtMoney(n.monto) : '',
+            sig === 'resta' && Number(n.monto) > 0 ? fmtMoney(n.monto) : ''
+          ];
+        })
       ];
+
       doc.autoTable({
         startY: 38,
         head: [['Concepto / Detalle', 'Haberes (+)', 'Deducciones (-)']],
         body: rows,
-        styles: { fontSize: 9 }
+        styles: { fontSize: 9 },
+        columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' } }
       });
-      const y = doc.lastAutoTable.finalY + 10;
-      doc.setFontSize(12);
-      doc.text(`NETO A PAGAR: ${fmtMoney(l.neto)}`, 14, y);
+
+      const summaryRows = [
+        ['Sueldo Base', fmtMoney(l.base)],
+        ['(+) Bonos y Horas Extras', fmtMoney(l.bonos + l.extras)],
+        ['(-) Adelantos de Sueldo', fmtMoney(l.adelantos)],
+        ['(-) Retiros de Mercadería', fmtMoney(l.merc)],
+        ['(-) Descuentos con Tarjeta', fmtMoney(l.descTarjeta)],
+        ['(-) Otros Descuentos / Ausencias', fmtMoney(l.otrosDesc)],
+        ['NETO A PAGAR', fmtMoney(l.neto)]
+      ];
+
+      doc.autoTable({
+        startY: doc.lastAutoTable.finalY + 6,
+        head: [['Resumen de Liquidación', 'Importe']],
+        body: summaryRows,
+        styles: { fontSize: 9.5 },
+        columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+        didParseCell: (data) => {
+          if (data.row.index === summaryRows.length - 1) {
+            data.cell.styles.fillColor = [15, 23, 42];
+            data.cell.styles.textColor = [255, 255, 255];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      });
+
+      const y = doc.lastAutoTable.finalY + 18;
       doc.setFontSize(9);
-      doc.text('Firma Empleado: _______________________       Firma Administración: _______________________', 14, y + 22);
+      doc.text('Firma Empleado: _______________________       Firma Administración: _______________________', 14, y);
       doc.save(`Liquidacion_${l.emp.apellido}_${periodo}.pdf`);
     }
 
@@ -698,12 +1009,20 @@
       doc.text(`Planilla General de Sueldos y Novedades — Período ${periodo}`, 14, 16);
       doc.autoTable({
         startY: 22,
-        head: [['Empleado', 'Sector', 'Base', 'Bonos/Extras', 'Adelantos', 'Mercadería', 'Otros Desc.', 'Neto a Pagar']],
+        head: [['Empleado', 'Sucursal', 'Cierre', 'Base', 'Bonos/Extras', 'Adelantos', 'Mercadería', 'Desc. Tarjeta', 'Otros Desc.', 'Neto a Pagar']],
         body: liqs.map(l => [
-          `${l.emp.apellido}, ${l.emp.nombre}`, l.emp.sector || '-', fmtMoney(l.base),
-          fmtMoney(l.bonos + l.extras), fmtMoney(l.adelantos), fmtMoney(l.merc), fmtMoney(l.otrosDesc), fmtMoney(l.neto)
+          `${l.emp.apellido}, ${l.emp.nombre}`,
+          l.emp.sector || '-',
+          FREQ_LABELS[getEmpFreq(l.emp.id)]?.label || 'Mensual',
+          fmtMoney(l.base),
+          fmtMoney(l.bonos + l.extras),
+          fmtMoney(l.adelantos),
+          fmtMoney(l.merc),
+          fmtMoney(l.descTarjeta),
+          fmtMoney(l.otrosDesc),
+          fmtMoney(l.neto)
         ]),
-        styles: { fontSize: 8.5 }
+        styles: { fontSize: 8 }
       });
       doc.save(`Planilla_Personal_${periodo}.pdf`);
     }
@@ -714,12 +1033,14 @@
       const ws = XLSX.utils.json_to_sheet(liqs.map(l => ({
         Empleado: `${l.emp.apellido}, ${l.emp.nombre}`,
         DNI: l.emp.dni || '',
-        Sector: l.emp.sector || '',
+        Sucursal: l.emp.sector || '',
+        Cierre: FREQ_LABELS[getEmpFreq(l.emp.id)]?.label || 'Mensual',
         SueldoBase: l.base,
         Bonos: l.bonos,
         HorasExtras: l.extras,
         Adelantos: l.adelantos,
         Mercaderia: l.merc,
+        DescuentoTarjeta: l.descTarjeta,
         OtrosDescuentos: l.otrosDesc,
         Ausencias: l.aus,
         TardanzasMin: l.tard,
@@ -732,6 +1053,7 @@
 
     if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('empleados');
     loadAll();
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(loadAll, 20000);
   </script>
 </body>
 </html>
