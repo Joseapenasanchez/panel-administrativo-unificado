@@ -1,0 +1,649 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace PanelAdministrativoUnificado
+{
+    /// <summary>
+    /// Ventana principal corporativa del Panel Administrativo.
+    /// Mantiene un WebView2 vivo por módulo para cambio instantáneo (<10 ms)
+    /// y orígenes HTTP aislados por módulo.
+    /// </summary>
+    public class MainForm : Form
+    {
+        private readonly SuiteConfig _config;
+        private readonly string _webViewDataDir;
+        private readonly Action<string, string, ToolTipIcon> _showBalloon;
+        private readonly Action _onCheckAlerts;
+        private readonly Action _onRunBackup;
+        private readonly Action _onCheckUpdates;
+
+        private Panel _sidebar;
+        private Panel _sidebarHeader;
+        private Label _brandTitle;
+        private Label _brandSubtitle;
+        private Button _collapseBtn;
+        private FlowLayoutPanel _navList;
+        private Panel _sidebarFooter;
+        private Panel _contentHost;
+        private Panel _topBar;
+        private Label _activeTitleLabel;
+        private Label _activeSubLabel;
+        private Button _updateBtn;
+        private Button _reloadBtn;
+        private Label _loadingOverlay;
+
+        private CoreWebView2Environment _sharedEnv;
+        private readonly Dictionary<string, WebView2> _views = new Dictionary<string, WebView2>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _navButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ModuleDefinition> _moduleMap = new Dictionary<string, ModuleDefinition>(StringComparer.OrdinalIgnoreCase);
+
+        private string _activeModuleId = "hub";
+        private bool _sidebarCollapsed = false;
+        private bool _allowRealClose = false;
+        private bool _showedHideHint = false;
+
+        private const int SIDEBAR_EXPANDED = 236;
+        private const int SIDEBAR_COLLAPSED = 64;
+
+        public MainForm(
+            SuiteConfig config,
+            string webViewDataDir,
+            Icon appIcon,
+            Action<string, string, ToolTipIcon> showBalloon,
+            Action onCheckAlerts,
+            Action onRunBackup,
+            Action onCheckUpdates)
+        {
+            _config = config;
+            _webViewDataDir = webViewDataDir;
+            _showBalloon = showBalloon;
+            _onCheckAlerts = onCheckAlerts;
+            _onRunBackup = onRunBackup;
+            _onCheckUpdates = onCheckUpdates;
+
+            foreach (var m in _config.modules)
+            {
+                if (m.enabled) _moduleMap[m.id] = m;
+            }
+
+            Text = _config.suiteName;
+            Icon = appIcon;
+            Size = new Size(1400, 880);
+            MinimumSize = new Size(1060, 660);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(15, 23, 42);
+
+            BuildLayout();
+            Load += MainForm_Load;
+            FormClosing += MainForm_FormClosing;
+        }
+
+        private void BuildLayout()
+        {
+            _sidebar = new Panel
+            {
+                Dock = DockStyle.Left,
+                Width = SIDEBAR_EXPANDED,
+                BackColor = Color.FromArgb(15, 23, 42)
+            };
+
+            _sidebarHeader = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 70,
+                BackColor = Color.FromArgb(11, 18, 34),
+                Padding = new Padding(14, 12, 8, 10)
+            };
+
+            _collapseBtn = new Button
+            {
+                Text = "«",
+                ForeColor = Color.FromArgb(148, 163, 184),
+                BackColor = Color.FromArgb(30, 41, 59),
+                FlatStyle = FlatStyle.Flat,
+                Size = new Size(28, 28),
+                Location = new Point(SIDEBAR_EXPANDED - 40, 20),
+                Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold)
+            };
+            _collapseBtn.FlatAppearance.BorderSize = 0;
+            _collapseBtn.Click += (s, e) => ToggleSidebar();
+
+            _brandTitle = new Label
+            {
+                Text = _config.suiteName,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+                Location = new Point(14, 15),
+                Size = new Size(176, 22),
+                AutoEllipsis = true
+            };
+
+            _brandSubtitle = new Label
+            {
+                Text = string.IsNullOrWhiteSpace(_config.companyName) ? "Gestión Empresarial" : _config.companyName,
+                ForeColor = Color.FromArgb(148, 163, 184),
+                Font = new Font("Segoe UI", 8f, FontStyle.Regular),
+                Location = new Point(14, 37),
+                Size = new Size(176, 18),
+                AutoEllipsis = true
+            };
+
+            _sidebarHeader.Controls.Add(_collapseBtn);
+            _sidebarHeader.Controls.Add(_brandTitle);
+            _sidebarHeader.Controls.Add(_brandSubtitle);
+
+            _sidebarFooter = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 88,
+                BackColor = Color.FromArgb(11, 18, 34),
+                Padding = new Padding(10, 8, 10, 8)
+            };
+
+            Button btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 10);
+            btnAlerts.Click += (s, e) => { if (_onCheckAlerts != null) _onCheckAlerts(); };
+
+            Button btnBackup = CreateFooterButton("Respaldo de Seguridad", "backup", 46);
+            btnBackup.Click += (s, e) => { if (_onRunBackup != null) _onRunBackup(); };
+
+            _sidebarFooter.Controls.Add(btnAlerts);
+            _sidebarFooter.Controls.Add(btnBackup);
+
+            _navList = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                Padding = new Padding(10, 14, 10, 10),
+                BackColor = Color.FromArgb(15, 23, 42)
+            };
+
+            AddNavButton("hub", "Inicio", "home", "Resumen ejecutivo y accesos rápidos", Color.FromArgb(14, 165, 233));
+            foreach (var m in _config.modules)
+            {
+                if (!m.enabled) continue;
+                AddNavButton(m.id, m.shortName ?? m.name, m.icon ?? "grid", m.subtitle ?? "", m.GetAccentColor());
+            }
+
+            _sidebar.Controls.Add(_navList);
+            _sidebar.Controls.Add(_sidebarHeader);
+            _sidebar.Controls.Add(_sidebarFooter);
+
+            Panel rightPanel = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(248, 250, 252)
+            };
+
+            _topBar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 44,
+                BackColor = Color.White,
+                Padding = new Padding(16, 0, 14, 0)
+            };
+            _topBar.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Color.FromArgb(226, 232, 240)))
+                {
+                    e.Graphics.DrawLine(pen, 0, _topBar.Height - 1, _topBar.Width, _topBar.Height - 1);
+                }
+            };
+
+            _activeTitleLabel = new Label
+            {
+                Text = _config.suiteName,
+                ForeColor = Color.FromArgb(15, 23, 42),
+                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(16, 12)
+            };
+
+            _activeSubLabel = new Label
+            {
+                Text = "Resumen general",
+                ForeColor = Color.FromArgb(100, 116, 139),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                AutoSize = true,
+                Location = new Point(220, 14)
+            };
+
+            _updateBtn = new Button
+            {
+                Text = "v" + _config.version + " · Actualizaciones",
+                ForeColor = Color.FromArgb(51, 65, 85),
+                BackColor = Color.FromArgb(241, 245, 249),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                Size = new Size(156, 28),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Cursor = Cursors.Hand
+            };
+            _updateBtn.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            _updateBtn.Click += (s, e) => { if (_onCheckUpdates != null) _onCheckUpdates(); };
+
+            _reloadBtn = new Button
+            {
+                Text = "Recargar vista",
+                ForeColor = Color.FromArgb(30, 41, 59),
+                BackColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                Size = new Size(106, 28),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Cursor = Cursors.Hand
+            };
+            _reloadBtn.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            _reloadBtn.Click += (s, e) => ReloadActiveModule();
+
+            _topBar.Controls.Add(_activeTitleLabel);
+            _topBar.Controls.Add(_activeSubLabel);
+            _topBar.Controls.Add(_updateBtn);
+            _topBar.Controls.Add(_reloadBtn);
+            _topBar.Resize += (s, e) => PositionTopBarControls();
+
+            _contentHost = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(248, 250, 252)
+            };
+
+            _loadingOverlay = new Label
+            {
+                Text = "Cargando módulo...",
+                ForeColor = Color.FromArgb(71, 85, 105),
+                BackColor = Color.FromArgb(248, 250, 252),
+                Font = new Font("Segoe UI", 11f, FontStyle.Regular),
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+            _contentHost.Controls.Add(_loadingOverlay);
+
+            rightPanel.Controls.Add(_contentHost);
+            rightPanel.Controls.Add(_topBar);
+
+            Controls.Add(rightPanel);
+            Controls.Add(_sidebar);
+            PositionTopBarControls();
+        }
+
+        private void PositionTopBarControls()
+        {
+            _reloadBtn.Location = new Point(_topBar.ClientSize.Width - _reloadBtn.Width - 14, 8);
+            _updateBtn.Location = new Point(_reloadBtn.Left - _updateBtn.Width - 8, 8);
+            _activeSubLabel.Location = new Point(_activeTitleLabel.Right + 14, 14);
+            int maxSubW = _updateBtn.Left - _activeSubLabel.Left - 14;
+            _activeSubLabel.Visible = maxSubW > 90;
+        }
+
+        public void SetUpdateAvailableBadge(string latestVersion)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)(() => SetUpdateAvailableBadge(latestVersion)));
+                return;
+            }
+            _updateBtn.Text = "Actualizar a v" + latestVersion;
+            _updateBtn.BackColor = Color.FromArgb(37, 99, 235);
+            _updateBtn.ForeColor = Color.White;
+            _updateBtn.FlatAppearance.BorderColor = Color.FromArgb(37, 99, 235);
+        }
+
+        private Button CreateFooterButton(string text, string iconKey, int top)
+        {
+            var btn = new Button
+            {
+                Text = "      " + text,
+                TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = Color.FromArgb(203, 213, 225),
+                BackColor = Color.FromArgb(24, 34, 53),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
+                Size = new Size(SIDEBAR_EXPANDED - 20, 30),
+                Location = new Point(10, top),
+                Cursor = Cursors.Hand,
+                Padding = new Padding(8, 0, 0, 0),
+                Tag = new string[] { text, iconKey }
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                int ix = _sidebarCollapsed ? (btn.Width / 2 - 7) : 12;
+                int iy = btn.Height / 2 - 7;
+                DrawNavIcon(e.Graphics, iconKey, ix, iy, Color.FromArgb(148, 163, 184));
+            };
+            return btn;
+        }
+
+        private void AddNavButton(string id, string label, string iconKey, string tooltip, Color accent)
+        {
+            var btn = new Button
+            {
+                Width = SIDEBAR_EXPANDED - 20,
+                Height = 46,
+                Margin = new Padding(0, 0, 0, 5),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(15, 23, 42),
+                ForeColor = Color.FromArgb(203, 213, 225),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+                Cursor = Cursors.Hand,
+                Padding = new Padding(40, 0, 8, 0),
+                Text = label,
+                Tag = new object[] { id, label, iconKey, accent, tooltip }
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(30, 41, 59);
+
+            var tip = new ToolTip();
+            tip.SetToolTip(btn, string.IsNullOrEmpty(tooltip) ? label : (label + " — " + tooltip));
+
+            btn.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                bool active = string.Equals(_activeModuleId, id, StringComparison.OrdinalIgnoreCase);
+                if (active)
+                {
+                    using (var br = new SolidBrush(accent))
+                    {
+                        e.Graphics.FillRectangle(br, 0, 6, 4, btn.Height - 12);
+                    }
+                }
+                int ix = _sidebarCollapsed ? (btn.Width / 2 - 8) : 14;
+                int iy = btn.Height / 2 - 8;
+                Color iconColor = active ? Color.White : Color.FromArgb(148, 163, 184);
+                DrawNavIcon(e.Graphics, iconKey, ix, iy, iconColor);
+            };
+            btn.Click += (s, e) => SwitchModule(id, "");
+
+            _navButtons[id] = btn;
+            _navList.Controls.Add(btn);
+        }
+
+        private static void DrawNavIcon(Graphics g, string key, int x, int y, Color color)
+        {
+            using (var pen = new Pen(color, 1.6f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+
+                switch ((key ?? "").ToLowerInvariant())
+                {
+                    case "home":
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 7), new Point(x + 8, y + 1), new Point(x + 15, y + 7) });
+                        g.DrawRectangle(pen, x + 3, y + 7, 10, 7);
+                        break;
+                    case "cash":
+                        g.DrawRectangle(pen, x + 1, y + 3, 14, 10);
+                        g.DrawEllipse(pen, x + 6, y + 6, 4, 4);
+                        break;
+                    case "box":
+                        g.DrawRectangle(pen, x + 2, y + 4, 12, 10);
+                        g.DrawLine(pen, x + 2, y + 7, x + 14, y + 7);
+                        g.DrawLine(pen, x + 8, y + 4, x + 8, y + 7);
+                        break;
+                    case "audit":
+                        g.DrawRectangle(pen, x + 2, y + 2, 12, 13);
+                        g.DrawLines(pen, new[] { new Point(x + 5, y + 9), new Point(x + 7, y + 11), new Point(x + 11, y + 6) });
+                        break;
+                    case "ledger":
+                        g.DrawRectangle(pen, x + 2, y + 1, 12, 14);
+                        g.DrawLine(pen, x + 5, y + 5, x + 11, y + 5);
+                        g.DrawLine(pen, x + 5, y + 8, x + 11, y + 8);
+                        g.DrawLine(pen, x + 5, y + 11, x + 9, y + 11);
+                        break;
+                    case "users":
+                        g.DrawEllipse(pen, x + 4, y + 2, 5, 5);
+                        g.DrawArc(pen, x + 1, y + 9, 11, 8, 180, 180);
+                        g.DrawEllipse(pen, x + 10, y + 4, 4, 4);
+                        break;
+                    case "transfer":
+                        g.DrawLine(pen, x + 2, y + 5, x + 14, y + 5);
+                        g.DrawLines(pen, new[] { new Point(x + 11, y + 2), new Point(x + 14, y + 5), new Point(x + 11, y + 8) });
+                        g.DrawLine(pen, x + 14, y + 11, x + 2, y + 11);
+                        g.DrawLines(pen, new[] { new Point(x + 5, y + 8), new Point(x + 2, y + 11), new Point(x + 5, y + 14) });
+                        break;
+                    case "alert":
+                        g.DrawArc(pen, x + 3, y + 2, 8, 8, 180, 180);
+                        g.DrawLine(pen, x + 2, y + 10, x + 12, y + 10);
+                        g.DrawLine(pen, x + 6, y + 12, x + 8, y + 12);
+                        break;
+                    case "backup":
+                        g.DrawRectangle(pen, x + 2, y + 2, 10, 10);
+                        g.DrawLine(pen, x + 7, y + 4, x + 7, y + 9);
+                        g.DrawLines(pen, new[] { new Point(x + 5, y + 7), new Point(x + 7, y + 9), new Point(x + 9, y + 7) });
+                        break;
+                    default:
+                        g.DrawRectangle(pen, x + 2, y + 2, 5, 5);
+                        g.DrawRectangle(pen, x + 9, y + 2, 5, 5);
+                        g.DrawRectangle(pen, x + 2, y + 9, 5, 5);
+                        g.DrawRectangle(pen, x + 9, y + 9, 5, 5);
+                        break;
+                }
+            }
+        }
+
+        private void ToggleSidebar()
+        {
+            _sidebarCollapsed = !_sidebarCollapsed;
+            int w = _sidebarCollapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED;
+            _sidebar.Width = w;
+            _brandTitle.Visible = !_sidebarCollapsed;
+            _brandSubtitle.Visible = !_sidebarCollapsed;
+            _collapseBtn.Text = _sidebarCollapsed ? "»" : "«";
+            _collapseBtn.Location = new Point(_sidebarCollapsed ? 18 : (SIDEBAR_EXPANDED - 40), 20);
+
+            foreach (var kv in _navButtons)
+            {
+                var btn = kv.Value;
+                object[] meta = btn.Tag as object[];
+                btn.Width = w - 20;
+                if (meta != null)
+                {
+                    btn.Text = _sidebarCollapsed ? "" : Convert.ToString(meta[1]);
+                    btn.Padding = _sidebarCollapsed ? new Padding(0) : new Padding(40, 0, 8, 0);
+                }
+                btn.Invalidate();
+            }
+
+            foreach (Control c in _sidebarFooter.Controls)
+            {
+                Button b = c as Button;
+                if (b != null)
+                {
+                    string[] meta = b.Tag as string[];
+                    b.Width = w - 20;
+                    if (meta != null)
+                    {
+                        b.Text = _sidebarCollapsed ? "" : ("      " + meta[0]);
+                        b.Padding = _sidebarCollapsed ? new Padding(0) : new Padding(8, 0, 0, 0);
+                    }
+                    b.Invalidate();
+                }
+            }
+        }
+
+        private async void MainForm_Load(object sender, EventArgs e)
+        {
+            await EnsureWebViewEnvAsync();
+            await SwitchModuleAsync("hub", "");
+        }
+
+        private async Task EnsureWebViewEnvAsync()
+        {
+            if (_sharedEnv != null) return;
+            try
+            {
+                _sharedEnv = await CoreWebView2Environment.CreateAsync(null, _webViewDataDir);
+            }
+            catch (Exception ex)
+            {
+                SuiteLog.Write("WebView2 Environment error: " + ex.Message);
+                MessageBox.Show(
+                    "No se pudo inicializar WebView2: " + ex.Message + "\nVerifique que Microsoft Edge WebView2 Runtime esté instalado.",
+                    _config.suiteName,
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+
+        public void SwitchModule(string moduleId, string hashSuffix)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)(() => SwitchModule(moduleId, hashSuffix)));
+                return;
+            }
+            Task _ = SwitchModuleAsync(moduleId, hashSuffix);
+        }
+
+        public async Task SwitchModuleAsync(string moduleId, string hashSuffix)
+        {
+            if (string.IsNullOrWhiteSpace(moduleId)) moduleId = "hub";
+            await EnsureWebViewEnvAsync();
+            if (_sharedEnv == null) return;
+
+            string targetUrl;
+            string title;
+            string subtitle;
+
+            if (string.Equals(moduleId, "hub", StringComparison.OrdinalIgnoreCase))
+            {
+                targetUrl = "http://127.0.0.1:" + _config.hubPort + "/";
+                title = _config.suiteName;
+                subtitle = "Resumen ejecutivo y módulos del sistema";
+            }
+            else if (_moduleMap.ContainsKey(moduleId))
+            {
+                var m = _moduleMap[moduleId];
+                targetUrl = m.GetEffectiveUrl() + (hashSuffix ?? "");
+                title = m.name;
+                subtitle = m.subtitle ?? "";
+            }
+            else
+            {
+                return;
+            }
+
+            _activeModuleId = moduleId;
+            _activeTitleLabel.Text = title;
+            _activeSubLabel.Text = subtitle;
+            PositionTopBarControls();
+            HighlightNavButton(moduleId);
+
+            WebView2 wv;
+            if (!_views.TryGetValue(moduleId, out wv))
+            {
+                wv = new WebView2
+                {
+                    Dock = DockStyle.Fill,
+                    Visible = false
+                };
+                _contentHost.Controls.Add(wv);
+                _views[moduleId] = wv;
+
+                await wv.EnsureCoreWebView2Async(_sharedEnv);
+                wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                wv.CoreWebView2.Settings.IsZoomControlEnabled = true;
+                wv.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+
+                wv.CoreWebView2.NewWindowRequested += (s, args) =>
+                {
+                    if (!string.IsNullOrEmpty(args.Uri) && !args.Uri.StartsWith("http://127.0.0.1"))
+                    {
+                        args.Handled = true;
+                        try { Process.Start(new ProcessStartInfo(args.Uri) { UseShellExecute = true }); } catch { }
+                    }
+                };
+
+                wv.Source = new Uri(targetUrl);
+            }
+            else if (!string.IsNullOrEmpty(hashSuffix))
+            {
+                wv.Source = new Uri(targetUrl);
+            }
+
+            foreach (var kv in _views)
+            {
+                kv.Value.Visible = string.Equals(kv.Key, moduleId, StringComparison.OrdinalIgnoreCase);
+            }
+            wv.BringToFront();
+            _loadingOverlay.Visible = false;
+        }
+
+        private void HighlightNavButton(string activeId)
+        {
+            foreach (var kv in _navButtons)
+            {
+                bool active = string.Equals(kv.Key, activeId, StringComparison.OrdinalIgnoreCase);
+                kv.Value.BackColor = active ? Color.FromArgb(30, 41, 59) : Color.FromArgb(15, 23, 42);
+                kv.Value.ForeColor = active ? Color.White : Color.FromArgb(148, 163, 184);
+                kv.Value.Font = new Font("Segoe UI", 9.5f, active ? FontStyle.Bold : FontStyle.Regular);
+                kv.Value.Invalidate();
+            }
+        }
+
+        private void ReloadActiveModule()
+        {
+            WebView2 wv;
+            if (_views.TryGetValue(_activeModuleId, out wv) && wv.CoreWebView2 != null)
+            {
+                wv.CoreWebView2.Reload();
+            }
+        }
+
+        public void ShowAndFocus()
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)ShowAndFocus);
+                return;
+            }
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            TopMost = true;
+            TopMost = false;
+            Focus();
+        }
+
+        public void ForceExit()
+        {
+            _allowRealClose = true;
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)ForceExit);
+                return;
+            }
+            Close();
+        }
+
+        private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (!_allowRealClose && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                if (!_showedHideHint && _showBalloon != null)
+                {
+                    _showedHideHint = true;
+                    _showBalloon(
+                        _config.suiteName + " activo",
+                        "La aplicación permanece disponible en la bandeja del sistema.",
+                        ToolTipIcon.Info);
+                }
+            }
+        }
+    }
+}

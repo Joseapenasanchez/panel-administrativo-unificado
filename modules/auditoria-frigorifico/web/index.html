@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Salidas de Frigorífico y Auditoría</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">Salidas de Frigorífico y Auditoría Diaria</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Carga independiente de mercadería salida del frigorífico y control cruzado diario de kilos y unidades contra remitos vendidos</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
+          <button id="tab-auditoria" onclick="switchTab('auditoria')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Auditoría Diaria</button>
+          <button id="tab-salidas" onclick="switchTab('salidas')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Partes de Salida</button>
+        </div>
+        <button onclick="openSalidaModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white shadow-sm">
+          + Cargar Salida del Día
+        </button>
+      </div>
+    </header>
+
+    <!-- Filtros de Período -->
+    <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-3">
+      <div class="flex flex-wrap items-end gap-3">
+        <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Desde</label>
+          <input type="date" id="f-desde" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Hasta</label>
+          <input type="date" id="f-hasta" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Comparar Kilos Ventas por</label>
+          <select id="f-peso-ref" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+            <option value="scale">Peso Balanza (Válido)</option>
+            <option value="label">Peso Etiqueta</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="loadAll()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Actualizar</button>
+        <button onclick="exportAuditExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Excel</button>
+        <button onclick="exportAuditPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">PDF Auditoría</button>
+      </div>
+    </section>
+
+    <!-- KPIs Auditoría -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Salido Frigorífico</div>
+        <div id="kpi-sal-kg" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0,00 kg</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Vendido (Remitos)</div>
+        <div id="kpi-ven-kg" class="text-2xl font-bold text-indigo-700 mt-1 tabular-nums">0,00 kg</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Diferencia Neta Período</div>
+        <div id="kpi-dif-kg" class="text-2xl font-bold mt-1 tabular-nums">0,00 kg</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Días con Diferencia</div>
+        <div id="kpi-dias-err" class="text-2xl font-bold mt-1 tabular-nums">0</div>
+      </div>
+    </section>
+
+    <!-- Vista Auditoría Diaria -->
+    <section id="view-auditoria" class="space-y-4">
+      <div id="audit-list" class="space-y-3"></div>
+    </section>
+
+    <!-- Vista Partes de Salida -->
+    <section id="view-salidas" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+            <tr>
+              <th class="px-4 py-3 text-left font-semibold">Parte N°</th>
+              <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+              <th class="px-4 py-3 text-left font-semibold">Responsable / Cámara</th>
+              <th class="px-4 py-3 text-left font-semibold">Detalle de Cortes</th>
+              <th class="px-4 py-3 text-right font-semibold">Total Kg</th>
+              <th class="px-4 py-3 text-right font-semibold">Total Unid.</th>
+              <th class="px-4 py-3 text-right font-semibold">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="salidas-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Cargar / Editar Salida Diaria -->
+  <div id="modal-salida" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="saveSalida(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div>
+          <h3 id="sal-modal-title" class="text-base font-bold text-slate-900">Cargar Parte Diario de Salida de Frigorífico</h3>
+          <p class="text-[11px] text-slate-500">Este registro es independiente y no modifica los remitos ni saldos de clientes.</p>
+        </div>
+        <button type="button" onclick="closeSalidaModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <div class="p-6 overflow-y-auto space-y-4 text-xs">
+        <input type="hidden" id="s-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha de Salida *</label>
+            <input type="date" id="s-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Responsable</label>
+            <input type="text" id="s-resp" placeholder="Encargado de despacho" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Cámara / Origen</label>
+            <input type="text" id="s-camara" placeholder="Ej: Cámara 1" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold uppercase text-slate-500">Artículos / Cortes Salidos</span>
+            <button type="button" onclick="addSalidaLine()" class="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold">+ Agregar Renglón</button>
+          </div>
+          <div id="s-lines" class="space-y-2"></div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
+          <input type="text" id="s-obs" placeholder="Notas del despacho del día" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div id="s-total-preview" class="text-xs font-bold text-slate-700">Total: 0,000 kg · 0 un</div>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeSalidaModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+          <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white">Guardar Parte</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      'https://poapdyxqowccorwlenkn.supabase.co',
+      'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
+    );
+
+    let products = [];
+    let salidas = [];
+    let sales = [];
+    let draftLines = [];
+
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const fmtKg = (n) => Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' kg';
+    const todayISO = () => new Date().toISOString().slice(0, 10);
+
+    (function initDates() {
+      const now = new Date();
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      document.getElementById('f-desde').value = first.toISOString().slice(0, 10);
+      document.getElementById('f-hasta').value = now.toISOString().slice(0, 10);
+    })();
+
+    function switchTab(t) {
+      ['auditoria', 'salidas'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
+        document.getElementById('tab-' + k).className = k === t
+          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white'
+          : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
+      });
+    }
+
+    async function loadAll() {
+      const [pR, salR, venR] = await Promise.all([
+        sb.from('products').select('id,name,unit_type,is_active').order('sort_order').order('name'),
+        sb.from('frigo_salidas_diarias').select('*, frigo_salidas_items(*)').eq('estado', 'activa').order('fecha', { ascending: false }).limit(500),
+        sb.from('sales').select('id,sale_number,sale_date,total_label_weight_kg,total_scale_weight_kg,status,sale_items(product_id,product_name,unit_type,quantity,label_weight_kg,scale_weight_kg)').eq('status', 'active').order('sale_date', { ascending: false }).limit(1000)
+      ]);
+      products = pR.data || [];
+      salidas = salR.data || [];
+      sales = venR.data || [];
+      renderAll();
+    }
+
+    function computeDailyAudit() {
+      const desde = document.getElementById('f-desde').value;
+      const hasta = document.getElementById('f-hasta').value;
+      const pesoRef = document.getElementById('f-peso-ref').value; // 'scale' | 'label'
+
+      const byDate = {};
+      const ensureDay = (d) => {
+        if (!byDate[d]) byDate[d] = { fecha: d, salKg: 0, salUn: 0, venKg: 0, venUn: 0, salCount: 0, venCount: 0, byProd: {} };
+        return byDate[d];
+      };
+      const ensureProd = (day, name, unitType) => {
+        const key = name.trim().toLowerCase();
+        if (!day.byProd[key]) day.byProd[key] = { name, unitType, salKg: 0, salUn: 0, venKg: 0, venUn: 0 };
+        return day.byProd[key];
+      };
+
+      salidas.forEach(s => {
+        if ((desde && s.fecha < desde) || (hasta && s.fecha > hasta)) return;
+        const day = ensureDay(s.fecha);
+        day.salCount++;
+        (s.frigo_salidas_items || []).forEach(it => {
+          const kg = it.unit_type === 'kg' ? Number(it.kilos || 0) : 0;
+          const un = Number(it.cantidad || 0);
+          day.salKg += kg;
+          if (it.unit_type === 'unidad') day.salUn += un;
+          const pr = ensureProd(day, it.product_name, it.unit_type);
+          pr.salKg += kg;
+          pr.salUn += un;
+        });
+      });
+
+      sales.forEach(v => {
+        if ((desde && v.sale_date < desde) || (hasta && v.sale_date > hasta)) return;
+        const day = ensureDay(v.sale_date);
+        day.venCount++;
+        (v.sale_items || []).forEach(it => {
+          const kg = it.unit_type === 'kg'
+            ? Number((pesoRef === 'label' ? (it.label_weight_kg ?? it.scale_weight_kg) : it.scale_weight_kg) || 0)
+            : 0;
+          const un = Number(it.quantity || 0);
+          day.venKg += kg;
+          if (it.unit_type === 'unidad') day.venUn += un;
+          const pr = ensureProd(day, it.product_name, it.unit_type);
+          pr.venKg += kg;
+          pr.venUn += un;
+        });
+      });
+
+      return Object.values(byDate).sort((a, b) => b.fecha.localeCompare(a.fecha)).map(d => {
+        const difKg = Number((d.salKg - d.venKg).toFixed(3));
+        const difUn = Number((d.salUn - d.venUn).toFixed(2));
+        const prodRows = Object.values(d.byProd).map(p => ({
+          ...p,
+          difKg: Number((p.salKg - p.venKg).toFixed(3)),
+          difUn: Number((p.salUn - p.venUn).toFixed(2))
+        }));
+        const hasDiff = Math.abs(difKg) > 0.05 || Math.abs(difUn) > 0.01 || prodRows.some(p => (p.unitType === 'kg' ? Math.abs(p.difKg) > 0.05 : Math.abs(p.difUn) > 0.01));
+        return { ...d, difKg, difUn, prodRows, ok: !hasDiff };
+      });
+    }
+
+    function renderAll() {
+      const days = computeDailyAudit();
+      window._auditDays = days;
+
+      const totSalKg = days.reduce((a, b) => a + b.salKg, 0);
+      const totVenKg = days.reduce((a, b) => a + b.venKg, 0);
+      const difTotal = totSalKg - totVenKg;
+      const errDays = days.filter(d => !d.ok).length;
+
+      document.getElementById('kpi-sal-kg').textContent = fmtKg(totSalKg);
+      document.getElementById('kpi-ven-kg').textContent = fmtKg(totVenKg);
+      const difEl = document.getElementById('kpi-dif-kg');
+      difEl.textContent = (difTotal > 0 ? '+' : '') + fmtKg(difTotal);
+      difEl.className = 'text-2xl font-bold mt-1 tabular-nums ' + (Math.abs(difTotal) <= 0.05 ? 'text-emerald-700' : 'text-rose-700');
+      const errEl = document.getElementById('kpi-dias-err');
+      errEl.textContent = errDays;
+      errEl.className = 'text-2xl font-bold mt-1 tabular-nums ' + (errDays === 0 ? 'text-emerald-700' : 'text-rose-700');
+
+      const auditEl = document.getElementById('audit-list');
+      if (!days.length) {
+        auditEl.innerHTML = '<div class="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-400">No hay salidas ni remitos registrados en el período seleccionado.</div>';
+      } else {
+        auditEl.innerHTML = days.map(d => `
+          <div class="bg-white border-2 ${d.ok ? 'border-emerald-200' : 'border-rose-300'} rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 ${d.ok ? 'bg-emerald-50/70' : 'bg-rose-50/80'} border-b ${d.ok ? 'border-emerald-200' : 'border-rose-200'} flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${d.ok ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">
+                  ${d.ok ? 'CUADRA OK' : 'DIFERENCIA DETECTADA'}
+                </span>
+                <span class="text-sm font-bold text-slate-900">Fecha: ${esc(d.fecha)}</span>
+                <span class="text-xs text-slate-500">(${d.salCount} parte(s) salida · ${d.venCount} remito(s) venta)</span>
+              </div>
+              <div class="flex items-center gap-4 text-xs font-semibold tabular-nums">
+                <span>Salida: <strong>${fmtKg(d.salKg)}</strong></span>
+                <span>Vendido: <strong>${fmtKg(d.venKg)}</strong></span>
+                <span class="${d.ok ? 'text-emerald-700' : 'text-rose-700'}">Diferencia: <strong>${d.difKg > 0 ? '+' : ''}${fmtKg(d.difKg)}</strong></span>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-2 text-left">Artículo / Corte</th>
+                    <th class="px-4 py-2 text-right">Salida Frigo</th>
+                    <th class="px-4 py-2 text-right">Vendido Clientes</th>
+                    <th class="px-4 py-2 text-right">Diferencia</th>
+                    <th class="px-4 py-2 text-center">Estado</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${d.prodRows.map(p => {
+                    const isKg = p.unitType === 'kg';
+                    const pOk = isKg ? Math.abs(p.difKg) <= 0.05 : Math.abs(p.difUn) <= 0.01;
+                    return `
+                      <tr class="${pOk ? '' : 'bg-rose-50/40'}">
+                        <td class="px-4 py-2 font-semibold text-slate-800">${esc(p.name)}</td>
+                        <td class="px-4 py-2 text-right tabular-nums">${isKg ? fmtKg(p.salKg) + ` (${p.salUn} u)` : `${p.salUn} un`}</td>
+                        <td class="px-4 py-2 text-right tabular-nums">${isKg ? fmtKg(p.venKg) + ` (${p.venUn} u)` : `${p.venUn} un`}</td>
+                        <td class="px-4 py-2 text-right font-bold tabular-nums ${pOk ? 'text-emerald-700' : 'text-rose-700'}">
+                          ${isKg ? ((p.difKg > 0 ? '+' : '') + fmtKg(p.difKg)) : ((p.difUn > 0 ? '+' : '') + p.difUn + ' un')}
+                        </td>
+                        <td class="px-4 py-2 text-center">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${pOk ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">${pOk ? 'OK' : 'Revisar'}</span>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Tabla de partes de salida
+      const desde = document.getElementById('f-desde').value;
+      const hasta = document.getElementById('f-hasta').value;
+      const filtSal = salidas.filter(s => (!desde || s.fecha >= desde) && (!hasta || s.fecha <= hasta));
+      const stb = document.getElementById('salidas-tbody');
+      if (!filtSal.length) {
+        stb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No hay partes diarios de salida en este período.</td></tr>';
+      } else {
+        stb.innerHTML = filtSal.map(s => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-mono font-bold">#${s.numero_parte}</td>
+            <td class="px-4 py-3 text-slate-600">${esc(s.fecha)}</td>
+            <td class="px-4 py-3 text-slate-700">${esc(s.responsable || '-')}${s.camara_origen ? ' · ' + esc(s.camara_origen) : ''}</td>
+            <td class="px-4 py-3 text-xs text-slate-600">${(s.frigo_salidas_items || []).map(i => `${i.cantidad}× ${i.product_name}${i.unit_type === 'kg' ? ' (' + Number(i.kilos).toFixed(2) + ' kg)' : ''}`).join(', ')}</td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtKg(s.total_kg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums">${Number(s.total_unidades || 0)}</td>
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+              <button onclick="openSalidaModal('${s.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+              <button onclick="anularSalida('${s.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Anular</button>
+            </td>
+          </tr>`).join('');
+      }
+    }
+
+    function openSalidaModal(id) {
+      const s = id ? salidas.find(x => x.id === id) : null;
+      document.getElementById('sal-modal-title').textContent = s ? `Editar Parte de Salida #${s.numero_parte}` : 'Cargar Parte Diario de Salida de Frigorífico';
+      document.getElementById('s-id').value = s?.id || '';
+      document.getElementById('s-fecha').value = s?.fecha || todayISO();
+      document.getElementById('s-resp').value = s?.responsable || '';
+      document.getElementById('s-camara').value = s?.camara_origen || '';
+      document.getElementById('s-obs').value = s?.observaciones || '';
+      if (s && s.frigo_salidas_items?.length) {
+        draftLines = s.frigo_salidas_items.map(it => ({
+          product_id: it.product_id || '',
+          product_name: it.product_name,
+          unit_type: it.unit_type || 'kg',
+          cantidad: it.cantidad,
+          kilos: it.kilos
+        }));
+      } else {
+        const p0 = products[0];
+        draftLines = [{ product_id: p0?.id || '', product_name: p0?.name || '', unit_type: p0?.unit_type || 'kg', cantidad: 1, kilos: 0 }];
+      }
+      renderDraftLines();
+      document.getElementById('modal-salida').classList.remove('hidden');
+    }
+    function closeSalidaModal() { document.getElementById('modal-salida').classList.add('hidden'); }
+
+    function addSalidaLine() {
+      const p0 = products[0];
+      draftLines.push({ product_id: p0?.id || '', product_name: p0?.name || '', unit_type: p0?.unit_type || 'kg', cantidad: 1, kilos: 0 });
+      renderDraftLines();
+    }
+    function removeSalidaLine(idx) {
+      if (draftLines.length <= 1) return;
+      draftLines.splice(idx, 1);
+      renderDraftLines();
+    }
+    function onLineProdChange(idx, prodId) {
+      const p = products.find(x => x.id === prodId);
+      if (p) {
+        draftLines[idx].product_id = p.id;
+        draftLines[idx].product_name = p.name;
+        draftLines[idx].unit_type = p.unit_type;
+      }
+      renderDraftLines();
+    }
+    function renderDraftLines() {
+      const el = document.getElementById('s-lines');
+      el.innerHTML = draftLines.map((l, idx) => `
+        <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+          <div class="col-span-5">
+            <select onchange="onLineProdChange(${idx}, this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+              ${products.map(p => `<option value="${p.id}" ${p.id === l.product_id ? 'selected' : ''}>${esc(p.name)} (${p.unit_type})</option>`).join('')}
+            </select>
+          </div>
+          <div class="col-span-2">
+            <input type="number" step="0.5" min="0.5" value="${l.cantidad}" oninput="draftLines[${idx}].cantidad=Number(this.value||0); updateDraftPreview()" placeholder="Cant." class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-right bg-white" />
+          </div>
+          <div class="col-span-4">
+            <input type="number" step="0.001" min="0" value="${l.kilos}" ${l.unit_type === 'unidad' ? 'disabled' : ''} oninput="draftLines[${idx}].kilos=Number(this.value||0); updateDraftPreview()" placeholder="Kilos totales" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-right font-bold bg-white disabled:bg-slate-100" />
+          </div>
+          <div class="col-span-1 text-right">
+            <button type="button" onclick="removeSalidaLine(${idx})" class="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded">✕</button>
+          </div>
+        </div>
+      `).join('');
+      updateDraftPreview();
+    }
+    function updateDraftPreview() {
+      const kg = draftLines.reduce((a, b) => a + (b.unit_type === 'kg' ? Number(b.kilos || 0) : 0), 0);
+      const un = draftLines.reduce((a, b) => a + Number(b.cantidad || 0), 0);
+      document.getElementById('s-total-preview').textContent = `Total: ${fmtKg(kg)} · ${un} piezas/unidades`;
+    }
+
+    async function saveSalida(e) {
+      e.preventDefault();
+      const id = document.getElementById('s-id').value;
+      const totKg = draftLines.reduce((a, b) => a + (b.unit_type === 'kg' ? Number(b.kilos || 0) : 0), 0);
+      const totUn = draftLines.reduce((a, b) => a + Number(b.cantidad || 0), 0);
+      const header = {
+        fecha: document.getElementById('s-fecha').value,
+        responsable: document.getElementById('s-resp').value.trim() || null,
+        camara_origen: document.getElementById('s-camara').value.trim() || null,
+        observaciones: document.getElementById('s-obs').value.trim() || null,
+        total_kg: Number(totKg.toFixed(3)),
+        total_unidades: Number(totUn.toFixed(2)),
+        estado: 'activa'
+      };
+
+      let salidaId = id;
+      if (id) {
+        const { error } = await sb.from('frigo_salidas_diarias').update(header).eq('id', id);
+        if (error) { alert('Error: ' + error.message); return; }
+        await sb.from('frigo_salidas_items').delete().eq('salida_id', id);
+      } else {
+        const { data, error } = await sb.from('frigo_salidas_diarias').insert(header).select().single();
+        if (error || !data) { alert('Error: ' + (error?.message || 'No se pudo guardar')); return; }
+        salidaId = data.id;
+      }
+
+      const items = draftLines.map(l => ({
+        salida_id: salidaId,
+        product_id: l.product_id || null,
+        product_name: l.product_name || 'Producto',
+        unit_type: l.unit_type || 'kg',
+        cantidad: Number(l.cantidad || 1),
+        kilos: l.unit_type === 'kg' ? Number(l.kilos || 0) : 0
+      }));
+      const { error: iErr } = await sb.from('frigo_salidas_items').insert(items);
+      if (iErr) { alert('Error en ítems: ' + iErr.message); return; }
+
+      closeSalidaModal();
+      await loadAll();
+    }
+
+    async function anularSalida(id) {
+      if (!confirm('¿Anular este parte diario de salida?')) return;
+      await sb.from('frigo_salidas_diarias').update({ estado: 'anulada' }).eq('id', id);
+      await loadAll();
+    }
+
+    function exportAuditPdf() {
+      const days = window._auditDays || [];
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(14);
+      doc.text('Auditoría Diaria de Frigorífico (Salidas vs Remitos Vendidos)', 14, 16);
+      doc.setFontSize(9);
+      doc.text(`Período: ${document.getElementById('f-desde').value} al ${document.getElementById('f-hasta').value}`, 14, 22);
+      doc.autoTable({
+        startY: 27,
+        head: [['Fecha', 'Partes Salida', 'Remitos Venta', 'Salida (kg)', 'Vendido (kg)', 'Diferencia (kg)', 'Estado']],
+        body: days.map(d => [d.fecha, d.salCount, d.venCount, d.salKg.toFixed(3), d.venKg.toFixed(3), d.difKg.toFixed(3), d.ok ? 'CUADRA OK' : 'DIFERENCIA']),
+        styles: { fontSize: 8.5 }
+      });
+      doc.save('Auditoria_Frigorifico.pdf');
+    }
+
+    function exportAuditExcel() {
+      const days = window._auditDays || [];
+      const rows = [];
+      days.forEach(d => {
+        d.prodRows.forEach(p => {
+          rows.push({
+            Fecha: d.fecha,
+            Articulo: p.name,
+            Unidad: p.unitType,
+            SalidaKg: p.salKg,
+            VendidoKg: p.venKg,
+            DiferenciaKg: p.difKg,
+            SalidaUnid: p.salUn,
+            VendidoUnid: p.venUn,
+            EstadoDia: d.ok ? 'CUADRA OK' : 'DIFERENCIA'
+          });
+        });
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Auditoria');
+      XLSX.writeFile(wb, 'Auditoria_Frigorifico.xlsx');
+    }
+
+    loadAll();
+    setInterval(loadAll, 20000);
+  </script>
+</body>
+</html>

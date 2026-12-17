@@ -1,0 +1,150 @@
+﻿# ==============================================================================
+# Compilador 100% Portable — Panel Administrativo Unificado
+# Funciona en cualquier PC con Windows 10/11 (usa csc.exe nativo de .NET Framework,
+# sin necesidad de instalar Node.js, Python ni Visual Studio).
+# ==============================================================================
+$ErrorActionPreference = "Stop"
+
+$Root = $PSScriptRoot
+$SrcDir = Join-Path $Root "src"
+$LibDir = Join-Path $Root "lib"
+$AssetsDir = Join-Path $Root "assets"
+$DistDir = Join-Path $Root "dist"
+$StageDir = Join-Path $DistDir "app"
+
+New-Item -ItemType Directory -Force -Path $AssetsDir, $DistDir | Out-Null
+
+# 1. Localizar compilador C# nativo de Windows (.NET Framework 4.x x64)
+$Csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (-not (Test-Path $Csc)) {
+    throw "No se encontró csc.exe en $Csc"
+}
+
+# 2. Generar icono assets\app.ico si no existe
+$IcoPath = Join-Path $AssetsDir "app.ico"
+if (-not (Test-Path $IcoPath)) {
+    Add-Type -AssemblyName System.Drawing
+    $bmp = New-Object System.Drawing.Bitmap(64, 64)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $g.Clear([System.Drawing.Color]::Transparent)
+    $rect = New-Object System.Drawing.Rectangle(2, 2, 60, 60)
+    $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, [System.Drawing.Color]::FromArgb(37, 99, 235), [System.Drawing.Color]::FromArgb(79, 70, 229), 45)
+    $g.FillEllipse($br, $rect)
+    $font = New-Object System.Drawing.Font("Segoe UI", 24, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.Alignment = [System.Drawing.StringAlignment]::Center
+    $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+    $g.DrawString("PA", $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(2, 4, 60, 56)), $sf)
+    $g.Dispose()
+
+    # Guardar como ICO PNG-embebido (formato estándar moderno Windows Vista+)
+    $pngMs = New-Object System.IO.MemoryStream
+    $bmp.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png)
+    $pngBytes = $pngMs.ToArray()
+    $pngMs.Dispose()
+    $bmp.Dispose()
+
+    $icoMs = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($icoMs)
+    $bw.Write([uint16]0)   # Reserved
+    $bw.Write([uint16]1)   # Type 1 = ICO
+    $bw.Write([uint16]1)   # Count = 1 image
+    $bw.Write([byte]64)    # Width
+    $bw.Write([byte]64)    # Height
+    $bw.Write([byte]0)     # ColorCount
+    $bw.Write([byte]0)     # Reserved
+    $bw.Write([uint16]1)   # Planes
+    $bw.Write([uint16]32)  # BitCount
+    $bw.Write([uint32]$pngBytes.Length)
+    $bw.Write([uint32]22)  # Offset (6 header + 16 entry)
+    $bw.Write($pngBytes)
+    $bw.Flush()
+    [System.IO.File]::WriteAllBytes($IcoPath, $icoMs.ToArray())
+    $bw.Close()
+    $icoMs.Dispose()
+    Write-Host "Icono generado: $IcoPath"
+}
+
+# 3. Preparar carpeta portable dist\app\
+if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
+New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+
+# 4. Compilar aplicación principal: PanelAdministrativoUnificado.exe
+$AppExe = Join-Path $StageDir "PanelAdministrativoUnificado.exe"
+$Sources = @(
+    (Join-Path $SrcDir "ModuleConfig.cs"),
+    (Join-Path $SrcDir "AutoUpdater.cs"),
+    (Join-Path $SrcDir "StaticModuleServer.cs"),
+    (Join-Path $SrcDir "MayoristasService.cs"),
+    (Join-Path $SrcDir "InterpasesService.cs"),
+    (Join-Path $SrcDir "HubServer.cs"),
+    (Join-Path $SrcDir "MainForm.cs"),
+    (Join-Path $SrcDir "Program.cs")
+)
+
+Write-Host "Compilando PanelAdministrativoUnificado.exe..."
+& $Csc /nologo /target:winexe /platform:x64 /optimize+ `
+    "/win32icon:$IcoPath" `
+    "/out:$AppExe" `
+    /r:System.Windows.Forms.dll `
+    /r:System.Drawing.dll `
+    /r:System.Net.Http.dll `
+    /r:System.Web.Extensions.dll `
+    "/r:$LibDir\Microsoft.Web.WebView2.Core.dll" `
+    "/r:$LibDir\Microsoft.Web.WebView2.WinForms.dll" `
+    $Sources
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Error compilando PanelAdministrativoUnificado.exe (exit $LASTEXITCODE)"
+}
+
+# 5. Copiar librerías, configuración, hub y módulos al staging dist\app\
+Copy-Item "$LibDir\Microsoft.Web.WebView2.Core.dll","$LibDir\Microsoft.Web.WebView2.WinForms.dll","$LibDir\WebView2Loader.dll" $StageDir -Force
+Copy-Item (Join-Path $Root "modules.json") $StageDir -Force
+Copy-Item (Join-Path $Root "hub") (Join-Path $StageDir "hub") -Recurse -Force
+Copy-Item $AssetsDir (Join-Path $StageDir "assets") -Recurse -Force
+
+# Copiar solo los archivos de ejecución de cada módulo (web + catalogo.json, omitiendo docs/sql pesados si no son necesarios, o copiando todo modules/)
+$StageModules = Join-Path $StageDir "modules"
+New-Item -ItemType Directory -Force -Path $StageModules | Out-Null
+Get-ChildItem (Join-Path $Root "modules") -Directory | ForEach-Object {
+    $modName = $_.Name
+    $srcMod = $_.FullName
+    $dstMod = Join-Path $StageModules $modName
+    New-Item -ItemType Directory -Force -Path $dstMod | Out-Null
+    if (Test-Path (Join-Path $srcMod "web")) {
+        Copy-Item (Join-Path $srcMod "web") (Join-Path $dstMod "web") -Recurse -Force
+    }
+    if (Test-Path (Join-Path $srcMod "catalogo.json")) {
+        Copy-Item (Join-Path $srcMod "catalogo.json") (Join-Path $dstMod "catalogo.json") -Force
+    }
+}
+
+# 6. Empaquetar payload.zip y compilar Instalador-PanelAdministrativoUnificado.exe
+$PayloadZip = Join-Path $DistDir "_payload.zip"
+if (Test-Path $PayloadZip) { Remove-Item -Force $PayloadZip }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($StageDir, $PayloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+$InstallerExe = Join-Path $DistDir "Instalador-PanelAdministrativoUnificado.exe"
+Write-Host "Compilando Instalador-PanelAdministrativoUnificado.exe..."
+& $Csc /nologo /target:winexe /platform:x64 /optimize+ `
+    "/win32icon:$IcoPath" `
+    "/resource:$PayloadZip,payload.zip" `
+    "/out:$InstallerExe" `
+    /r:System.Windows.Forms.dll `
+    /r:System.Drawing.dll `
+    /r:System.IO.Compression.dll `
+    /r:System.IO.Compression.FileSystem.dll `
+    (Join-Path $SrcDir "Installer.cs")
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Error compilando Instalador-PanelAdministrativoUnificado.exe (exit $LASTEXITCODE)"
+}
+
+Remove-Item -Force $PayloadZip
+
+Write-Host ""
+Write-Host "=== COMPILACION EXITOSA ==="
+Get-Item $AppExe, $InstallerExe | Select-Object Name, @{N="SizeKB";E={[Math]::Round($_.Length/1KB, 1)}}, LastWriteTime | Format-Table -AutoSize

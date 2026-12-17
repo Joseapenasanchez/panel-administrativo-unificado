@@ -1,0 +1,2589 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Interpases entre Sucursales</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* Ocultar zona de impresión en pantalla */
+    #print-root { display: none; }
+
+    @media print {
+      #login-screen, #app-shell, #modal-detalle, #modal-producto, #modal-sucursal, #toast-container, #global-loader {
+        display: none !important;
+      }
+      body {
+        background: #fff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      #print-root {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        background: #fff;
+        color: #000;
+      }
+      @page { margin: 6mm; }
+      .ticket-80mm {
+        width: 72mm;
+        margin: 0 auto;
+        font-family: 'Courier New', monospace;
+        font-size: 11px;
+        line-height: 1.3;
+        color: #000;
+      }
+      .ticket-80mm .copy-break {
+        page-break-after: always;
+        break-after: page;
+        padding-bottom: 6mm;
+      }
+      .ticket-a4 {
+        width: 100%;
+        font-family: 'Inter', Arial, sans-serif;
+        font-size: 11px;
+        color: #111;
+      }
+      .ticket-a4 .a4-copy {
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 12px 14px;
+        margin-bottom: 10px;
+        page-break-inside: avoid;
+      }
+      .ticket-a4 .a4-divider {
+        border-top: 1.5px dashed #64748b;
+        text-align: center;
+        font-size: 9px;
+        color: #64748b;
+        margin: 10px 0;
+        padding-top: 2px;
+      }
+      .ticket-a4 .page-break {
+        page-break-after: always;
+        break-after: page;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-md"></div>
+
+  <!-- LOADING OVERLAY -->
+  <div id="global-loader" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center">
+    <div class="bg-white rounded-xl shadow-2xl px-6 py-4 flex items-center gap-3 border border-slate-200">
+      <svg class="animate-spin h-5 w-5 text-indigo-600" viewBox="0 0 24 24" fill="none">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+      </svg>
+      <span id="loader-text" class="text-sm font-semibold text-slate-700">Sincronizando con Google Drive...</span>
+    </div>
+  </div>
+
+  <!-- ==================== PANTALLA DE LOGIN ==================== -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950">
+    <div class="w-full max-w-2xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+      <div class="bg-slate-900 text-white px-8 py-6 flex items-center justify-between">
+        <div>
+          <p class="text-xs uppercase tracking-widest text-indigo-300 font-semibold">Sistema Multi-Sucursal</p>
+          <h1 id="login-empresa" class="text-2xl font-extrabold mt-0.5">Mi Empresa</h1>
+          <p class="text-xs text-slate-300 mt-1">Control de Interpases, Producción y Códigos de Balanza</p>
+        </div>
+        <div id="mode-badge" class="text-xs px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-semibold">
+          Google Drive
+        </div>
+      </div>
+
+      <div class="p-8">
+        <p class="text-sm font-semibold text-slate-700 mb-3">1. Seleccioná tu sucursal o perfil:</p>
+        <div id="login-branches-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+          <div class="col-span-2 text-center py-8 text-slate-400 text-sm">Cargando sucursales...</div>
+        </div>
+
+        <div id="login-pin-box" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-5">
+          <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div class="flex-1">
+              <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                2. Ingresá el PIN para <span id="login-selected-name" class="text-indigo-700"></span>
+              </label>
+              <input id="login-pin-input" type="password" inputmode="numeric" autocomplete="off"
+                placeholder="Ingresá tu PIN..."
+                class="w-full px-4 py-2.5 text-lg tracking-widest font-bold rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white" />
+            </div>
+            <button id="btn-login-submit" onclick="handleLogin()"
+              class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg shadow-sm transition cursor-pointer">
+              Ingresar →
+            </button>
+          </div>
+          <p id="login-error" class="hidden text-xs font-semibold text-rose-600 mt-2"></p>
+        </div>
+
+        <div class="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+          <span>Acceso restringido por sucursal</span>
+          <span>Gestión de claves desde Panel Admin</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APP PRINCIPAL ==================== -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+    <!-- SIDEBAR -->
+    <aside class="w-full lg:w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0">
+      <div class="p-5 border-b border-slate-800">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] uppercase tracking-widest text-indigo-400 font-bold">Interpases</span>
+          <span id="sidebar-mode-tag" class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">DRIVE</span>
+        </div>
+        <h2 id="sidebar-empresa" class="text-lg font-extrabold text-white truncate mt-0.5">Mi Empresa</h2>
+        <div class="mt-3 bg-slate-800/80 rounded-lg p-2.5 border border-slate-700">
+          <p class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Conectado como</p>
+          <p id="sidebar-user-name" class="text-sm font-bold text-white truncate">-</p>
+          <p id="sidebar-user-role" class="text-[11px] text-indigo-300 font-medium">-</p>
+        </div>
+      </div>
+
+      <nav class="p-3 flex-1 space-y-1">
+        <button data-nav="nuevo" onclick="switchView('nuevo')"
+          class="nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer">
+          <span>📦 Nuevo Interpase</span>
+        </button>
+        <button data-nav="movimientos" onclick="switchView('movimientos')"
+          class="nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer">
+          <span>🔄 Enviados y Recibidos</span>
+          <span id="badge-pendientes" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 font-extrabold">0</span>
+        </button>
+        <button data-nav="reportes" onclick="switchView('reportes')" id="nav-reportes"
+          class="nav-btn hidden w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer">
+          <span>📊 Panel Admin y Reportes</span>
+        </button>
+        <button data-nav="catalogo" onclick="switchView('catalogo')"
+          class="nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer">
+          <span>🏷️ Catálogo (<span id="nav-cat-count">0</span>)</span>
+        </button>
+        <button data-nav="config" onclick="switchView('config')" id="nav-config"
+          class="nav-btn hidden w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer">
+          <span>⚙️ Sucursales y Config</span>
+        </button>
+      </nav>
+
+      <div class="p-4 border-t border-slate-800 space-y-2">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Impresora:</span>
+          <select id="quick-print-format" onchange="changeLocalPrintFormat(this.value)"
+            class="bg-slate-800 text-slate-200 border border-slate-700 rounded px-2 py-1 text-xs font-semibold">
+            <option value="80MM">Térmica 80mm</option>
+            <option value="A4">Hoja A4</option>
+          </select>
+        </div>
+        <button onclick="refreshAllData(true)"
+          class="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer">
+          ↻ Actualizar Datos de Drive
+        </button>
+        <button onclick="logout()"
+          class="w-full py-2 px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300 border border-rose-500/30 transition cursor-pointer">
+          Cambiar Sucursal / Salir
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 p-4 lg:p-6 overflow-x-hidden">
+
+      <!-- ==================== VISTA 1: NUEVO INTERPASE ==================== -->
+      <section id="view-nuevo" class="view-section max-w-6xl mx-auto space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Nuevo Interpase de Mercadería</h1>
+            <p class="text-sm text-slate-500">Escaneá códigos de almacén o balanza (EAN-13) y colocá los precios al momento.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="limpiarCarrito()" class="px-3.5 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer">
+              Limpiar lista
+            </button>
+          </div>
+        </div>
+
+        <!-- Tipo y Origen/Destino -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div class="md:col-span-5">
+            <label class="block text-xs font-bold uppercase text-slate-500 mb-1.5">Tipo de Interpase</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="btn-tipo-sucursal" onclick="setTipoInterpase('SUCURSAL')"
+                class="py-2.5 px-3 rounded-lg border-2 text-xs font-bold transition cursor-pointer text-left">
+                <div>🚚 Entre Sucursales</div>
+                <div class="text-[11px] font-normal opacity-80">Envía e imprime Original/Copia</div>
+              </button>
+              <button type="button" id="btn-tipo-produccion" onclick="setTipoInterpase('PRODUCCION')"
+                class="py-2.5 px-3 rounded-lg border-2 text-xs font-bold transition cursor-pointer text-left">
+                <div>🏭 Para Producción</div>
+                <div class="text-[11px] font-normal opacity-80">Imprime al devolver producido</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="md:col-span-3">
+            <label class="block text-xs font-bold uppercase text-slate-500 mb-1.5">Sucursal Origen</label>
+            <select id="nuevo-origen" onchange="populateDestinoSelect()"
+              class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800"></select>
+          </div>
+
+          <div class="md:col-span-4">
+            <label id="label-destino" class="block text-xs font-bold uppercase text-slate-500 mb-1.5">Sucursal Destino</label>
+            <select id="nuevo-destino"
+              class="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500"></select>
+          </div>
+        </div>
+
+        <!-- Aviso Producción -->
+        <div id="aviso-produccion" class="hidden bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex items-start gap-3 text-amber-900 text-sm">
+          <span class="text-lg">🏭</span>
+          <div>
+            <p class="font-bold">Modo Producción (A → B → A en un solo interpase)</p>
+            <p class="text-xs text-amber-800 mt-0.5">
+              Primero registrás la mercadería enviada a producción. <strong>El sistema NO imprimirá el comprobante todavía</strong>; el ticket Original y Copia se habilitará automáticamente cuando cargues los productos devueltos ya producidos.
+            </p>
+          </div>
+        </div>
+
+        <!-- Escáner + Buscador Manual -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-6">
+            <label class="block text-xs font-bold uppercase text-indigo-700 mb-1.5">
+              ⚡ Escanear Código de Barras (Almacén o Balanza EAN-13)
+            </label>
+            <div class="flex gap-2">
+              <input id="scanner-input" type="text" autocomplete="off"
+                placeholder="Apuntá el lector aquí o escribí el código y Enter..."
+                class="flex-1 px-4 py-3 text-base font-mono font-bold rounded-lg border-2 border-indigo-400 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-200 outline-none bg-indigo-50/40" />
+              <button type="button" onclick="procesarScan('nuevo')"
+                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-lg cursor-pointer">
+                Leer
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">
+              Detecta balanza <code class="bg-slate-100 px-1 rounded">20/30 + PLU(5) + PPPPP/UU000 + CK</code> y códigos de almacén.
+            </p>
+          </div>
+
+          <div class="lg:col-span-6 relative">
+            <label class="block text-xs font-bold uppercase text-slate-500 mb-1.5">
+              🔍 Buscar producto por Nombre, PLU o Código Interno
+            </label>
+            <input id="manual-search-input" type="text" autocomplete="off"
+              oninput="renderManualSearch('nuevo')"
+              placeholder="Ej: LOMO LISO, YERBA, 400, A0001..."
+              class="w-full px-4 py-3 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none" />
+            <div id="manual-search-results"
+              class="hidden absolute left-0 right-0 top-[74px] z-30 bg-white border border-slate-300 rounded-xl shadow-xl max-h-72 overflow-y-auto divide-y divide-slate-100"></div>
+          </div>
+        </div>
+
+        <!-- Tabla de Productos en el Interpase -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-800">Artículos a Enviar (<span id="cart-count">0</span>)</h3>
+            <span class="text-xs text-slate-500">Tip: presioná <b>Enter</b> en Precio para volver rápido al escáner</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                <tr>
+                  <th class="px-3 py-2.5 text-left">Código / PLU</th>
+                  <th class="px-3 py-2.5 text-left">Artículo</th>
+                  <th class="px-3 py-2.5 text-center">Unidad</th>
+                  <th class="px-3 py-2.5 text-right w-32">Cantidad</th>
+                  <th class="px-3 py-2.5 text-right w-36">Precio Unit. ($)</th>
+                  <th class="px-3 py-2.5 text-right w-36">Subtotal ($)</th>
+                  <th class="px-3 py-2.5 text-center w-14"></th>
+                </tr>
+              </thead>
+              <tbody id="cart-tbody" class="divide-y divide-slate-100">
+                <tr>
+                  <td colspan="7" class="py-10 text-center text-slate-400">
+                    Escaneá un código de barras o buscá un producto para comenzar el interpase.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Footer Totales y Botón Emitir -->
+          <div class="p-4 bg-slate-50 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex-1">
+              <input id="nuevo-obs" type="text" placeholder="Observaciones opcionales (ej: pedido urgente, lote, chofer...)"
+                class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-indigo-500 outline-none" />
+            </div>
+            <div class="flex flex-wrap items-center gap-5">
+              <div class="text-right">
+                <p class="text-[11px] uppercase font-bold text-slate-400">Peso / Unid.</p>
+                <p class="text-sm font-bold text-slate-700 tabular-nums">
+                  <span id="cart-total-kg">0.000</span> kg · <span id="cart-total-un">0</span> un
+                </p>
+              </div>
+              <div class="text-right">
+                <p class="text-[11px] uppercase font-bold text-slate-400">Total Interpase</p>
+                <p id="cart-total-monto" class="text-2xl font-extrabold text-indigo-700 tabular-nums">$ 0,00</p>
+              </div>
+              <button id="btn-emitir-interpase" onclick="emitirInterpase()"
+                class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md transition cursor-pointer text-sm">
+                ✓ Emitir e Imprimir (Original y Copia)
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VISTA 2: ENVIADOS Y RECIBIDOS ==================== -->
+      <section id="view-movimientos" class="view-section hidden max-w-6xl mx-auto space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Interpases: Enviados y Recibidos</h1>
+            <p class="text-sm text-slate-500">Controlá los envíos hacia tu sucursal, confirmá recepciones y completá devoluciones de producción.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="mov-search" type="text" oninput="renderMovimientos()" placeholder="Buscar N°, sucursal o producto..."
+              class="px-3.5 py-2 text-sm rounded-lg border border-slate-300 bg-white w-64" />
+            <button onclick="refreshAllData(true)" class="px-3.5 py-2 text-xs font-bold rounded-lg bg-slate-800 text-white hover:bg-slate-700 cursor-pointer">
+              ↻ Refrescar
+            </button>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="flex flex-wrap gap-2">
+          <button onclick="setMovTab('recibir')" data-movtab="recibir" class="mov-tab px-4 py-2 rounded-lg text-xs font-bold cursor-pointer"></button>
+          <button onclick="setMovTab('produccion')" data-movtab="produccion" class="mov-tab px-4 py-2 rounded-lg text-xs font-bold cursor-pointer"></button>
+          <button onclick="setMovTab('enviados')" data-movtab="enviados" class="mov-tab px-4 py-2 rounded-lg text-xs font-bold cursor-pointer"></button>
+          <button onclick="setMovTab('historial')" data-movtab="historial" class="mov-tab px-4 py-2 rounded-lg text-xs font-bold cursor-pointer"></button>
+        </div>
+
+        <div id="movimientos-list" class="space-y-3"></div>
+      </section>
+
+      <!-- ==================== VISTA 3: PANEL ADMIN Y REPORTES ==================== -->
+      <section id="view-reportes" class="view-section hidden max-w-7xl mx-auto space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Reportes por Sucursal</h1>
+            <p class="text-sm text-slate-500">Cada sucursal separada con sus Enviados, Recibidos y totales individuales.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="exportarResumenPDF()"
+              class="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-sm cursor-pointer">
+              📄 Exportar PDF
+            </button>
+            <button onclick="exportarResumenExcel()"
+              class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm cursor-pointer">
+              📊 Exportar Excel (.xlsx)
+            </button>
+          </div>
+        </div>
+
+        <!-- Filtros + Selector Resumido / Detallado -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Desde Fecha</label>
+              <input id="rep-desde" type="date" onchange="renderReportes()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Hasta Fecha</label>
+              <input id="rep-hasta" type="date" onchange="renderReportes()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Sucursal</label>
+              <select id="rep-sucursal" onchange="renderReportes()" class="w-full px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Tipo</label>
+              <select id="rep-tipo" onchange="renderReportes()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
+                <option value="TODOS">Todos</option>
+                <option value="SUCURSAL">Entre Sucursales</option>
+                <option value="PRODUCCION">Producción</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Estado</label>
+              <select id="rep-estado" onchange="renderReportes()" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
+                <option value="ACTIVOS">Activos (sin anulados)</option>
+                <option value="TODOS">Todos (incl. anulados)</option>
+                <option value="ENVIADO">Enviado</option>
+                <option value="EN_PRODUCCION">En Producción</option>
+                <option value="RECIBIDO">Recibido</option>
+                <option value="COMPLETADO">Completado (Prod.)</option>
+              </select>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-extrabold uppercase text-slate-500">Formato del Reporte (Pantalla, PDF y Excel):</span>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btn-rep-resumido" onclick="setModoReporte('RESUMIDO')"
+                class="px-4 py-2 rounded-lg text-xs font-extrabold border-2 transition cursor-pointer">
+                📋 Resumido (N° Interpase, Fecha, Destino/Origen y Monto)
+              </button>
+              <button type="button" id="btn-rep-detallado" onclick="setModoReporte('DETALLADO')"
+                class="px-4 py-2 rounded-lg text-xs font-extrabold border-2 transition cursor-pointer">
+                📦 Detallado (con productos, kg/unid. y precios)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPIs -->
+        <div id="rep-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+        <!-- Bloques separados por Sucursal -->
+        <div id="rep-sucursales-container" class="space-y-5"></div>
+      </section>
+
+      <!-- ==================== VISTA 4: CATÁLOGO ==================== -->
+      <section id="view-catalogo" class="view-section hidden max-w-6xl mx-auto space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-extrabold text-slate-900">Catálogo de Productos</h1>
+            <p class="text-sm text-slate-500">Sincronizado con <b>Buscador de Códigos y Productos.xlsx</b>. Activá o desactivá "Pesable (Kg)" para códigos de balanza.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="openModalNuevoProducto()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg cursor-pointer">
+              + Nuevo Producto
+            </button>
+            <button id="btn-sync-excel" onclick="sincronizarExcelDrive()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer">
+              🔄 Sincronizar desde Excel de Drive
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col sm:flex-row gap-3">
+          <input id="cat-search" type="text" oninput="renderCatalogo()" placeholder="Buscar por nombre, código de barras, PLU o código interno..."
+            class="flex-1 px-3.5 py-2 text-sm rounded-lg border border-slate-300" />
+          <select id="cat-rubro" onchange="renderCatalogo()" class="px-3.5 py-2 text-sm rounded-lg border border-slate-300 bg-white font-semibold">
+            <option value="TODOS">Todos los rubros</option>
+            <option value="ALMACEN">ALMACEN</option>
+            <option value="CARNE">CARNE</option>
+            <option value="FIAMBRE">FIAMBRE</option>
+            <option value="VERDURA">VERDURA</option>
+            <option value="PANADERIA">PANADERIA</option>
+          </select>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b">
+                <tr>
+                  <th class="px-4 py-2.5 text-left">Cód. Interno</th>
+                  <th class="px-4 py-2.5 text-left">Cód. Barras / PLU</th>
+                  <th class="px-4 py-2.5 text-left">Nombre</th>
+                  <th class="px-4 py-2.5 text-left">Rubro</th>
+                  <th class="px-4 py-2.5 text-center">Balanza (Kg / Un)</th>
+                  <th class="px-4 py-2.5 text-right">Último Precio</th>
+                </tr>
+              </thead>
+              <tbody id="cat-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="cat-footer" class="px-4 py-2.5 bg-slate-50 border-t text-xs text-slate-500"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VISTA 5: SUCURSALES Y CONFIG ==================== -->
+      <section id="view-config" class="view-section hidden max-w-5xl mx-auto space-y-5">
+        <h1 class="text-2xl font-extrabold text-slate-900">Sucursales y Configuración de la Empresa</h1>
+
+        <!-- Config General -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-4">
+          <h2 class="text-base font-bold text-slate-800 border-b pb-2">Configuración General</h2>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Nombre de la Empresa (aparece en comprobantes)</label>
+              <input id="cfg-empresa" type="text" class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Formato de Impresión por Defecto</label>
+              <select id="cfg-impresion" class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 bg-white">
+                <option value="80MM">Impresora Térmica 80mm (Original + Copia)</option>
+                <option value="A4">Hoja A4 (Original arriba + Copia abajo)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Formato Balanza No Pesables (EAN-13)</label>
+              <select id="cfg-nopesable" class="w-full px-3.5 py-2 text-sm rounded-lg border border-slate-300 bg-white">
+                <option value="UU000">Estándar: 20 + PLU(5) + UU000 + CK (2 dígitos unid.)</option>
+                <option value="UUUUU">Alternativo / Ext: 20/30 + PLU(5) + UUUUU + CK (5 dígitos)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold uppercase text-slate-500 mb-1">ID del Excel "Buscador de Códigos y Productos.xlsx" en Drive</label>
+              <input id="cfg-excel-id" type="text" class="w-full px-3.5 py-2 text-xs font-mono rounded-lg border border-slate-300" />
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button onclick="guardarConfigGeneral()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-lg cursor-pointer">
+              Guardar Configuración
+            </button>
+          </div>
+        </div>
+
+        <!-- Sucursales -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="px-5 py-3.5 bg-slate-50 border-b flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-800">Sucursales y Perfiles de Acceso</h2>
+            <button onclick="openModalSucursal(null)" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer">
+              + Nueva Sucursal
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b">
+                <tr>
+                  <th class="px-4 py-2.5 text-left">ID</th>
+                  <th class="px-4 py-2.5 text-left">Nombre</th>
+                  <th class="px-4 py-2.5 text-center">¿Hace Producción?</th>
+                  <th class="px-4 py-2.5 text-center">Rol</th>
+                  <th class="px-4 py-2.5 text-center">PIN</th>
+                  <th class="px-4 py-2.5 text-center">Estado</th>
+                  <th class="px-4 py-2.5 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="sucursales-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL: DETALLE / DEVOLUCIÓN PRODUCCIÓN ==================== -->
+  <div id="modal-detalle" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <span id="det-badge" class="text-[11px] uppercase px-2 py-0.5 rounded font-bold"></span>
+          <h3 id="det-title" class="text-lg font-extrabold mt-0.5">Detalle de Interpase</h3>
+          <p id="det-subtitle" class="text-xs text-slate-300"></p>
+        </div>
+        <button onclick="closeModal('modal-detalle')" class="text-slate-300 hover:text-white text-2xl leading-none px-2 cursor-pointer">&times;</button>
+      </div>
+      <div id="det-body" class="p-6 overflow-y-auto flex-1 space-y-5"></div>
+      <div id="det-footer" class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: NUEVO PRODUCTO ==================== -->
+  <div id="modal-producto" class="hidden fixed inset-0 z-40 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="font-bold">Nuevo Producto en Catálogo</h3>
+        <button onclick="closeModal('modal-producto')" class="text-slate-300 hover:text-white text-xl cursor-pointer">&times;</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Rubro</label>
+          <select id="np-rubro" onchange="autoToggleNuevoProdPesable()" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white">
+            <option value="ALMACEN">ALMACEN</option>
+            <option value="CARNE">CARNE</option>
+            <option value="FIAMBRE">FIAMBRE</option>
+            <option value="VERDURA">VERDURA</option>
+            <option value="PANADERIA">PANADERIA</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Nombre del Artículo</label>
+          <input id="np-nombre" type="text" placeholder="Ej: MILANESA DE NALGA" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Código de Barras (Almacén) o PLU (Balanza)</label>
+          <input id="np-barras" type="text" placeholder="Ej: 7790... o 155" class="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300" />
+        </div>
+        <div class="flex items-center gap-3 pt-1">
+          <input id="np-pesable" type="checkbox" class="h-4 w-4 text-indigo-600 rounded" />
+          <label for="np-pesable" class="text-sm font-semibold text-slate-700">Producto pesable de balanza (se mide en Kg)</label>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+        <button onclick="closeModal('modal-producto')" class="px-4 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white cursor-pointer">Cancelar</button>
+        <button onclick="guardarNuevoProducto()" class="px-4 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">Guardar Producto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SUCURSAL ==================== -->
+  <div id="modal-sucursal" class="hidden fixed inset-0 z-40 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <h3 id="ms-title" class="font-bold">Sucursal</h3>
+        <button onclick="closeModal('modal-sucursal')" class="text-slate-300 hover:text-white text-xl cursor-pointer">&times;</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <input id="ms-id" type="hidden" />
+        <div>
+          <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Nombre de la Sucursal</label>
+          <input id="ms-nombre" type="text" placeholder="Ej: Sucursal Centro" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Rol</label>
+            <select id="ms-rol" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white">
+              <option value="SUCURSAL">SUCURSAL</option>
+              <option value="ADMIN">ADMINISTRADOR</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold uppercase text-slate-500 mb-1">PIN de Acceso</label>
+            <input id="ms-pin" type="text" placeholder="Ej: 1234" class="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300" />
+          </div>
+        </div>
+        <div class="flex items-center gap-3 pt-1">
+          <input id="ms-prod" type="checkbox" class="h-4 w-4 text-indigo-600 rounded" />
+          <label for="ms-prod" class="text-sm font-semibold text-slate-700">Esta sucursal realiza Producción</label>
+        </div>
+        <div class="flex items-center gap-3">
+          <input id="ms-activa" type="checkbox" checked class="h-4 w-4 text-emerald-600 rounded" />
+          <label for="ms-activa" class="text-sm font-semibold text-slate-700">Sucursal Activa</label>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+        <button onclick="closeModal('modal-sucursal')" class="px-4 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white cursor-pointer">Cancelar</button>
+        <button onclick="guardarSucursalForm()" class="px-4 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ÁREA OCULTA DE IMPRESIÓN (ORIGINAL + COPIA) ==================== -->
+  <div id="print-root"></div>
+
+  <!-- PLACEHOLDER PARA MODO DEMO LOCAL (en Google Apps Script queda vacío) -->
+  <!--LOCAL_CATALOGO_INJECT-->
+
+  <script>
+    // =========================================================================
+    // ESTADO GLOBAL
+    // =========================================================================
+    const IS_GAS = (typeof google !== 'undefined' && google.script && google.script.run);
+
+    const state = {
+      usuario: null,
+      config: {
+        nombreEmpresa: 'Mi Empresa',
+        formatoImpresion: '80MM',
+        formatoNoPesable: 'UU000',
+        excelCatalogoId: '1OMf7VgNa0DEmevYQygYGXhfCLra2SRfU'
+      },
+      sucursales: [],
+      catalogo: [],
+      indexByBarcode: new Map(),
+      indexByPlu: new Map(),
+      indexByInternal: new Map(),
+      interpases: [],
+      selectedLoginBranch: null,
+      currentView: 'nuevo',
+      tipoInterpase: 'SUCURSAL',
+      cart: [],
+      movTab: 'recibir',
+      activeDetalleId: null,
+      devolucionCart: [],
+      autoRefreshTimer: null
+    };
+
+    // =========================================================================
+    // ADAPTADOR DE BACKEND (Google Apps Script vs Demo Local con localStorage)
+    // =========================================================================
+    const LocalStore = {
+      KEY: 'sistema_interpases_local_v1',
+      load() {
+        let data = null;
+        try { data = JSON.parse(localStorage.getItem(this.KEY)); } catch (e) {}
+        if (!data) {
+          data = {
+            config: {
+              nombreEmpresa: 'Mi Empresa',
+              formatoImpresion: '80MM',
+              formatoNoPesable: 'UU000',
+              excelCatalogoId: '1OMf7VgNa0DEmevYQygYGXhfCLra2SRfU',
+              nextSuc: 1,
+              nextProd: 1
+            },
+            sucursales: [
+              { id: 'SUC-01', nombre: 'Casa Central', esProduccion: false, rol: 'SUCURSAL', pin: '1111', activa: true },
+              { id: 'SUC-02', nombre: 'Sucursal 2', esProduccion: false, rol: 'SUCURSAL', pin: '2222', activa: true },
+              { id: 'SUC-03', nombre: 'Centro de Producción', esProduccion: true, rol: 'SUCURSAL', pin: '3333', activa: true },
+              { id: 'ADMIN', nombre: 'Administrador', esProduccion: false, rol: 'ADMIN', pin: '0000', activa: true }
+            ],
+            catalogo: Array.isArray(window.LOCAL_CATALOGO) ? window.LOCAL_CATALOGO : [],
+            interpases: []
+          };
+          this.save(data);
+        }
+        return data;
+      },
+      save(data) {
+        try { localStorage.setItem(this.KEY, JSON.stringify(data)); } catch (e) {}
+      }
+    };
+
+    function callServer(fnName, ...args) {
+      if (IS_GAS) {
+        return new Promise((resolve, reject) => {
+          google.script.run
+            .withSuccessHandler(resolve)
+            .withFailureHandler(err => reject(new Error(err && err.message ? err.message : String(err))))
+            [fnName](...args);
+        });
+      }
+      // Simulación idéntica para prueba local offline
+      return new Promise((resolve, reject) => {
+        try {
+          const db = LocalStore.load();
+          const nowStr = () => {
+            const d = new Date();
+            const p = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+          };
+          const r2 = n => Math.round((Number(n)||0)*100)/100;
+          const r3 = n => Math.round((Number(n)||0)*1000)/1000;
+
+          if (fnName === 'getPublicBootstrap') {
+            resolve({
+              config: db.config,
+              sucursales: db.sucursales.filter(s => s.activa).map(({ pin, ...rest }) => rest)
+            });
+          } else if (fnName === 'loginSucursal') {
+            const [id, pin] = args;
+            const s = db.sucursales.find(x => x.id === id && x.activa);
+            if (!s) return resolve({ ok: false, error: 'Sucursal no encontrada.' });
+            if (String(pin).trim() !== String(s.pin).trim()) return resolve({ ok: false, error: 'PIN incorrecto.' });
+            const isAdmin = s.rol === 'ADMIN';
+            resolve({
+              ok: true,
+              usuario: { id: s.id, nombre: s.nombre, esProduccion: s.esProduccion, rol: s.rol },
+              config: db.config,
+              sucursales: db.sucursales.map(x => ({ ...x, pin: isAdmin ? x.pin : '' })),
+              catalogo: db.catalogo,
+              interpases: db.interpases
+            });
+          } else if (fnName === 'refrescarDatos') {
+            const isAdmin = args[0] === 'ADMIN';
+            resolve({
+              ok: true,
+              config: db.config,
+              sucursales: db.sucursales.map(x => ({ ...x, pin: isAdmin ? x.pin : '' })),
+              catalogo: db.catalogo,
+              interpases: db.interpases
+            });
+          } else if (fnName === 'crearInterpase') {
+            const payload = args[0];
+            const origen = db.sucursales.find(x => x.id === payload.origenId);
+            const destino = db.sucursales.find(x => x.id === payload.destinoId);
+            const isProd = payload.tipo === 'PRODUCCION';
+            const num = isProd ? (db.config.nextProd++) : (db.config.nextSuc++);
+            const id = (isProd ? 'PROD-' : 'INT-') + String(num).padStart(5, '0');
+            let tot = 0, kg = 0, un = 0;
+            const items = payload.items.map(it => {
+              const sub = r2(it.cantidad * it.precioUnitario);
+              tot = r2(tot + sub);
+              if (it.unidad === 'KG') kg = r3(kg + it.cantidad); else un = r3(un + it.cantidad);
+              const cat = db.catalogo.find(c => c.codigoInterno === it.codigoInterno);
+              if (cat && it.precioUnitario > 0) cat.precioUltimo = r2(it.precioUnitario);
+              return { ...it, subtotal: sub };
+            });
+            const nuevo = {
+              id, fechaCreacion: nowStr(), tipo: payload.tipo,
+              origenId: origen.id, origenNombre: origen.nombre,
+              destinoId: destino.id, destinoNombre: destino.nombre,
+              estado: isProd ? 'EN_PRODUCCION' : 'ENVIADO',
+              totalEnviado: tot, totalKgEnviado: kg, totalUnidEnviado: un,
+              totalDevuelto: 0, totalKgDevuelto: 0, totalUnidDevuelto: 0,
+              fechaRecepcion: '', recibidoPor: '', observaciones: payload.observaciones || '',
+              impreso: !isProd, itemsEnviados: items, itemsDevueltos: []
+            };
+            db.interpases.unshift(nuevo);
+            LocalStore.save(db);
+            resolve({ ok: true, interpase: nuevo });
+          } else if (fnName === 'confirmarRecepcion') {
+            const [id, recPor, obs] = args;
+            const it = db.interpases.find(x => x.id === id);
+            it.estado = 'RECIBIDO';
+            it.fechaRecepcion = nowStr();
+            it.recibidoPor = recPor;
+            if (obs) it.observaciones = it.observaciones ? `${it.observaciones} | Recepción: ${obs}` : `Recepción: ${obs}`;
+            LocalStore.save(db);
+            resolve({ ok: true, fechaRecepcion: it.fechaRecepcion, observaciones: it.observaciones });
+          } else if (fnName === 'completarProduccion') {
+            const [id, itemsDev, recPor, obs] = args;
+            const it = db.interpases.find(x => x.id === id);
+            let tot = 0, kg = 0, un = 0;
+            it.itemsDevueltos = itemsDev.map(x => {
+              const sub = r2(x.cantidad * x.precioUnitario);
+              tot = r2(tot + sub);
+              if (x.unidad === 'KG') kg = r3(kg + x.cantidad); else un = r3(un + x.cantidad);
+              const cat = db.catalogo.find(c => c.codigoInterno === x.codigoInterno);
+              if (cat && x.precioUnitario > 0) cat.precioUltimo = r2(x.precioUnitario);
+              return { ...x, subtotal: sub };
+            });
+            it.estado = 'COMPLETADO';
+            it.totalDevuelto = tot; it.totalKgDevuelto = kg; it.totalUnidDevuelto = un;
+            it.fechaRecepcion = nowStr();
+            it.recibidoPor = recPor;
+            it.impreso = true;
+            if (obs) it.observaciones = it.observaciones ? `${it.observaciones} | Producción: ${obs}` : `Producción: ${obs}`;
+            LocalStore.save(db);
+            resolve({ ok: true, interpase: it });
+          } else if (fnName === 'anularInterpase') {
+            const [id, motivo, user] = args;
+            const it = db.interpases.find(x => x.id === id);
+            it.estado = 'ANULADO';
+            const nota = `ANULADO por ${user}${motivo ? ': ' + motivo : ''}`;
+            it.observaciones = it.observaciones ? `${it.observaciones} | ${nota}` : nota;
+            LocalStore.save(db);
+            resolve({ ok: true });
+          } else if (fnName === 'actualizarProductoPesable') {
+            const [cod, esPes] = args;
+            const p = db.catalogo.find(x => x.codigoInterno === cod);
+            if (p) p.esPesable = !!esPes;
+            LocalStore.save(db);
+            resolve({ ok: true });
+          } else if (fnName === 'guardarProducto') {
+            const prod = args[0];
+            const pref = ({ ALMACEN:'A', CARNE:'C', FIAMBRE:'F', VERDURA:'V', PANADERIA:'P' })[prod.rubro] || 'X';
+            const cod = prod.codigoInterno || (pref + String(db.catalogo.length + 1).padStart(4, '0'));
+            const nuevo = { codigoInterno: cod, codigoBarras: prod.codigoBarras || '', nombre: prod.nombre.toUpperCase(), rubro: prod.rubro, esPesable: !!prod.esPesable, precioUltimo: 0 };
+            db.catalogo.push(nuevo);
+            LocalStore.save(db);
+            resolve({ ok: true, producto: nuevo });
+          } else if (fnName === 'guardarSucursal') {
+            const suc = args[0];
+            if (suc.id) {
+              const idx = db.sucursales.findIndex(x => x.id === suc.id);
+              if (idx >= 0) db.sucursales[idx] = { ...db.sucursales[idx], ...suc };
+            } else {
+              const id = 'SUC-' + String(db.sucursales.length + 1).padStart(2, '0');
+              db.sucursales.push({ ...suc, id });
+            }
+            LocalStore.save(db);
+            resolve({ ok: true });
+          } else if (fnName === 'guardarConfiguracion') {
+            Object.assign(db.config, args[0]);
+            LocalStore.save(db);
+            resolve({ ok: true });
+          } else if (fnName === 'sincronizarDesdeExcelDrive') {
+            resolve({ ok: true, total: db.catalogo.length, nuevos: 0, actualizados: 0, catalogo: db.catalogo });
+          }
+        } catch (e) {
+          reject(e);
+        }
+      });
+    }
+
+    // =========================================================================
+    // UTILIDADES (Formato, Sonido, Toast, Loader)
+    // =========================================================================
+    function fmtMoney(n) {
+      return '$ ' + (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtQty(n, unidad) {
+      const v = Number(n) || 0;
+      if (unidad === 'KG') return v.toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+      return Number.isInteger(v) ? String(v) : v.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+    }
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function showLoader(msg) {
+      document.getElementById('loader-text').textContent = msg || 'Procesando...';
+      document.getElementById('global-loader').classList.remove('hidden');
+    }
+    function hideLoader() {
+      document.getElementById('global-loader').classList.add('hidden');
+    }
+    function toast(msg, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-500 text-slate-950',
+        info: 'bg-slate-800 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 transition-all`;
+      el.textContent = msg;
+      document.getElementById('toast-container').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3600);
+    }
+    function beep(ok = true) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = ok ? 'sine' : 'sawtooth';
+        osc.frequency.value = ok ? 920 : 240;
+        gain.gain.value = 0.08;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, ok ? 90 : 220);
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // INDEXACIÓN Y PARSER DE CÓDIGOS DE BARRAS (ALMACÉN + BALANZA EAN-13)
+    // =========================================================================
+    function buildCatalogIndexes() {
+      state.indexByBarcode.clear();
+      state.indexByPlu.clear();
+      state.indexByInternal.clear();
+
+      for (const p of state.catalogo) {
+        const codInt = String(p.codigoInterno || '').trim().toUpperCase();
+        const codBar = String(p.codigoBarras || '').trim();
+        if (codInt) state.indexByInternal.set(codInt, p);
+        if (codBar) {
+          state.indexByBarcode.set(codBar, p);
+          // PLU numérico (rubros de balanza o códigos cortos <= 5 dígitos)
+          if (/^\d{1,5}$/.test(codBar)) {
+            state.indexByPlu.set(String(parseInt(codBar, 10)), p);
+          }
+        }
+      }
+      document.getElementById('nav-cat-count').textContent = state.catalogo.length;
+    }
+
+    /**
+     * Interpreta códigos de barras de almacén y de balanza según configuración EAN-13:
+     * - Balanza Pesable:     20/30 + CCCCC (PLU) + PPPPP (gramos -> kg) + CK
+     * - Balanza No Pesable:  20/30 + CCCCC (PLU) + UU000 (estándar) o UUUUU (alternativo) + CK
+     * - Suma de balanza:     22/32 + SSSSS + IIIII + CK (alerta: escanear etiqueta individual)
+     * - Almacén:             EAN-8 / EAN-13 / EAN-14 / código interno
+     */
+    function parseBarcode(rawInput) {
+      const code = String(rawInput || '').trim().replace(/\s+/g, '');
+      if (!code) return { error: 'Código vacío.' };
+
+      // 1) Códigos de suma de balanza (22 / 32)
+      if (/^(22|32)\d{11}$/.test(code)) {
+        return {
+          error: 'Escaneaste un código de SUMA de balanza (prefijo 22/32). Escaneá las etiquetas individuales de cada artículo para registrar los kg/unidades correctamente.'
+        };
+      }
+
+      // 2) Códigos de balanza EAN-13 (prefijo 20 o 30, 13 dígitos)
+      if (/^(20|30)\d{11}$/.test(code)) {
+        const prefix = code.slice(0, 2);
+        const pluStr = code.slice(2, 7);
+        const pluNum = String(parseInt(pluStr, 10));
+        const qtyRaw = code.slice(7, 12);
+
+        const prod = state.indexByPlu.get(pluNum) || state.indexByBarcode.get(pluStr) || state.indexByBarcode.get(code);
+        if (!prod) {
+          return { error: `PLU de balanza #${pluNum} (código ${code}) no encontrado en el catálogo.` };
+        }
+
+        if (prod.esPesable) {
+          const gramos = parseInt(qtyRaw, 10);
+          const kg = Math.round(gramos) / 1000;
+          return {
+            ok: true,
+            source: 'BALANZA_PESABLE',
+            producto: prod,
+            unidad: 'KG',
+            cantidad: kg > 0 ? kg : 0.001,
+            rawQty: qtyRaw
+          };
+        } else {
+          // Producto NO pesable de balanza
+          let unidades = 1;
+          const fmt = state.config.formatoNoPesable || 'UU000';
+          if (prefix === '20' && fmt === 'UU000' && qtyRaw.endsWith('000')) {
+            unidades = parseInt(qtyRaw.slice(0, 2), 10) || 1;
+          } else if (fmt === 'UU000' && qtyRaw.endsWith('000')) {
+            unidades = parseInt(qtyRaw.slice(0, 2), 10) || 1;
+          } else {
+            unidades = parseInt(qtyRaw, 10) || 1;
+          }
+          return {
+            ok: true,
+            source: 'BALANZA_UNIDADES',
+            producto: prod,
+            unidad: 'UN',
+            cantidad: unidades,
+            rawQty: qtyRaw
+          };
+        }
+      }
+
+      // 3) Código de almacén exacto, sin ceros a la izquierda, o código interno / PLU manual
+      let prod = state.indexByBarcode.get(code)
+        || state.indexByInternal.get(code.toUpperCase())
+        || (/^\d{1,5}$/.test(code) ? state.indexByPlu.get(String(parseInt(code, 10))) : null)
+        || state.indexByBarcode.get(code.replace(/^0+/, ''));
+
+      if (prod) {
+        return {
+          ok: true,
+          source: 'ALMACEN',
+          producto: prod,
+          unidad: prod.esPesable ? 'KG' : 'UN',
+          cantidad: 1
+        };
+      }
+
+      return { error: `Código "${code}" no encontrado en el catálogo.` };
+    }
+
+    // =========================================================================
+    // ARRANQUE Y LOGIN
+    // =========================================================================
+    async function initApp() {
+      if (!IS_GAS) {
+        document.getElementById('mode-badge').textContent = 'Demo Local Offline';
+        document.getElementById('sidebar-mode-tag').textContent = 'DEMO';
+      }
+      try {
+        const boot = await callServer('getPublicBootstrap');
+        state.config = boot.config;
+        document.getElementById('login-empresa').textContent = boot.config.nombreEmpresa || 'Mi Empresa';
+        renderLoginBranches(boot.sucursales || []);
+      } catch (e) {
+        toast('Error al conectar: ' + e.message, 'error');
+      }
+
+      document.getElementById('login-pin-input').addEventListener('keydown', e => {
+        if (e.key === 'Enter') handleLogin();
+      });
+      document.getElementById('scanner-input').addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); procesarScan('nuevo'); }
+      });
+      document.addEventListener('click', e => {
+        if (!e.target.closest('#manual-search-input') && !e.target.closest('#manual-search-results')) {
+          document.getElementById('manual-search-results').classList.add('hidden');
+        }
+      });
+    }
+
+    function renderLoginBranches(sucursales) {
+      const grid = document.getElementById('login-branches-grid');
+      if (!sucursales.length) {
+        grid.innerHTML = '<div class="col-span-2 text-center text-rose-500 text-sm">No hay sucursales activas configuradas.</div>';
+        return;
+      }
+      grid.innerHTML = sucursales.map(s => {
+        const isAdmin = s.rol === 'ADMIN';
+        const icon = isAdmin ? '👑' : (s.esProduccion ? '🏭' : '🏪');
+        const sub = isAdmin ? 'Panel completo, reportes y configuración' : (s.esProduccion ? 'Sucursal con sector de Producción' : 'Sucursal comercial');
+        return `
+          <button type="button" onclick="selectLoginBranch('${esc(s.id)}', '${esc(s.nombre)}')" id="login-card-${esc(s.id)}"
+            class="login-branch-card text-left p-4 rounded-xl border-2 border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition cursor-pointer flex items-center gap-3">
+            <span class="text-2xl">${icon}</span>
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 truncate">${esc(s.nombre)}</div>
+              <div class="text-xs text-slate-500 truncate">${sub}</div>
+            </div>
+          </button>`;
+      }).join('');
+    }
+
+    function selectLoginBranch(id, nombre) {
+      state.selectedLoginBranch = id;
+      document.querySelectorAll('.login-branch-card').forEach(el => {
+        el.classList.remove('border-indigo-600', 'bg-indigo-50', 'ring-2', 'ring-indigo-200');
+      });
+      const card = document.getElementById('login-card-' + id);
+      if (card) card.classList.add('border-indigo-600', 'bg-indigo-50', 'ring-2', 'ring-indigo-200');
+      document.getElementById('login-selected-name').textContent = nombre;
+      document.getElementById('login-pin-box').classList.remove('hidden');
+      document.getElementById('login-error').classList.add('hidden');
+      const inp = document.getElementById('login-pin-input');
+      inp.value = '';
+      inp.focus();
+    }
+
+    async function handleLogin() {
+      if (!state.selectedLoginBranch) return;
+      const pin = document.getElementById('login-pin-input').value.trim();
+      if (!pin) {
+        document.getElementById('login-error').textContent = 'Ingresá tu PIN.';
+        document.getElementById('login-error').classList.remove('hidden');
+        return;
+      }
+      showLoader('Ingresando y cargando catálogo...');
+      try {
+        const res = await callServer('loginSucursal', state.selectedLoginBranch, pin);
+        if (!res.ok) {
+          document.getElementById('login-error').textContent = res.error || 'Acceso denegado.';
+          document.getElementById('login-error').classList.remove('hidden');
+          beep(false);
+          return;
+        }
+        state.usuario = res.usuario;
+        state.config = res.config;
+        state.sucursales = res.sucursales;
+        state.catalogo = res.catalogo || [];
+        state.interpases = res.interpases || [];
+        buildCatalogIndexes();
+        enterApp();
+      } catch (e) {
+        toast('Error al iniciar sesión: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function enterApp() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+
+      const isAdmin = state.usuario.rol === 'ADMIN';
+      document.getElementById('sidebar-empresa').textContent = state.config.nombreEmpresa || 'Mi Empresa';
+      document.getElementById('sidebar-user-name').textContent = state.usuario.nombre;
+      document.getElementById('sidebar-user-role').textContent = isAdmin
+        ? 'Administrador General'
+        : (state.usuario.esProduccion ? 'Sucursal · Producción' : 'Sucursal');
+      document.getElementById('quick-print-format').value = state.config.formatoImpresion || '80MM';
+
+      document.getElementById('nav-reportes').classList.toggle('hidden', !isAdmin);
+      document.getElementById('nav-config').classList.toggle('hidden', !isAdmin);
+
+      initNuevoInterpaseSelectors();
+      initReportesDefaults();
+      updatePendientesBadge();
+      switchView('nuevo');
+
+      if (state.autoRefreshTimer) clearInterval(state.autoRefreshTimer);
+      state.autoRefreshTimer = setInterval(() => refreshAllData(false), 60000);
+    }
+
+    function logout() {
+      if (state.autoRefreshTimer) clearInterval(state.autoRefreshTimer);
+      state.usuario = null;
+      state.cart = [];
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+      document.getElementById('login-pin-input').value = '';
+      initApp();
+    }
+
+    async function refreshAllData(showUi = false) {
+      if (!state.usuario) return;
+      if (showUi) showLoader('Actualizando desde Google Drive...');
+      try {
+        const res = await callServer('refrescarDatos', state.usuario.rol);
+        if (res && res.ok) {
+          state.config = res.config;
+          state.sucursales = res.sucursales;
+          state.catalogo = res.catalogo;
+          state.interpases = res.interpases;
+          buildCatalogIndexes();
+          updatePendientesBadge();
+          if (state.currentView === 'movimientos') renderMovimientos();
+          if (state.currentView === 'reportes') renderReportes();
+          if (state.currentView === 'catalogo') renderCatalogo();
+          if (state.currentView === 'config') renderConfigView();
+          if (showUi) toast('Datos actualizados correctamente.', 'success');
+        }
+      } catch (e) {
+        if (showUi) toast('Error al actualizar: ' + e.message, 'error');
+      } finally {
+        if (showUi) hideLoader();
+      }
+    }
+
+    function switchView(viewName) {
+      state.currentView = viewName;
+      document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById('view-' + viewName);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.getAttribute('data-nav') === viewName;
+        btn.className = `nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
+          active ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+        }`;
+        if ((btn.id === 'nav-reportes' || btn.id === 'nav-config') && state.usuario.rol !== 'ADMIN') {
+          btn.classList.add('hidden');
+        }
+      });
+
+      if (viewName === 'nuevo') {
+        setTimeout(() => document.getElementById('scanner-input').focus(), 80);
+      } else if (viewName === 'movimientos') {
+        renderMovimientos();
+      } else if (viewName === 'reportes') {
+        renderReportes();
+      } else if (viewName === 'catalogo') {
+        renderCatalogo();
+      } else if (viewName === 'config') {
+        renderConfigView();
+      }
+    }
+
+    function changeLocalPrintFormat(val) {
+      state.config.formatoImpresion = val;
+      toast(`Formato de impresión cambiado a ${val === 'A4' ? 'Hoja A4' : 'Térmica 80mm'}`, 'info');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    // =========================================================================
+    // VISTA 1: NUEVO INTERPASE
+    // =========================================================================
+    function initNuevoInterpaseSelectors() {
+      const activas = state.sucursales.filter(s => s.activa && s.rol !== 'ADMIN');
+      const selOrig = document.getElementById('nuevo-origen');
+      if (state.usuario.rol === 'ADMIN') {
+        selOrig.disabled = false;
+        selOrig.innerHTML = activas.map(s => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join('');
+      } else {
+        selOrig.disabled = true;
+        selOrig.innerHTML = `<option value="${esc(state.usuario.id)}">${esc(state.usuario.nombre)}</option>`;
+      }
+      setTipoInterpase('SUCURSAL');
+    }
+
+    function setTipoInterpase(tipo) {
+      state.tipoInterpase = tipo;
+      const btnSuc = document.getElementById('btn-tipo-sucursal');
+      const btnProd = document.getElementById('btn-tipo-produccion');
+      const aviso = document.getElementById('aviso-produccion');
+      const btnEmit = document.getElementById('btn-emitir-interpase');
+
+      if (tipo === 'SUCURSAL') {
+        btnSuc.className = 'py-2.5 px-3 rounded-lg border-2 border-indigo-600 bg-indigo-50 text-indigo-900 text-xs font-bold transition cursor-pointer text-left';
+        btnProd.className = 'py-2.5 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 text-xs font-bold transition cursor-pointer text-left';
+        aviso.classList.add('hidden');
+        document.getElementById('label-destino').textContent = 'Sucursal Destino';
+        btnEmit.textContent = '✓ Emitir e Imprimir (Original y Copia)';
+        btnEmit.className = 'px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md transition cursor-pointer text-sm';
+      } else {
+        btnProd.className = 'py-2.5 px-3 rounded-lg border-2 border-amber-500 bg-amber-50 text-amber-950 text-xs font-bold transition cursor-pointer text-left';
+        btnSuc.className = 'py-2.5 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 text-xs font-bold transition cursor-pointer text-left';
+        aviso.classList.remove('hidden');
+        document.getElementById('label-destino').textContent = 'Sucursal de Producción (Destino B)';
+        btnEmit.textContent = '🏭 Registrar Envío a Producción (Sin Imprimir)';
+        btnEmit.className = 'px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow-md transition cursor-pointer text-sm';
+      }
+      populateDestinoSelect();
+    }
+
+    function populateDestinoSelect() {
+      const origId = document.getElementById('nuevo-origen').value;
+      const activas = state.sucursales.filter(s => s.activa && s.rol !== 'ADMIN' && s.id !== origId);
+      // Si es PRODUCCION, priorizar sucursales marcadas con esProduccion = true arriba
+      const sorted = [...activas].sort((a, b) => {
+        if (state.tipoInterpase === 'PRODUCCION') return (b.esProduccion ? 1 : 0) - (a.esProduccion ? 1 : 0);
+        return a.nombre.localeCompare(b.nombre);
+      });
+      const selDest = document.getElementById('nuevo-destino');
+      selDest.innerHTML = sorted.map(s =>
+        `<option value="${esc(s.id)}">${s.esProduccion ? '🏭 ' : '🏪 '}${esc(s.nombre)}${s.esProduccion ? ' (Producción)' : ''}</option>`
+      ).join('');
+    }
+
+    function procesarScan(context) {
+      const inputId = context === 'devolucion' ? 'dev-scanner-input' : 'scanner-input';
+      const inp = document.getElementById(inputId);
+      const raw = inp.value.trim();
+      inp.value = '';
+      if (!raw) return;
+
+      const parsed = parseBarcode(raw);
+      if (!parsed.ok) {
+        beep(false);
+        toast(parsed.error, 'error');
+        inp.focus();
+        return;
+      }
+
+      beep(true);
+      addItemToList(context, parsed.producto, parsed.unidad, parsed.cantidad, true);
+    }
+
+    function addItemToList(context, prod, unidad, cantidad, focusPriceIfZero = false) {
+      const list = context === 'devolucion' ? state.devolucionCart : state.cart;
+      const existingIdx = list.findIndex(x => x.codigoInterno === prod.codigoInterno && x.unidad === unidad);
+
+      let targetIdx = existingIdx;
+      if (existingIdx >= 0) {
+        list[existingIdx].cantidad = Math.round((list[existingIdx].cantidad + cantidad) * 1000) / 1000;
+        toast(`+${fmtQty(cantidad, unidad)} ${unidad} · ${prod.nombre} (Acum: ${fmtQty(list[existingIdx].cantidad, unidad)})`, 'success');
+      } else {
+        list.push({
+          codigoInterno: prod.codigoInterno,
+          codigoBarras: prod.codigoBarras,
+          nombre: prod.nombre,
+          rubro: prod.rubro,
+          unidad: unidad,
+          cantidad: Math.round(cantidad * 1000) / 1000,
+          precioUnitario: Number(prod.precioUltimo) || 0
+        });
+        targetIdx = list.length - 1;
+        toast(`Agregado: ${fmtQty(cantidad, unidad)} ${unidad} · ${prod.nombre}`, 'success');
+      }
+
+      if (context === 'devolucion') {
+        renderDevolucionCart();
+      } else {
+        renderCart();
+      }
+
+      // Si el precio es 0, enfocar rápido el campo precio; si ya tiene precio, volver al escáner
+      if (focusPriceIfZero && list[targetIdx] && !list[targetIdx].precioUnitario) {
+        setTimeout(() => {
+          const priceInp = document.getElementById(`${context}-price-${targetIdx}`);
+          if (priceInp) { priceInp.focus(); priceInp.select(); }
+        }, 40);
+      } else {
+        const scanId = context === 'devolucion' ? 'dev-scanner-input' : 'scanner-input';
+        setTimeout(() => { const el = document.getElementById(scanId); if (el) el.focus(); }, 40);
+      }
+    }
+
+    function renderManualSearch(context) {
+      const inpId = context === 'devolucion' ? 'dev-manual-search' : 'manual-search-input';
+      const boxId = context === 'devolucion' ? 'dev-manual-results' : 'manual-search-results';
+      const q = document.getElementById(inpId).value.trim().toLowerCase();
+      const box = document.getElementById(boxId);
+
+      if (q.length < 2) {
+        box.classList.add('hidden');
+        return;
+      }
+
+      const matches = [];
+      for (const p of state.catalogo) {
+        if (
+          p.nombre.toLowerCase().includes(q) ||
+          String(p.codigoBarras).toLowerCase().includes(q) ||
+          String(p.codigoInterno).toLowerCase().includes(q)
+        ) {
+          matches.push(p);
+          if (matches.length >= 25) break;
+        }
+      }
+
+      if (!matches.length) {
+        box.innerHTML = '<div class="p-3 text-xs text-slate-400 text-center">Sin resultados</div>';
+      } else {
+        box.innerHTML = matches.map(p => `
+          <button type="button" onclick="pickManualProduct('${context}', '${esc(p.codigoInterno)}')"
+            class="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50 flex items-center justify-between gap-2 cursor-pointer">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-900 truncate">${esc(p.nombre)}</div>
+              <div class="text-[11px] text-slate-500">${esc(p.rubro)} · Cód: ${esc(p.codigoInterno)} ${p.codigoBarras ? '· Barras/PLU: ' + esc(p.codigoBarras) : ''}</div>
+            </div>
+            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded ${p.esPesable ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">
+              ${p.esPesable ? 'KG' : 'UN'}
+            </span>
+          </button>`).join('');
+      }
+      box.classList.remove('hidden');
+    }
+
+    function pickManualProduct(context, codigoInterno) {
+      const prod = state.indexByInternal.get(codigoInterno.toUpperCase());
+      if (!prod) return;
+      const inpId = context === 'devolucion' ? 'dev-manual-search' : 'manual-search-input';
+      const boxId = context === 'devolucion' ? 'dev-manual-results' : 'manual-search-results';
+      document.getElementById(inpId).value = '';
+      document.getElementById(boxId).classList.add('hidden');
+      beep(true);
+      addItemToList(context, prod, prod.esPesable ? 'KG' : 'UN', 1, true);
+    }
+
+    function renderCart() {
+      const tbody = document.getElementById('cart-tbody');
+      document.getElementById('cart-count').textContent = state.cart.length;
+
+      if (!state.cart.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-slate-400">Escaneá un código de barras o buscá un producto para comenzar el interpase.</td></tr>';
+        document.getElementById('cart-total-kg').textContent = '0.000';
+        document.getElementById('cart-total-un').textContent = '0';
+        document.getElementById('cart-total-monto').textContent = '$ 0,00';
+        return;
+      }
+
+      let totKg = 0, totUn = 0, totMonto = 0;
+      tbody.innerHTML = state.cart.map((it, idx) => {
+        const sub = Math.round(it.cantidad * it.precioUnitario * 100) / 100;
+        totMonto += sub;
+        if (it.unidad === 'KG') totKg += it.cantidad; else totUn += it.cantidad;
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="px-3 py-2 font-mono text-xs text-slate-500">
+              <div>${esc(it.codigoInterno)}</div>
+              <div class="text-[10px]">${esc(it.codigoBarras || '-')}</div>
+            </td>
+            <td class="px-3 py-2">
+              <div class="font-bold text-slate-900">${esc(it.nombre)}</div>
+              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${esc(it.rubro)}</span>
+            </td>
+            <td class="px-3 py-2 text-center">
+              <button type="button" onclick="toggleCartUnit('nuevo', ${idx})" title="Clic para cambiar entre KG y UN"
+                class="px-2.5 py-1 rounded-full text-xs font-extrabold cursor-pointer ${it.unidad === 'KG' ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-indigo-100 text-indigo-800 hover:bg-indigo-200'}">
+                ${it.unidad}
+              </button>
+            </td>
+            <td class="px-3 py-2">
+              <input type="number" step="${it.unidad === 'KG' ? '0.005' : '1'}" min="0.001" value="${it.cantidad}"
+                onchange="updateCartField('nuevo', ${idx}, 'cantidad', this.value)"
+                class="w-full text-right px-2 py-1.5 rounded border border-slate-300 font-bold tabular-nums text-sm" />
+            </td>
+            <td class="px-3 py-2">
+              <input id="nuevo-price-${idx}" type="number" step="0.01" min="0" value="${it.precioUnitario}"
+                oninput="updateCartField('nuevo', ${idx}, 'precioUnitario', this.value, false)"
+                onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('scanner-input').focus(); }"
+                class="w-full text-right px-2 py-1.5 rounded border ${it.precioUnitario > 0 ? 'border-slate-300' : 'border-amber-400 bg-amber-50'} font-bold tabular-nums text-sm" />
+            </td>
+            <td id="nuevo-sub-${idx}" class="px-3 py-2 text-right font-extrabold text-slate-900 tabular-nums">${fmtMoney(sub)}</td>
+            <td class="px-3 py-2 text-center">
+              <button type="button" onclick="removeCartItem('nuevo', ${idx})" class="text-rose-500 hover:text-rose-700 font-bold px-2 cursor-pointer">✕</button>
+            </td>
+          </tr>`;
+      }).join('');
+
+      document.getElementById('cart-total-kg').textContent = totKg.toFixed(3);
+      document.getElementById('cart-total-un').textContent = Number.isInteger(totUn) ? totUn : totUn.toFixed(2);
+      document.getElementById('cart-total-monto').textContent = fmtMoney(totMonto);
+    }
+
+    function updateCartField(context, idx, field, value, reRender = true) {
+      const list = context === 'devolucion' ? state.devolucionCart : state.cart;
+      if (!list[idx]) return;
+      const num = Math.max(0, parseFloat(value) || 0);
+      list[idx][field] = field === 'cantidad' ? Math.round(num * 1000) / 1000 : Math.round(num * 100) / 100;
+
+      if (reRender) {
+        if (context === 'devolucion') renderDevolucionCart(); else renderCart();
+      } else {
+        // Actualizar solo subtotal y totales sin perder foco del input precio
+        const sub = Math.round(list[idx].cantidad * list[idx].precioUnitario * 100) / 100;
+        const subEl = document.getElementById(`${context}-sub-${idx}`);
+        if (subEl) subEl.textContent = fmtMoney(sub);
+        const totMonto = list.reduce((acc, x) => acc + Math.round(x.cantidad * x.precioUnitario * 100) / 100, 0);
+        const totEl = document.getElementById(context === 'devolucion' ? 'dev-total-monto' : 'cart-total-monto');
+        if (totEl) totEl.textContent = fmtMoney(totMonto);
+      }
+    }
+
+    function toggleCartUnit(context, idx) {
+      const list = context === 'devolucion' ? state.devolucionCart : state.cart;
+      if (!list[idx]) return;
+      const newUnit = list[idx].unidad === 'KG' ? 'UN' : 'KG';
+      list[idx].unidad = newUnit;
+      // Guardar también preferencia en catálogo en segundo plano
+      const prod = state.indexByInternal.get(list[idx].codigoInterno);
+      if (prod) {
+        prod.esPesable = (newUnit === 'KG');
+        callServer('actualizarProductoPesable', prod.codigoInterno, prod.esPesable).catch(() => {});
+      }
+      if (context === 'devolucion') renderDevolucionCart(); else renderCart();
+    }
+
+    function removeCartItem(context, idx) {
+      const list = context === 'devolucion' ? state.devolucionCart : state.cart;
+      list.splice(idx, 1);
+      if (context === 'devolucion') renderDevolucionCart(); else renderCart();
+    }
+
+    function limpiarCarrito() {
+      if (state.cart.length && !confirm('¿Limpiar todos los productos cargados?')) return;
+      state.cart = [];
+      document.getElementById('nuevo-obs').value = '';
+      renderCart();
+      document.getElementById('scanner-input').focus();
+    }
+
+    async function emitirInterpase() {
+      if (!state.cart.length) {
+        toast('Escaneá o agregá al menos un producto antes de emitir.', 'warning');
+        return;
+      }
+      const origenId = document.getElementById('nuevo-origen').value;
+      const destinoId = document.getElementById('nuevo-destino').value;
+      if (!origenId || !destinoId || origenId === destinoId) {
+        toast('Seleccioná una sucursal de origen y otra de destino válidas.', 'warning');
+        return;
+      }
+      const sinPrecio = state.cart.filter(x => !x.precioUnitario || x.precioUnitario <= 0);
+      if (sinPrecio.length > 0) {
+        if (!confirm(`Hay ${sinPrecio.length} artículo(s) con precio $0. ¿Deseás continuar igual?`)) return;
+      }
+
+      const payload = {
+        tipo: state.tipoInterpase,
+        origenId,
+        destinoId,
+        observaciones: document.getElementById('nuevo-obs').value.trim(),
+        items: state.cart
+      };
+
+      showLoader(state.tipoInterpase === 'PRODUCCION' ? 'Registrando envío a producción en Drive...' : 'Guardando interpase en Google Drive...');
+      try {
+        const res = await callServer('crearInterpase', payload);
+        if (res && res.ok) {
+          state.interpases.unshift(res.interpase);
+          // Actualizar último precio local
+          for (const it of res.interpase.itemsEnviados) {
+            const p = state.indexByInternal.get(it.codigoInterno);
+            if (p && it.precioUnitario > 0) p.precioUltimo = it.precioUnitario;
+          }
+          state.cart = [];
+          document.getElementById('nuevo-obs').value = '';
+          renderCart();
+          updatePendientesBadge();
+
+          if (res.interpase.tipo === 'PRODUCCION') {
+            toast(`Envío a producción ${res.interpase.id} registrado. El comprobante se imprimirá cuando cargues lo devuelto producido.`, 'warning');
+          } else {
+            toast(`Interpase ${res.interpase.id} emitido correctamente.`, 'success');
+            imprimirComprobante(res.interpase);
+          }
+        }
+      } catch (e) {
+        toast('Error al guardar interpase: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // =========================================================================
+    // VISTA 2: ENVIADOS, RECIBIDOS Y PRODUCCIÓN
+    // =========================================================================
+    function updatePendientesBadge() {
+      const uid = state.usuario.id;
+      const isAdmin = state.usuario.rol === 'ADMIN';
+      const pendRecibir = state.interpases.filter(x =>
+        x.estado === 'ENVIADO' && (isAdmin || x.destinoId === uid)
+      ).length;
+      const pendProd = state.interpases.filter(x =>
+        x.estado === 'EN_PRODUCCION' && (isAdmin || x.origenId === uid || x.destinoId === uid)
+      ).length;
+      const total = pendRecibir + pendProd;
+      const badge = document.getElementById('badge-pendientes');
+      badge.textContent = total;
+      badge.classList.toggle('hidden', total === 0);
+    }
+
+    function setMovTab(tab) {
+      state.movTab = tab;
+      renderMovimientos();
+    }
+
+    function renderMovimientos() {
+      const uid = state.usuario.id;
+      const isAdmin = state.usuario.rol === 'ADMIN';
+      const q = (document.getElementById('mov-search').value || '').trim().toLowerCase();
+
+      const cRecibir = state.interpases.filter(x => x.estado === 'ENVIADO' && (isAdmin || x.destinoId === uid)).length;
+      const cProd = state.interpases.filter(x => x.estado === 'EN_PRODUCCION' && (isAdmin || x.origenId === uid || x.destinoId === uid)).length;
+      const cEnv = state.interpases.filter(x => isAdmin || x.origenId === uid).length;
+      const cHist = state.interpases.filter(x => isAdmin || x.origenId === uid || x.destinoId === uid).length;
+
+      const labels = {
+        recibir: `📥 Pendientes de Recibir (${cRecibir})`,
+        produccion: `🏭 En Producción (${cProd})`,
+        enviados: `📤 Enviados (${cEnv})`,
+        historial: `📋 Todos (${cHist})`
+      };
+      document.querySelectorAll('.mov-tab').forEach(btn => {
+        const t = btn.getAttribute('data-movtab');
+        btn.textContent = labels[t];
+        btn.className = `mov-tab px-4 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+          state.movTab === t ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
+        }`;
+      });
+
+      let rows = state.interpases.filter(x => {
+        if (!isAdmin && x.origenId !== uid && x.destinoId !== uid) return false;
+        if (state.movTab === 'recibir') return x.estado === 'ENVIADO' && (isAdmin || x.destinoId === uid);
+        if (state.movTab === 'produccion') return x.estado === 'EN_PRODUCCION';
+        if (state.movTab === 'enviados') return isAdmin ? true : x.origenId === uid;
+        return true;
+      });
+
+      if (q) {
+        rows = rows.filter(x =>
+          x.id.toLowerCase().includes(q) ||
+          x.origenNombre.toLowerCase().includes(q) ||
+          x.destinoNombre.toLowerCase().includes(q) ||
+          x.itemsEnviados.some(i => i.nombre.toLowerCase().includes(q)) ||
+          x.itemsDevueltos.some(i => i.nombre.toLowerCase().includes(q))
+        );
+      }
+
+      const container = document.getElementById('movimientos-list');
+      if (!rows.length) {
+        container.innerHTML = '<div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">No hay interpases en esta vista.</div>';
+        return;
+      }
+
+      container.innerHTML = rows.map(x => {
+        const badgeStyle = {
+          ENVIADO: 'bg-sky-100 text-sky-800',
+          EN_PRODUCCION: 'bg-amber-100 text-amber-900',
+          RECIBIDO: 'bg-emerald-100 text-emerald-800',
+          COMPLETADO: 'bg-emerald-100 text-emerald-800',
+          ANULADO: 'bg-rose-100 text-rose-800'
+        }[x.estado] || 'bg-slate-100 text-slate-700';
+
+        const tipoTag = x.tipo === 'PRODUCCION'
+          ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-900 text-[11px] font-bold">🏭 PRODUCCIÓN</span>'
+          : '<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[11px] font-bold">🚚 SUCURSAL</span>';
+
+        const canPrint = !(x.tipo === 'PRODUCCION' && x.estado === 'EN_PRODUCCION') && x.estado !== 'ANULADO';
+        const canConfirm = x.tipo === 'SUCURSAL' && x.estado === 'ENVIADO' && (isAdmin || x.destinoId === uid);
+        const canCompleteProd = x.tipo === 'PRODUCCION' && x.estado === 'EN_PRODUCCION';
+
+        return `
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-indigo-300 transition">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-mono font-extrabold text-slate-900">${esc(x.id)}</span>
+                ${tipoTag}
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${badgeStyle}">${esc(x.estado.replace('_', ' '))}</span>
+                <span class="text-xs text-slate-400">${esc(x.fechaCreacion)}</span>
+              </div>
+              <div class="text-sm font-bold text-slate-800">
+                ${esc(x.origenNombre)} <span class="text-indigo-500 mx-1">${x.tipo === 'PRODUCCION' ? '⇄' : '→'}</span> ${esc(x.destinoNombre)}
+              </div>
+              <div class="text-xs text-slate-500 flex flex-wrap gap-3">
+                <span>Enviado: <b>${x.itemsEnviados.length} ítems</b> (${x.totalKgEnviado.toFixed(3)} kg · ${x.totalUnidEnviado} un) · <b class="text-slate-800">${fmtMoney(x.totalEnviado)}</b></span>
+                ${x.tipo === 'PRODUCCION' && x.estado === 'COMPLETADO' ? `<span class="text-emerald-700">Devuelto Prod.: <b>${x.itemsDevueltos.length} ítems</b> (${x.totalKgDevuelto.toFixed(3)} kg · ${x.totalUnidDevuelto} un) · <b>${fmtMoney(x.totalDevuelto)}</b></span>` : ''}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="abrirDetalle('${esc(x.id)}', false)"
+                class="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">
+                Ver Detalle
+              </button>
+              ${canConfirm ? `
+                <button onclick="abrirDetalle('${esc(x.id)}', false)"
+                  class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                  ✓ Confirmar Recepción
+                </button>` : ''}
+              ${canCompleteProd ? `
+                <button onclick="abrirDetalle('${esc(x.id)}', true)"
+                  class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer">
+                  🏭 Cargar Devolución Producida
+                </button>` : ''}
+              ${canPrint ? `
+                <button onclick="imprimirPorId('${esc(x.id)}')"
+                  class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer">
+                  🖨️ Imprimir Orig/Copia
+                </button>` : (x.estado === 'EN_PRODUCCION' ? `<span class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">🔒 Ticket bloqueado hasta devolución</span>` : '')}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // MODAL DETALLE + CARGA DE DEVOLUCIÓN DE PRODUCCIÓN
+    // =========================================================================
+    function abrirDetalle(id, modoDevolucion = false) {
+      const it = state.interpases.find(x => x.id === id);
+      if (!it) return;
+      state.activeDetalleId = id;
+      state.devolucionCart = [];
+
+      const isAdmin = state.usuario.rol === 'ADMIN';
+      const uid = state.usuario.id;
+
+      document.getElementById('det-badge').textContent = `${it.tipo} · ${it.estado.replace('_', ' ')}`;
+      document.getElementById('det-badge').className = `text-[11px] uppercase px-2 py-0.5 rounded font-bold ${
+        it.estado === 'EN_PRODUCCION' ? 'bg-amber-400 text-slate-950' : (it.estado === 'ANULADO' ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-white')
+      }`;
+      document.getElementById('det-title').textContent = `Interpase ${it.id} — ${it.origenNombre} ${it.tipo === 'PRODUCCION' ? '⇄' : '→'} ${it.destinoNombre}`;
+      document.getElementById('det-subtitle').textContent = `Emitido: ${it.fechaCreacion}${it.fechaRecepcion ? ' · Recepción/Cierre: ' + it.fechaRecepcion + ' (' + it.recibidoPor + ')' : ''}`;
+
+      const renderItemsTable = (items) => `
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500 uppercase border-b">
+              <tr>
+                <th class="px-3 py-2 text-left">Código</th>
+                <th class="px-3 py-2 text-left">Artículo</th>
+                <th class="px-3 py-2 text-right">Cantidad</th>
+                <th class="px-3 py-2 text-right">Precio Unit.</th>
+                <th class="px-3 py-2 text-right">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${items.map(i => `
+                <tr>
+                  <td class="px-3 py-2 font-mono text-slate-500">${esc(i.codigoInterno)}</td>
+                  <td class="px-3 py-2 font-semibold text-slate-800">${esc(i.nombre)} <span class="text-[10px] text-slate-400">(${esc(i.rubro)})</span></td>
+                  <td class="px-3 py-2 text-right font-bold tabular-nums">${fmtQty(i.cantidad, i.unidad)} ${esc(i.unidad)}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">${fmtMoney(i.precioUnitario)}</td>
+                  <td class="px-3 py-2 text-right font-bold tabular-nums">${fmtMoney(i.subtotal)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+
+      let html = `
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="text-sm font-extrabold text-slate-800">
+              ${it.tipo === 'PRODUCCION' ? '1. Mercadería Enviada a Producción (' + esc(it.origenNombre) + ' → ' + esc(it.destinoNombre) + ')' : 'Mercadería Enviada'}
+            </h4>
+            <span class="text-sm font-extrabold text-indigo-700">${fmtMoney(it.totalEnviado)}</span>
+          </div>
+          ${renderItemsTable(it.itemsEnviados)}
+        </div>`;
+
+      if (it.observaciones) {
+        html += `<div class="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 text-xs text-slate-600"><b>Observaciones:</b> ${esc(it.observaciones)}</div>`;
+      }
+
+      // Bloque 2: Si es PRODUCCIÓN y ya está COMPLETADO
+      if (it.tipo === 'PRODUCCION' && it.estado === 'COMPLETADO') {
+        html += `
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-sm font-extrabold text-emerald-800">2. Mercadería Devuelta ya Producida (${esc(it.destinoNombre)} → ${esc(it.origenNombre)})</h4>
+              <span class="text-sm font-extrabold text-emerald-700">${fmtMoney(it.totalDevuelto)}</span>
+            </div>
+            ${renderItemsTable(it.itemsDevueltos)}
+          </div>`;
+      }
+
+      // Bloque 2: Si es PRODUCCIÓN y está EN_PRODUCCION -> Interfaz de Escaneo de Devolución
+      if (it.tipo === 'PRODUCCION' && it.estado === 'EN_PRODUCCION') {
+        html += `
+          <div class="border-2 border-amber-400 bg-amber-50/40 rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <h4 class="text-sm font-extrabold text-amber-950">2. Cargar Mercadería Devuelta ya Producida (${esc(it.destinoNombre)} → ${esc(it.origenNombre)})</h4>
+                <p class="text-xs text-amber-800">Quedará guardada en este mismo interpase <b>${esc(it.id)}</b> y al confirmar se imprimirá el comprobante Original y Copia.</p>
+              </div>
+              <span id="dev-total-monto" class="text-lg font-extrabold text-emerald-700 tabular-nums">$ 0,00</span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-indigo-700 mb-1">⚡ Escanear Producto Devuelto</label>
+                <div class="flex gap-1.5">
+                  <input id="dev-scanner-input" type="text" autocomplete="off" placeholder="Escaneá código de balanza o almacén..."
+                    class="flex-1 px-3 py-2 text-sm font-mono font-bold rounded-lg border-2 border-indigo-400 bg-white" />
+                  <button type="button" onclick="procesarScan('devolucion')" class="px-3 py-2 bg-indigo-600 text-white text-xs font-bold rounded-lg cursor-pointer">Leer</button>
+                </div>
+              </div>
+              <div class="relative">
+                <label class="block text-[11px] font-bold uppercase text-slate-600 mb-1">🔍 Buscar Producto Devuelto</label>
+                <input id="dev-manual-search" type="text" autocomplete="off" oninput="renderManualSearch('devolucion')" placeholder="Buscar por nombre, PLU o código..."
+                  class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white" />
+                <div id="dev-manual-results" class="hidden absolute left-0 right-0 top-[62px] z-40 bg-white border border-slate-300 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y"></div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-lg border border-slate-200 overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase border-b">
+                  <tr>
+                    <th class="px-2.5 py-2 text-left">Artículo</th>
+                    <th class="px-2.5 py-2 text-center">Unid.</th>
+                    <th class="px-2.5 py-2 text-right w-28">Cantidad</th>
+                    <th class="px-2.5 py-2 text-right w-32">Precio ($)</th>
+                    <th class="px-2.5 py-2 text-right w-28">Subtotal</th>
+                    <th class="px-2.5 py-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody id="dev-cart-tbody" class="divide-y divide-slate-100">
+                  <tr><td colspan="6" class="py-6 text-center text-slate-400">Escaneá o buscá los artículos devueltos ya producidos.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input id="dev-recibido-por" type="text" value="${esc(state.usuario.nombre)}" placeholder="Responsable que registra la devolución"
+                class="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white" />
+              <input id="dev-obs" type="text" placeholder="Observaciones de producción (ej: merma, rendimiento...)"
+                class="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white" />
+            </div>
+          </div>`;
+      }
+
+      // Si es SUCURSAL y está ENVIADO (y usuario es destino o admin) -> Confirmar recepción
+      const canConfirm = it.tipo === 'SUCURSAL' && it.estado === 'ENVIADO' && (isAdmin || it.destinoId === uid);
+      if (canConfirm) {
+        html += `
+          <div class="border border-emerald-300 bg-emerald-50 rounded-xl p-4 space-y-2.5">
+            <h4 class="text-sm font-extrabold text-emerald-900">Confirmar Recepción en ${esc(it.destinoNombre)}</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input id="rec-por" type="text" value="${esc(state.usuario.nombre)}" placeholder="Recibido por..."
+                class="px-3 py-2 text-xs rounded-lg border border-emerald-300 bg-white" />
+              <input id="rec-obs" type="text" placeholder="Observaciones de recepción (opcional)"
+                class="px-3 py-2 text-xs rounded-lg border border-emerald-300 bg-white" />
+            </div>
+          </div>`;
+      }
+
+      document.getElementById('det-body').innerHTML = html;
+
+      // Footer botones
+      const canPrint = !(it.tipo === 'PRODUCCION' && it.estado === 'EN_PRODUCCION') && it.estado !== 'ANULADO';
+      const canAnular = it.estado !== 'ANULADO' && (isAdmin || (it.origenId === uid && (it.estado === 'ENVIADO' || it.estado === 'EN_PRODUCCION')));
+
+      let footerHtml = `<div class="flex items-center gap-2">`;
+      if (canAnular) {
+        footerHtml += `<button onclick="anularInterpaseActual()" class="px-3.5 py-2 text-xs font-bold rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 cursor-pointer">Anular Interpase</button>`;
+      }
+      footerHtml += `</div><div class="flex flex-wrap items-center gap-2">`;
+      footerHtml += `<button onclick="closeModal('modal-detalle')" class="px-4 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white cursor-pointer">Cerrar</button>`;
+      if (canPrint) {
+        footerHtml += `<button onclick="imprimirPorId('${esc(it.id)}')" class="px-4 py-2 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-900 text-white cursor-pointer">🖨️ Imprimir Original y Copia</button>`;
+      }
+      if (canConfirm) {
+        footerHtml += `<button onclick="confirmarRecepcionActual()" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">✓ Confirmar Recepción</button>`;
+      }
+      if (it.tipo === 'PRODUCCION' && it.estado === 'EN_PRODUCCION') {
+        footerHtml += `<button onclick="completarProduccionActual()" class="px-5 py-2 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer">✓ Completar Producción e Imprimir (Orig/Copia)</button>`;
+      }
+      footerHtml += `</div>`;
+      document.getElementById('det-footer').innerHTML = footerHtml;
+
+      document.getElementById('modal-detalle').classList.remove('hidden');
+
+      const devScan = document.getElementById('dev-scanner-input');
+      if (devScan) {
+        devScan.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); procesarScan('devolucion'); }
+        });
+        if (modoDevolucion) setTimeout(() => devScan.focus(), 80);
+      }
+    }
+
+    function renderDevolucionCart() {
+      const tbody = document.getElementById('dev-cart-tbody');
+      if (!tbody) return;
+      if (!state.devolucionCart.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400">Escaneá o buscá los artículos devueltos ya producidos.</td></tr>';
+        document.getElementById('dev-total-monto').textContent = '$ 0,00';
+        return;
+      }
+      let tot = 0;
+      tbody.innerHTML = state.devolucionCart.map((it, idx) => {
+        const sub = Math.round(it.cantidad * it.precioUnitario * 100) / 100;
+        tot += sub;
+        return `
+          <tr>
+            <td class="px-2.5 py-2 font-bold text-slate-800">${esc(it.nombre)} <span class="text-[10px] text-slate-400">(${esc(it.codigoInterno)})</span></td>
+            <td class="px-2.5 py-2 text-center">
+              <button type="button" onclick="toggleCartUnit('devolucion', ${idx})"
+                class="px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer ${it.unidad === 'KG' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}">
+                ${it.unidad}
+              </button>
+            </td>
+            <td class="px-2.5 py-2">
+              <input type="number" step="${it.unidad === 'KG' ? '0.005' : '1'}" min="0.001" value="${it.cantidad}"
+                onchange="updateCartField('devolucion', ${idx}, 'cantidad', this.value)"
+                class="w-full text-right px-2 py-1 rounded border border-slate-300 font-bold tabular-nums" />
+            </td>
+            <td class="px-2.5 py-2">
+              <input id="devolucion-price-${idx}" type="number" step="0.01" min="0" value="${it.precioUnitario}"
+                oninput="updateCartField('devolucion', ${idx}, 'precioUnitario', this.value, false)"
+                onkeydown="if(event.key==='Enter'){ event.preventDefault(); document.getElementById('dev-scanner-input').focus(); }"
+                class="w-full text-right px-2 py-1 rounded border ${it.precioUnitario > 0 ? 'border-slate-300' : 'border-amber-400 bg-amber-50'} font-bold tabular-nums" />
+            </td>
+            <td id="devolucion-sub-${idx}" class="px-2.5 py-2 text-right font-bold tabular-nums">${fmtMoney(sub)}</td>
+            <td class="px-2.5 py-2 text-center">
+              <button type="button" onclick="removeCartItem('devolucion', ${idx})" class="text-rose-500 font-bold cursor-pointer">✕</button>
+            </td>
+          </tr>`;
+      }).join('');
+      document.getElementById('dev-total-monto').textContent = fmtMoney(tot);
+    }
+
+    async function confirmarRecepcionActual() {
+      const id = state.activeDetalleId;
+      const recPor = (document.getElementById('rec-por').value || state.usuario.nombre).trim();
+      const obs = (document.getElementById('rec-obs').value || '').trim();
+      showLoader('Confirmando recepción en Drive...');
+      try {
+        const res = await callServer('confirmarRecepcion', id, recPor, obs);
+        if (res && res.ok) {
+          const it = state.interpases.find(x => x.id === id);
+          if (it) {
+            it.estado = 'RECIBIDO';
+            it.fechaRecepcion = res.fechaRecepcion;
+            it.recibidoPor = recPor;
+            it.observaciones = res.observaciones;
+          }
+          closeModal('modal-detalle');
+          updatePendientesBadge();
+          renderMovimientos();
+          toast(`Recepción de ${id} confirmada.`, 'success');
+        }
+      } catch (e) {
+        toast('Error: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function completarProduccionActual() {
+      const id = state.activeDetalleId;
+      if (!state.devolucionCart.length) {
+        toast('Debés cargar al menos un producto devuelto ya producido antes de cerrar e imprimir.', 'warning');
+        return;
+      }
+      const sinPrecio = state.devolucionCart.filter(x => !x.precioUnitario || x.precioUnitario <= 0);
+      if (sinPrecio.length && !confirm(`Hay ${sinPrecio.length} producto(s) devuelto(s) con precio $0. ¿Continuar igual?`)) return;
+
+      const recPor = (document.getElementById('dev-recibido-por').value || state.usuario.nombre).trim();
+      const obs = (document.getElementById('dev-obs').value || '').trim();
+
+      showLoader('Guardando devolución de producción en Drive...');
+      try {
+        const res = await callServer('completarProduccion', id, state.devolucionCart, recPor, obs);
+        if (res && res.ok && res.interpase) {
+          const idx = state.interpases.findIndex(x => x.id === id);
+          if (idx >= 0) state.interpases[idx] = res.interpase;
+          closeModal('modal-detalle');
+          updatePendientesBadge();
+          renderMovimientos();
+          toast(`Producción ${id} completada. Imprimiendo comprobante Original y Copia...`, 'success');
+          imprimirComprobante(res.interpase);
+        }
+      } catch (e) {
+        toast('Error al completar producción: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function anularInterpaseActual() {
+      const id = state.activeDetalleId;
+      const motivo = prompt(`¿Motivo de anulación del interpase ${id}?`);
+      if (motivo === null) return;
+      showLoader('Anulando interpase...');
+      try {
+        await callServer('anularInterpase', id, motivo, state.usuario.nombre);
+        const it = state.interpases.find(x => x.id === id);
+        if (it) it.estado = 'ANULADO';
+        closeModal('modal-detalle');
+        updatePendientesBadge();
+        renderMovimientos();
+        toast(`Interpase ${id} anulado.`, 'info');
+      } catch (e) {
+        toast('Error al anular: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // =========================================================================
+    // MOTOR DE IMPRESIÓN: ORIGINAL Y COPIA (80MM TÉRMICA O HOJA A4)
+    // =========================================================================
+    function imprimirPorId(id) {
+      const it = state.interpases.find(x => x.id === id);
+      if (!it) return;
+      imprimirComprobante(it);
+    }
+
+    function imprimirComprobante(it) {
+      // Regla estricta de negocio: producción NO imprime hasta cargar lo devuelto
+      if (it.tipo === 'PRODUCCION' && it.estado === 'EN_PRODUCCION') {
+        toast('Bloqueado: los interpases de producción NO se imprimen hasta cargar la mercadería devuelta ya producida.', 'warning');
+        return;
+      }
+
+      const formato = state.config.formatoImpresion || '80MM';
+      const empresa = state.config.nombreEmpresa || 'Mi Empresa';
+      const root = document.getElementById('print-root');
+
+      if (formato === '80MM') {
+        const buildTicket80 = (etiqueta, addBreak) => {
+          const renderBloque = (titulo, items, totMonto, totKg, totUn) => `
+            <div style="border-top:1px dashed #000; border-bottom:1px dashed #000; padding:3px 0; margin:5px 0; font-weight:bold; text-align:center;">
+              ${titulo}
+            </div>
+            <table style="width:100%; border-collapse:collapse; font-size:10px;">
+              <thead>
+                <tr style="border-bottom:1px solid #000;">
+                  <th style="text-align:left; padding:2px 0;">ARTÍCULO</th>
+                  <th style="text-align:right; padding:2px 0;">CANT</th>
+                  <th style="text-align:right; padding:2px 0;">SUBT</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map(i => `
+                  <tr>
+                    <td style="padding:2px 2px 1px 0; font-weight:bold;">${esc(i.nombre)}</td>
+                    <td style="text-align:right; white-space:nowrap;">${fmtQty(i.cantidad, i.unidad)} ${i.unidad}</td>
+                    <td style="text-align:right; white-space:nowrap;">${fmtMoney(i.subtotal)}</td>
+                  </tr>
+                  <tr>
+                    <td colspan="3" style="font-size:9px; color:#333; padding-bottom:3px;">
+                      Cód:${esc(i.codigoInterno)} · P.Unit: ${fmtMoney(i.precioUnitario)}
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+            <div style="border-top:1px dashed #000; margin-top:4px; padding-top:4px; font-size:10px;">
+              <div style="display:flex; justify-content:space-between;"><span>Total Kg / Unid:</span><b>${totKg.toFixed(3)} kg / ${totUn} un</b></div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:2px;"><span>SUBTOTAL:</span><b>${fmtMoney(totMonto)}</b></div>
+            </div>`;
+
+          return `
+            <div class="ticket-80mm ${addBreak ? 'copy-break' : ''}">
+              <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:5px; margin-bottom:5px;">
+                <div style="font-size:13px; font-weight:bold;">${esc(empresa.toUpperCase())}</div>
+                <div style="font-size:11px; font-weight:bold; margin-top:2px;">COMPROBANTE DE INTERPASE</div>
+                <div style="font-size:12px; font-weight:bold; background:#000; color:#fff; display:inline-block; padding:1px 8px; margin-top:3px;">*** ${etiqueta} ***</div>
+              </div>
+              <div style="font-size:10px; line-height:1.4;">
+                <div><b>N° Interpase:</b> ${esc(it.id)} (${it.tipo === 'PRODUCCION' ? 'PRODUCCIÓN' : 'SUCURSAL'})</div>
+                <div><b>Fecha Envío:</b> ${esc(it.fechaCreacion)}</div>
+                ${it.fechaRecepcion ? `<div><b>Fecha Cierre:</b> ${esc(it.fechaRecepcion)}</div>` : ''}
+                <div><b>Origen:</b> ${esc(it.origenNombre)}</div>
+                <div><b>Destino:</b> ${esc(it.destinoNombre)}</div>
+              </div>
+              ${renderBloque(it.tipo === 'PRODUCCION' ? 'ENVIADO A PRODUCCIÓN' : 'DETALLE DE MERCADERÍA', it.itemsEnviados, it.totalEnviado, it.totalKgEnviado, it.totalUnidEnviado)}
+              ${it.tipo === 'PRODUCCION' && it.itemsDevueltos.length ? renderBloque('RECIBIDO / DEVUELTO PRODUCIDO', it.itemsDevueltos, it.totalDevuelto, it.totalKgDevuelto, it.totalUnidDevuelto) : ''}
+              ${it.observaciones ? `<div style="margin-top:5px; font-size:9px;"><b>Obs:</b> ${esc(it.observaciones)}</div>` : ''}
+              <div style="margin-top:16px; display:flex; justify-content:space-between; font-size:9px; text-align:center;">
+                <div style="width:45%; border-top:1px solid #000; padding-top:2px;">Firma Entrega</div>
+                <div style="width:45%; border-top:1px solid #000; padding-top:2px;">Firma Recibe</div>
+              </div>
+              <div style="text-align:center; font-size:9px; margin-top:8px;">--- ${etiqueta} ---</div>
+            </div>`;
+        };
+        root.innerHTML = buildTicket80('ORIGINAL', true) + buildTicket80('COPIA', false);
+      } else {
+        // FORMATO HOJA A4 (Original + Copia)
+        const totalLineas = it.itemsEnviados.length + (it.itemsDevueltos ? it.itemsDevueltos.length : 0);
+        const separatePages = totalLineas > 12;
+
+        const buildA4Copy = (etiqueta) => {
+          const renderTableA4 = (titulo, items, totMonto, totKg, totUn) => `
+            <div style="margin-top:8px;">
+              <div style="background:#f1f5f9; border:1px solid #cbd5e1; padding:4px 8px; font-weight:bold; font-size:10px; text-transform:uppercase;">
+                ${titulo}
+              </div>
+              <table style="width:100%; border-collapse:collapse; font-size:10px; margin-top:2px;">
+                <thead>
+                  <tr style="border-bottom:1.5px solid #334155; background:#f8fafc;">
+                    <th style="text-align:left; padding:4px;">Código</th>
+                    <th style="text-align:left; padding:4px;">Artículo</th>
+                    <th style="text-align:right; padding:4px;">Cantidad</th>
+                    <th style="text-align:right; padding:4px;">P. Unitario</th>
+                    <th style="text-align:right; padding:4px;">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items.map(i => `
+                    <tr style="border-bottom:1px solid #e2e8f0;">
+                      <td style="padding:3px 4px; font-family:monospace;">${esc(i.codigoInterno)}</td>
+                      <td style="padding:3px 4px; font-weight:600;">${esc(i.nombre)}</td>
+                      <td style="padding:3px 4px; text-align:right;">${fmtQty(i.cantidad, i.unidad)} ${i.unidad}</td>
+                      <td style="padding:3px 4px; text-align:right;">${fmtMoney(i.precioUnitario)}</td>
+                      <td style="padding:3px 4px; text-align:right; font-weight:700;">${fmtMoney(i.subtotal)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+              <div style="display:flex; justify-content:space-between; margin-top:4px; padding:4px 6px; background:#f8fafc; border-top:1px solid #94a3b8; font-size:10px;">
+                <span>Totales: <b>${totKg.toFixed(3)} kg</b> · <b>${totUn} unid.</b></span>
+                <span style="font-size:12px;"><b>TOTAL: ${fmtMoney(totMonto)}</b></span>
+              </div>
+            </div>`;
+
+          return `
+            <div class="a4-copy">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0f172a; padding-bottom:6px;">
+                <div>
+                  <div style="font-size:15px; font-weight:800;">${esc(empresa.toUpperCase())}</div>
+                  <div style="font-size:11px; color:#475569;">Comprobante Interno de Interpase · <b>${it.tipo === 'PRODUCCION' ? 'PRODUCCIÓN (IDA Y VUELTA)' : 'ENTRE SUCURSALES'}</b></div>
+                </div>
+                <div style="text-align:right;">
+                  <div style="display:inline-block; background:#0f172a; color:#fff; font-weight:800; padding:2px 10px; border-radius:4px; font-size:11px;">${etiqueta}</div>
+                  <div style="font-size:13px; font-weight:800; margin-top:2px;">N° ${esc(it.id)}</div>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px; font-size:10px;">
+                <div><b>Sucursal Origen:</b> ${esc(it.origenNombre)}</div>
+                <div><b>Fecha Envío:</b> ${esc(it.fechaCreacion)}</div>
+                <div><b>Sucursal Destino:</b> ${esc(it.destinoNombre)}</div>
+                <div><b>Estado / Cierre:</b> ${esc(it.estado.replace('_',' '))}${it.fechaRecepcion ? ' (' + esc(it.fechaRecepcion) + ')' : ''}</div>
+              </div>
+              ${renderTableA4(it.tipo === 'PRODUCCION' ? '1. Enviado a Producción (' + esc(it.origenNombre) + ' → ' + esc(it.destinoNombre) + ')' : 'Mercadería Enviada', it.itemsEnviados, it.totalEnviado, it.totalKgEnviado, it.totalUnidEnviado)}
+              ${it.tipo === 'PRODUCCION' && it.itemsDevueltos.length ? renderTableA4('2. Recibido / Devuelto Producido (' + esc(it.destinoNombre) + ' → ' + esc(it.origenNombre) + ')', it.itemsDevueltos, it.totalDevuelto, it.totalKgDevuelto, it.totalUnidDevuelto) : ''}
+              ${it.observaciones ? `<div style="margin-top:6px; font-size:10px;"><b>Observaciones:</b> ${esc(it.observaciones)}</div>` : ''}
+              <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:20px; margin-top:22px; text-align:center; font-size:10px;">
+                <div style="border-top:1px solid #334155; padding-top:3px;">Entrega (${esc(it.origenNombre)})</div>
+                <div style="border-top:1px solid #334155; padding-top:3px;">Transporte / Control</div>
+                <div style="border-top:1px solid #334155; padding-top:3px;">Recibe (${esc(it.destinoNombre)})</div>
+              </div>
+            </div>`;
+        };
+
+        root.innerHTML = `<div class="ticket-a4">
+          ${buildA4Copy('ORIGINAL')}
+          ${separatePages ? '<div class="page-break"></div>' : '<div class="a4-divider">✂ Cortar por la línea punteada</div>'}
+          ${buildA4Copy('COPIA')}
+        </div>`;
+      }
+
+      setTimeout(() => window.print(), 120);
+    }
+
+    // =========================================================================
+    // VISTA 3: REPORTES SEPARADOS POR SUCURSAL (RESUMIDO / DETALLADO)
+    // =========================================================================
+    function initReportesDefaults() {
+      const today = new Date(), firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+      const iso = d => d.toISOString().slice(0, 10);
+      document.getElementById('rep-desde').value = iso(firstDay);
+      document.getElementById('rep-hasta').value = iso(today);
+      const sucs = state.sucursales.filter(s => s.rol !== 'ADMIN');
+      document.getElementById('rep-sucursal').innerHTML = '<option value="TODAS">Todas las sucursales (separadas)</option>' +
+        sucs.map(s => `<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join('');
+      setModoReporte(state.repModo || 'RESUMIDO', false);
+    }
+
+    function setModoReporte(modo, doRender = true) {
+      state.repModo = modo;
+      const bRes = document.getElementById('btn-rep-resumido');
+      const bDet = document.getElementById('btn-rep-detallado');
+      if (modo === 'RESUMIDO') {
+        bRes.className = 'px-4 py-2 rounded-lg text-xs font-extrabold border-2 border-indigo-600 bg-indigo-50 text-indigo-900 cursor-pointer';
+        bDet.className = 'px-4 py-2 rounded-lg text-xs font-bold border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 cursor-pointer';
+      } else {
+        bDet.className = 'px-4 py-2 rounded-lg text-xs font-extrabold border-2 border-indigo-600 bg-indigo-50 text-indigo-900 cursor-pointer';
+        bRes.className = 'px-4 py-2 rounded-lg text-xs font-bold border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 cursor-pointer';
+      }
+      if (doRender) renderReportes();
+    }
+
+    function getFilteredReportData() {
+      const desde = document.getElementById('rep-desde').value;
+      const hasta = document.getElementById('rep-hasta').value;
+      const sucFilter = document.getElementById('rep-sucursal').value;
+      const tipo = document.getElementById('rep-tipo').value;
+      const estado = document.getElementById('rep-estado').value;
+
+      const filtered = state.interpases.filter(x => {
+        const f = String(x.fechaCreacion || '').slice(0, 10);
+        if (desde && f && f < desde) return false;
+        if (hasta && f && f > hasta) return false;
+        if (tipo !== 'TODOS' && x.tipo !== tipo) return false;
+        if (estado === 'ACTIVOS' && x.estado === 'ANULADO') return false;
+        if (estado !== 'ACTIVOS' && estado !== 'TODOS' && x.estado !== estado) return false;
+        return true;
+      });
+
+      const allBranches = state.sucursales.filter(s => s.rol !== 'ADMIN');
+      const branchesToShow = sucFilter === 'TODAS' ? allBranches : allBranches.filter(s => s.id === sucFilter);
+      let totalMovs = 0, totalMontoEnvGlobal = 0, totalKgGlobal = 0, totalUnGlobal = 0;
+
+      const porSucursal = branchesToShow.map(s => {
+        const enviados = [], recibidos = [];
+        for (const x of filtered) {
+          if (x.origenId === s.id) {
+            enviados.push({ id:x.id, fecha:x.fechaCreacion, contraparte:x.destinoNombre, tipo:x.tipo==='PRODUCCION'?'Envío a Prod.':'Sucursal', estado:x.estado, kg:Number(x.totalKgEnviado)||0, un:Number(x.totalUnidEnviado)||0, monto:Number(x.totalEnviado)||0, items:x.itemsEnviados||[] });
+          }
+          if (x.destinoId === s.id) {
+            recibidos.push({ id:x.id, fecha:x.fechaCreacion, contraparte:x.origenNombre, tipo:x.tipo==='PRODUCCION'?'Para Prod.':'Sucursal', estado:x.estado, kg:Number(x.totalKgEnviado)||0, un:Number(x.totalUnidEnviado)||0, monto:Number(x.totalEnviado)||0, items:x.itemsEnviados||[] });
+          }
+          if (x.tipo === 'PRODUCCION' && x.estado === 'COMPLETADO' && x.itemsDevueltos && x.itemsDevueltos.length) {
+            if (x.destinoId === s.id) {
+              enviados.push({ id:x.id+' (Dev. Prod)', fecha:x.fechaRecepcion||x.fechaCreacion, contraparte:x.origenNombre, tipo:'Dev. Producción', estado:x.estado, kg:Number(x.totalKgDevuelto)||0, un:Number(x.totalUnidDevuelto)||0, monto:Number(x.totalDevuelto)||0, items:x.itemsDevueltos||[] });
+            }
+            if (x.origenId === s.id) {
+              recibidos.push({ id:x.id+' (Dev. Prod)', fecha:x.fechaRecepcion||x.fechaCreacion, contraparte:x.destinoNombre, tipo:'Dev. Producción', estado:x.estado, kg:Number(x.totalKgDevuelto)||0, un:Number(x.totalUnidDevuelto)||0, monto:Number(x.totalDevuelto)||0, items:x.itemsDevueltos||[] });
+            }
+          }
+        }
+        const sum = arr => arr.reduce((a, r) => ({
+          monto: Math.round((a.monto + r.monto) * 100) / 100,
+          kg: Math.round((a.kg + r.kg) * 1000) / 1000,
+          un: Math.round((a.un + r.un) * 1000) / 1000
+        }), { monto: 0, kg: 0, un: 0 });
+        const totEnv = sum(enviados), totRec = sum(recibidos);
+        totalMovs += enviados.length;
+        totalMontoEnvGlobal = Math.round((totalMontoEnvGlobal + totEnv.monto) * 100) / 100;
+        totalKgGlobal = Math.round((totalKgGlobal + totEnv.kg) * 1000) / 1000;
+        totalUnGlobal = Math.round((totalUnGlobal + totEnv.un) * 1000) / 1000;
+        return { sucursal: s, enviados, recibidos, totEnv, totRec, saldoNeto: Math.round((totEnv.monto - totRec.monto) * 100) / 100 };
+      });
+
+      return {
+        filtros: { desde, hasta, sucFilter, tipo, estado },
+        modo: state.repModo || 'RESUMIDO',
+        porSucursal,
+        kpis: { sucursalesConMov: porSucursal.filter(b => b.enviados.length || b.recibidos.length).length, totalMovs, totalMontoEnvGlobal, totalKgGlobal, totalUnGlobal }
+      };
+    }
+
+    function renderReportes() {
+      const rep = getFilteredReportData();
+      const isDet = rep.modo === 'DETALLADO';
+      document.getElementById('rep-kpis').innerHTML = `
+        <div class="bg-white rounded-xl p-4 border border-slate-200"><div class="text-xs font-bold text-slate-400">SUCURSALES ACTIVAS</div><div class="text-2xl font-extrabold mt-1">${rep.kpis.sucursalesConMov}</div></div>
+        <div class="bg-white rounded-xl p-4 border border-slate-200"><div class="text-xs font-bold text-slate-400">ENVÍOS EN PERÍODO</div><div class="text-2xl font-extrabold mt-1">${rep.kpis.totalMovs}</div></div>
+        <div class="bg-white rounded-xl p-4 border border-slate-200"><div class="text-xs font-bold text-slate-400">TOTAL MOVILIZADO</div><div class="text-2xl font-extrabold text-indigo-700 mt-1">${fmtMoney(rep.kpis.totalMontoEnvGlobal)}</div></div>
+        <div class="bg-white rounded-xl p-4 border border-slate-200"><div class="text-xs font-bold text-slate-400">KG / UNID. TOTALES</div><div class="text-xl font-extrabold text-amber-700 mt-1">${rep.kpis.totalKgGlobal.toFixed(3)} kg · ${rep.kpis.totalUnGlobal} un</div></div>`;
+
+      const renderTableMovs = (rows, colContraparte, totObj, colorCls, labelTotal) => {
+        if (!rows.length) return `<div class="px-5 py-5 text-sm text-slate-400 text-center">Sin movimientos en este período.</div>`;
+        if (!isDet) {
+          return `<div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-slate-50 text-slate-500 text-xs uppercase border-b"><tr>
+            <th class="px-4 py-2.5 text-left">N° Interpase</th><th class="px-4 py-2.5 text-left">Fecha</th><th class="px-4 py-2.5 text-left">${colContraparte}</th><th class="px-4 py-2.5 text-left">Tipo</th><th class="px-4 py-2.5 text-right">Monto ($)</th>
+          </tr></thead><tbody class="divide-y divide-slate-100">${rows.map(r => `<tr>
+            <td class="px-4 py-2.5 font-mono font-extrabold">${esc(r.id)}</td><td class="px-4 py-2.5 text-slate-600">${esc(r.fecha)}</td><td class="px-4 py-2.5 font-bold">${esc(r.contraparte)}</td><td class="px-4 py-2.5 text-xs text-slate-500">${esc(r.tipo)}</td><td class="px-4 py-2.5 text-right font-extrabold tabular-nums">${fmtMoney(r.monto)}</td>
+          </tr>`).join('')}</tbody><tfoot class="${colorCls} font-extrabold border-t-2"><tr>
+            <td colspan="4" class="px-4 py-3 text-right">${labelTotal} (${rows.length} interpases · ${totObj.kg.toFixed(3)} kg · ${totObj.un} un):</td><td class="px-4 py-3 text-right text-base tabular-nums">${fmtMoney(totObj.monto)}</td>
+          </tr></tfoot></table></div>`;
+        }
+        return `<div class="divide-y divide-slate-200">${rows.map(r => `
+          <div class="p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3.5 py-2 rounded-lg border">
+              <div class="flex flex-wrap items-center gap-3 text-sm"><span class="font-mono font-extrabold">${esc(r.id)}</span><span class="text-slate-500">${esc(r.fecha)}</span><span class="font-bold text-indigo-700">${colContraparte}: ${esc(r.contraparte)}</span></div>
+              <span class="font-extrabold tabular-nums">${fmtMoney(r.monto)}</span>
+            </div>
+            <table class="w-full text-xs sm:text-sm"><thead class="text-slate-400 text-[11px] uppercase border-b"><tr>
+              <th class="px-3 py-1.5 text-left">Producto</th><th class="px-3 py-1.5 text-right">Cantidad</th><th class="px-3 py-1.5 text-right">Precio Unit.</th><th class="px-3 py-1.5 text-right">Subtotal</th>
+            </tr></thead><tbody class="divide-y divide-slate-100">${r.items.map(it => `<tr>
+              <td class="px-3 py-1.5 font-semibold">${esc(it.nombre)}</td><td class="px-3 py-1.5 text-right font-bold tabular-nums">${fmtQty(it.cantidad, it.unidad)} ${esc(it.unidad)}</td><td class="px-3 py-1.5 text-right text-slate-600 tabular-nums">${fmtMoney(it.precioUnitario)}</td><td class="px-3 py-1.5 text-right font-bold tabular-nums">${fmtMoney(it.subtotal)}</td>
+            </tr>`).join('')}</tbody></table>
+          </div>`).join('')}
+          <div class="${colorCls} px-5 py-3 flex justify-between font-extrabold text-sm"><span>${labelTotal} (${rows.length} interpases · ${totObj.kg.toFixed(3)} kg · ${totObj.un} un)</span><span class="text-base tabular-nums">${fmtMoney(totObj.monto)}</span></div></div>`;
+      };
+
+      document.getElementById('rep-sucursales-container').innerHTML = rep.porSucursal.map(b => `
+        <div class="bg-white rounded-xl shadow-sm border-2 border-slate-200 overflow-hidden">
+          <div class="bg-slate-900 text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="text-lg font-extrabold">${b.sucursal.esProduccion ? '🏭' : '🏪'} ${esc(b.sucursal.nombre)}</h2><p class="text-xs text-slate-300">${b.enviados.length} enviado(s) · ${b.recibidos.length} recibido(s)</p></div>
+            <div class="flex gap-4 text-right text-xs">
+              <div><div class="text-slate-400 font-bold">ENVIADO</div><div class="text-base font-extrabold text-sky-300">${fmtMoney(b.totEnv.monto)}</div></div>
+              <div><div class="text-slate-400 font-bold">RECIBIDO</div><div class="text-base font-extrabold text-emerald-300">${fmtMoney(b.totRec.monto)}</div></div>
+              <div><div class="text-slate-400 font-bold">SALDO</div><div class="text-base font-extrabold ${b.saldoNeto >= 0 ? 'text-amber-300' : 'text-rose-300'}">${fmtMoney(b.saldoNeto)}</div></div>
+            </div>
+          </div>
+          <div class="border-b-2 border-slate-200">
+            <div class="px-5 py-2.5 bg-sky-50 border-b flex justify-between font-extrabold text-sm text-sky-900"><span>📤 ENVIADOS por ${esc(b.sucursal.nombre)}</span><span>${fmtMoney(b.totEnv.monto)}</span></div>
+            ${renderTableMovs(b.enviados, 'Destino', b.totEnv, 'bg-sky-50/70 text-sky-950', 'TOTAL ENVIADO')}
+          </div>
+          <div>
+            <div class="px-5 py-2.5 bg-emerald-50 border-b flex justify-between font-extrabold text-sm text-emerald-900"><span>📥 RECIBIDOS por ${esc(b.sucursal.nombre)}</span><span>${fmtMoney(b.totRec.monto)}</span></div>
+            ${renderTableMovs(b.recibidos, 'Origen', b.totRec, 'bg-emerald-50/70 text-emerald-950', 'TOTAL RECIBIDO')}
+          </div>
+        </div>`).join('');
+    }
+
+    function exportarResumenPDF() {
+      const rep = getFilteredReportData();
+      const conDatos = rep.porSucursal.filter(b => b.enviados.length || b.recibidos.length);
+      if (!conDatos.length) { toast('No hay datos para exportar.', 'warning'); return; }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+      const emp = (state.config.nombreEmpresa || 'MI EMPRESA').toUpperCase();
+      const isDet = rep.modo === 'DETALLADO';
+
+      doc.setFillColor(15, 23, 42); doc.rect(0, 0, 210, 26, 'F');
+      doc.setTextColor(255, 255, 255); doc.setFontSize(14); doc.setFont(undefined, 'bold');
+      doc.text(`${emp} — REPORTE POR SUCURSAL`, 14, 11);
+      doc.setFontSize(9); doc.setFont(undefined, 'normal');
+      doc.text(`Período: ${rep.filtros.desde || 'Inicio'} al ${rep.filtros.hasta || 'Hoy'} | Modo: ${isDet ? 'DETALLADO CON PRODUCTOS' : 'RESUMIDO'}`, 14, 19);
+
+      doc.setTextColor(15, 23, 42); doc.setFontSize(11); doc.setFont(undefined, 'bold');
+      doc.text('Resumen General por Sucursal', 14, 34);
+      doc.autoTable({
+        startY: 37,
+        head: [['Sucursal', 'Cant. Env.', 'Total Enviado ($)', 'Cant. Rec.', 'Total Recibido ($)', 'Saldo Neto ($)']],
+        body: rep.porSucursal.map(b => [b.sucursal.nombre, b.enviados.length, fmtMoney(b.totEnv.monto), b.recibidos.length, fmtMoney(b.totRec.monto), fmtMoney(b.saldoNeto)]),
+        headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 }, styles: { fontSize: 8.5 }
+      });
+
+      const buildSec = (rows, lbl, totObj, lblTot) => {
+        if (!isDet) {
+          const body = rows.map(r => [r.id, r.fecha, r.contraparte, r.tipo, fmtMoney(r.monto)]);
+          body.push([{ content: `${lblTot} (${rows.length})`, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [241,245,249], halign: 'right' } }, { content: fmtMoney(totObj.monto), styles: { fontStyle: 'bold', fillColor: [241,245,249], halign: 'right' } }]);
+          return { head: [['N° Interpase', 'Fecha', lbl, 'Tipo', 'Monto ($)']], body };
+        }
+        const body = [];
+        for (const r of rows) {
+          body.push([{ content: `${r.id} | ${r.fecha} | ${lbl}: ${r.contraparte}`, colSpan: 3, styles: { fontStyle: 'bold', fillColor: [226,232,240] } }, { content: fmtMoney(r.monto), styles: { fontStyle: 'bold', fillColor: [226,232,240], halign: 'right' } }]);
+          for (const it of r.items) body.push(['   • ' + it.nombre, `${fmtQty(it.cantidad, it.unidad)} ${it.unidad}`, fmtMoney(it.precioUnitario), fmtMoney(it.subtotal)]);
+        }
+        body.push([{ content: `${lblTot} (${rows.length})`, colSpan: 3, styles: { fontStyle: 'bold', fillColor: [241,245,249], halign: 'right' } }, { content: fmtMoney(totObj.monto), styles: { fontStyle: 'bold', fillColor: [241,245,249], halign: 'right' } }]);
+        return { head: [['Interpase / Artículo', 'Cantidad', 'P. Unit.', 'Subtotal / Monto']], body };
+      };
+
+      for (const b of conDatos) {
+        doc.addPage();
+        doc.setFillColor(30, 41, 59); doc.rect(0, 0, 210, 20, 'F');
+        doc.setTextColor(255, 255, 255); doc.setFontSize(13); doc.setFont(undefined, 'bold');
+        doc.text(`SUCURSAL: ${b.sucursal.nombre.toUpperCase()}`, 14, 10);
+        doc.setFontSize(8.5); doc.setFont(undefined, 'normal');
+        doc.text(`Enviado: ${fmtMoney(b.totEnv.monto)} | Recibido: ${fmtMoney(b.totRec.monto)} | Saldo: ${fmtMoney(b.saldoNeto)}`, 14, 16);
+
+        let y = 27;
+        doc.setTextColor(3, 105, 161); doc.setFontSize(11); doc.setFont(undefined, 'bold');
+        doc.text(`ENVIADOS por ${b.sucursal.nombre}`, 14, y);
+        if (b.enviados.length) {
+          const t = buildSec(b.enviados, 'Destino', b.totEnv, 'TOTAL ENVIADO');
+          doc.autoTable({ startY: y + 3, head: t.head, body: t.body, theme: 'grid', headStyles: { fillColor: [3,105,161], fontSize: 8 }, styles: { fontSize: 8 } });
+          y = doc.lastAutoTable.finalY + 9;
+        } else { y += 12; }
+        if (y > 250) { doc.addPage(); y = 16; }
+        doc.setTextColor(4, 120, 87); doc.setFontSize(11); doc.setFont(undefined, 'bold');
+        doc.text(`RECIBIDOS por ${b.sucursal.nombre}`, 14, y);
+        if (b.recibidos.length) {
+          const tR = buildSec(b.recibidos, 'Origen', b.totRec, 'TOTAL RECIBIDO');
+          doc.autoTable({ startY: y + 3, head: tR.head, body: tR.body, theme: 'grid', headStyles: { fillColor: [4,120,87], fontSize: 8 }, styles: { fontSize: 8 } });
+        }
+      }
+      doc.save(`Reporte_Sucursales_${rep.modo.toLowerCase()}_${rep.filtros.desde || 'todo'}.pdf`);
+      toast('PDF exportado correctamente.', 'success');
+    }
+
+    function exportarResumenExcel() {
+      const rep = getFilteredReportData();
+      const conDatos = rep.porSucursal.filter(b => b.enviados.length || b.recibidos.length);
+      if (!conDatos.length) { toast('No hay datos para exportar.', 'warning'); return; }
+      const wb = XLSX.utils.book_new();
+      const isDet = rep.modo === 'DETALLADO';
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rep.porSucursal.map(b => ({
+        'Sucursal': b.sucursal.nombre, 'Cant. Enviados': b.enviados.length, 'Total Enviado ($)': b.totEnv.monto,
+        'Cant. Recibidos': b.recibidos.length, 'Total Recibido ($)': b.totRec.monto, 'Saldo Neto ($)': b.saldoNeto
+      }))), 'Resumen_Sucursales');
+
+      const used = new Set(['Resumen_Sucursales']);
+      for (const b of rep.porSucursal) {
+        const aoa = [[`SUCURSAL: ${b.sucursal.nombre.toUpperCase()}`, `Modo: ${rep.modo}`], [], [`=== ENVIADOS ===`]];
+        if (!isDet) {
+          aoa.push(['N° Interpase', 'Fecha', 'Destino', 'Tipo', 'Kg', 'Unidades', 'Monto ($)']);
+          for (const r of b.enviados) aoa.push([r.id, r.fecha, r.contraparte, r.tipo, r.kg, r.un, r.monto]);
+          aoa.push(['TOTAL ENVIADO', '', '', `${b.enviados.length}`, b.totEnv.kg, b.totEnv.un, b.totEnv.monto]);
+          aoa.push([], [`=== RECIBIDOS ===`], ['N° Interpase', 'Fecha', 'Origen', 'Tipo', 'Kg', 'Unidades', 'Monto ($)']);
+          for (const r of b.recibidos) aoa.push([r.id, r.fecha, r.contraparte, r.tipo, r.kg, r.un, r.monto]);
+          aoa.push(['TOTAL RECIBIDO', '', '', `${b.recibidos.length}`, b.totRec.kg, b.totRec.un, b.totRec.monto]);
+        } else {
+          aoa.push(['N° Interpase', 'Fecha', 'Destino', 'Tipo', 'Artículo', 'Cantidad', 'Unidad', 'Precio Unit. ($)', 'Subtotal ($)']);
+          for (const r of b.enviados) for (const it of r.items) aoa.push([r.id, r.fecha, r.contraparte, r.tipo, it.nombre, it.cantidad, it.unidad, it.precioUnitario, it.subtotal]);
+          aoa.push(['TOTAL ENVIADO', '', '', `${b.enviados.length}`, '', `${b.totEnv.kg} kg / ${b.totEnv.un} un`, '', '', b.totEnv.monto]);
+          aoa.push([], [`=== RECIBIDOS ===`], ['N° Interpase', 'Fecha', 'Origen', 'Tipo', 'Artículo', 'Cantidad', 'Unidad', 'Precio Unit. ($)', 'Subtotal ($)']);
+          for (const r of b.recibidos) for (const it of r.items) aoa.push([r.id, r.fecha, r.contraparte, r.tipo, it.nombre, it.cantidad, it.unidad, it.precioUnitario, it.subtotal]);
+          aoa.push(['TOTAL RECIBIDO', '', '', `${b.recibidos.length}`, '', `${b.totRec.kg} kg / ${b.totRec.un} un`, '', '', b.totRec.monto]);
+        }
+        let name = b.sucursal.nombre.replace(/[\\/?*[\]:]/g, '').trim().slice(0, 28) || b.sucursal.id;
+        let i = 1; while (used.has(name)) name = name.slice(0, 25) + '_' + (i++); used.add(name);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
+      }
+      XLSX.writeFile(wb, `Reporte_Sucursales_${rep.modo.toLowerCase()}_${rep.filtros.desde || 'todo'}.xlsx`);
+      toast('Excel (.xlsx) exportado con una hoja por sucursal.', 'success');
+    }
+
+    // =========================================================================
+    // VISTA 4: CATÁLOGO DE PRODUCTOS
+    // =========================================================================
+    function renderCatalogo() {
+      const q = (document.getElementById('cat-search').value || '').trim().toLowerCase();
+      const rubro = document.getElementById('cat-rubro').value;
+
+      const filtered = state.catalogo.filter(p => {
+        if (rubro !== 'TODOS' && p.rubro !== rubro) return false;
+        if (!q) return true;
+        return p.nombre.toLowerCase().includes(q)
+          || String(p.codigoBarras).toLowerCase().includes(q)
+          || String(p.codigoInterno).toLowerCase().includes(q);
+      });
+
+      const shown = filtered.slice(0, 150);
+      const tbody = document.getElementById('cat-tbody');
+      tbody.innerHTML = shown.map(p => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2 font-mono text-xs text-slate-500">${esc(p.codigoInterno)}</td>
+          <td class="px-4 py-2 font-mono text-xs font-semibold text-slate-700">${esc(p.codigoBarras || '—')}</td>
+          <td class="px-4 py-2 font-bold text-slate-900">${esc(p.nombre)}</td>
+          <td class="px-4 py-2 text-xs"><span class="px-2 py-0.5 rounded bg-slate-100 font-semibold">${esc(p.rubro)}</span></td>
+          <td class="px-4 py-2 text-center">
+            <button onclick="toggleCatalogPesable('${esc(p.codigoInterno)}', ${!p.esPesable})"
+              class="px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${p.esPesable ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'bg-indigo-100 text-indigo-800 hover:bg-indigo-200'}">
+              ${p.esPesable ? '⚖️ Pesable (KG)' : '📦 Unidad (UN)'}
+            </button>
+          </td>
+          <td class="px-4 py-2 text-right font-semibold tabular-nums text-slate-700">${p.precioUltimo > 0 ? fmtMoney(p.precioUltimo) : '—'}</td>
+        </tr>`).join('');
+
+      document.getElementById('cat-footer').textContent = `Mostrando ${shown.length} de ${filtered.length} resultados (Catálogo total: ${state.catalogo.length} productos).`;
+    }
+
+    async function toggleCatalogPesable(codInt, nuevoEstado) {
+      const prod = state.indexByInternal.get(codInt.toUpperCase());
+      if (!prod) return;
+      prod.esPesable = nuevoEstado;
+      renderCatalogo();
+      try {
+        await callServer('actualizarProductoPesable', codInt, nuevoEstado);
+        toast(`${prod.nombre} configurado como ${nuevoEstado ? 'Pesable (KG)' : 'No Pesable (UN)'}.`, 'success');
+      } catch (e) {
+        toast('Error al guardar cambio: ' + e.message, 'error');
+      }
+    }
+
+    function openModalNuevoProducto() {
+      document.getElementById('np-rubro').value = 'ALMACEN';
+      document.getElementById('np-nombre').value = '';
+      document.getElementById('np-barras').value = '';
+      document.getElementById('np-pesable').checked = false;
+      document.getElementById('modal-producto').classList.remove('hidden');
+    }
+
+    function autoToggleNuevoProdPesable() {
+      const r = document.getElementById('np-rubro').value;
+      document.getElementById('np-pesable').checked = (r !== 'ALMACEN');
+    }
+
+    async function guardarNuevoProducto() {
+      const nombre = document.getElementById('np-nombre').value.trim();
+      if (!nombre) { toast('Ingresá el nombre del producto.', 'warning'); return; }
+      const prod = {
+        rubro: document.getElementById('np-rubro').value,
+        nombre,
+        codigoBarras: document.getElementById('np-barras').value.trim(),
+        esPesable: document.getElementById('np-pesable').checked
+      };
+      showLoader('Guardando producto en Drive...');
+      try {
+        const res = await callServer('guardarProducto', prod);
+        if (res && res.ok) {
+          state.catalogo.push(res.producto);
+          buildCatalogIndexes();
+          closeModal('modal-producto');
+          renderCatalogo();
+          toast(`Producto ${res.producto.codigoInterno} guardado.`, 'success');
+        }
+      } catch (e) {
+        toast('Error: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function sincronizarExcelDrive() {
+      if (!IS_GAS) {
+        toast('La sincronización automática con Drive funciona cuando la app está desplegada en Google Apps Script.', 'info');
+        return;
+      }
+      if (!confirm('¿Sincronizar productos nuevos y cambios desde "Buscador de Códigos y Productos.xlsx" en Google Drive?')) return;
+      showLoader('Leyendo Buscador de Códigos y Productos.xlsx desde Drive...');
+      try {
+        const res = await callServer('sincronizarDesdeExcelDrive');
+        if (res && res.ok) {
+          state.catalogo = res.catalogo || state.catalogo;
+          buildCatalogIndexes();
+          renderCatalogo();
+          toast(`Sincronización completa: ${res.total} productos (${res.nuevos} nuevos, ${res.actualizados} actualizados).`, 'success');
+        }
+      } catch (e) {
+        toast('Error al sincronizar Excel: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // =========================================================================
+    // VISTA 5: SUCURSALES Y CONFIGURACIÓN (ADMIN)
+    // =========================================================================
+    function renderConfigView() {
+      document.getElementById('cfg-empresa').value = state.config.nombreEmpresa || '';
+      document.getElementById('cfg-impresion').value = state.config.formatoImpresion || '80MM';
+      document.getElementById('cfg-nopesable').value = state.config.formatoNoPesable || 'UU000';
+      document.getElementById('cfg-excel-id').value = state.config.excelCatalogoId || '';
+
+      const tbody = document.getElementById('sucursales-tbody');
+      tbody.innerHTML = state.sucursales.map(s => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2.5 font-mono text-xs font-bold text-slate-500">${esc(s.id)}</td>
+          <td class="px-4 py-2.5 font-bold text-slate-900">${esc(s.nombre)}</td>
+          <td class="px-4 py-2.5 text-center">${s.esProduccion ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-bold">🏭 SÍ</span>' : '<span class="text-slate-400 text-xs">No</span>'}</td>
+          <td class="px-4 py-2.5 text-center"><span class="px-2 py-0.5 rounded text-xs font-bold ${s.rol==='ADMIN'?'bg-purple-100 text-purple-800':'bg-slate-100 text-slate-700'}">${esc(s.rol)}</span></td>
+          <td class="px-4 py-2.5 text-center font-mono text-xs font-bold">${esc(s.pin || '****')}</td>
+          <td class="px-4 py-2.5 text-center">${s.activa ? '<span class="text-emerald-600 font-bold text-xs">Activa</span>' : '<span class="text-rose-500 font-bold text-xs">Inactiva</span>'}</td>
+          <td class="px-4 py-2.5 text-right">
+            <button onclick="openModalSucursal('${esc(s.id)}')" class="px-3 py-1 rounded border border-slate-300 text-xs font-bold hover:bg-slate-100 cursor-pointer">Editar</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    async function guardarConfigGeneral() {
+      const cfg = {
+        nombreEmpresa: document.getElementById('cfg-empresa').value.trim(),
+        formatoImpresion: document.getElementById('cfg-impresion').value,
+        formatoNoPesable: document.getElementById('cfg-nopesable').value,
+        excelCatalogoId: document.getElementById('cfg-excel-id').value.trim()
+      };
+      showLoader('Guardando configuración en Drive...');
+      try {
+        await callServer('guardarConfiguracion', cfg);
+        state.config = { ...state.config, ...cfg };
+        document.getElementById('sidebar-empresa').textContent = state.config.nombreEmpresa;
+        document.getElementById('quick-print-format').value = state.config.formatoImpresion;
+        toast('Configuración guardada en Google Drive.', 'success');
+      } catch (e) {
+        toast('Error: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function openModalSucursal(id) {
+      const s = id ? state.sucursales.find(x => x.id === id) : null;
+      document.getElementById('ms-title').textContent = s ? `Editar ${s.nombre}` : 'Nueva Sucursal';
+      document.getElementById('ms-id').value = s ? s.id : '';
+      document.getElementById('ms-nombre').value = s ? s.nombre : '';
+      document.getElementById('ms-rol').value = s ? s.rol : 'SUCURSAL';
+      document.getElementById('ms-pin').value = s ? (s.pin || '') : '';
+      document.getElementById('ms-prod').checked = s ? !!s.esProduccion : false;
+      document.getElementById('ms-activa').checked = s ? !!s.activa : true;
+      document.getElementById('modal-sucursal').classList.remove('hidden');
+    }
+
+    async function guardarSucursalForm() {
+      const suc = {
+        id: document.getElementById('ms-id').value,
+        nombre: document.getElementById('ms-nombre').value.trim(),
+        rol: document.getElementById('ms-rol').value,
+        pin: document.getElementById('ms-pin').value.trim(),
+        esProduccion: document.getElementById('ms-prod').checked,
+        activa: document.getElementById('ms-activa').checked
+      };
+      if (!suc.nombre || !suc.pin) {
+        toast('Nombre y PIN son obligatorios.', 'warning');
+        return;
+      }
+      showLoader('Guardando sucursal...');
+      try {
+        await callServer('guardarSucursal', suc);
+        closeModal('modal-sucursal');
+        await refreshAllData(false);
+        initNuevoInterpaseSelectors();
+        initReportesDefaults();
+        renderConfigView();
+        toast('Sucursal guardada correctamente.', 'success');
+      } catch (e) {
+        toast('Error: ' + e.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // Iniciar al cargar la página
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>

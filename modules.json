@@ -1,0 +1,81 @@
+{
+  "suiteName": "Panel Administrativo",
+  "companyName": "Gestión Empresarial",
+  "version": "2.0.0",
+  "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
+  "hubPort": 48760,
+  "modules": [
+    {
+      "id": "tesoreria",
+      "name": "Tesorería y Caja",
+      "shortName": "Tesorería",
+      "icon": "cash",
+      "subtitle": "Ingresos, egresos, pagos de clientes a aprobar y cierres diarios de caja",
+      "accentColor": "#059669",
+      "port": 48767,
+      "type": "static-web",
+      "webDir": "modules/tesoreria/web",
+      "enabled": true
+    },
+    {
+      "id": "frigorifico-cuentas",
+      "name": "Frigorífico",
+      "shortName": "Frigorífico",
+      "icon": "box",
+      "subtitle": "Remitos, clientes, lista de precios, cobranzas y cartera de cheques",
+      "accentColor": "#be123c",
+      "port": 48766,
+      "type": "static-web",
+      "webDir": "modules/frigorifico-cuentas/web",
+      "enabled": true
+    },
+    {
+      "id": "auditoria-frigorifico",
+      "name": "Salidas y Auditoría",
+      "shortName": "Auditoría Frigo",
+      "icon": "audit",
+      "subtitle": "Parte diario de salidas del frigorífico y control de kilos contra ventas",
+      "accentColor": "#d97706",
+      "port": 48769,
+      "type": "static-web",
+      "webDir": "modules/auditoria-frigorifico/web",
+      "enabled": true
+    },
+    {
+      "id": "cuentas-mayoristas",
+      "name": "Cuentas Corrientes",
+      "shortName": "Cuentas Corrientes",
+      "icon": "ledger",
+      "subtitle": "Clientes mayoristas y reparto, comprobantes, pagos, cheques y reportes",
+      "accentColor": "#2563eb",
+      "port": 8765,
+      "type": "mayoristas",
+      "webDir": "modules/cuentas-mayoristas/web",
+      "enabled": true
+    },
+    {
+      "id": "empleados",
+      "name": "Personal y RRHH",
+      "shortName": "Empleados",
+      "icon": "users",
+      "subtitle": "Legajos, adelantos, bonos, horas extras, ausencias, tardanzas y mercadería",
+      "accentColor": "#7c3aed",
+      "port": 48768,
+      "type": "static-web",
+      "webDir": "modules/empleados/web",
+      "enabled": true
+    },
+    {
+      "id": "interpases",
+      "name": "Interpases",
+      "shortName": "Interpases",
+      "icon": "transfer",
+      "subtitle": "Consulta de movimientos entre sucursales, detalle y reportes descargables",
+      "accentColor": "#4f46e5",
+      "port": 48765,
+      "type": "interpases",
+      "webDir": "modules/interpases/web",
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+Hola Antigravity. Vengo de otra PC donde ya unimos 3 sistemas en "Panel Administrativo Unificado" (cada uno como módulo separado con su propia base de datos intacta).
+
+Leé primero el archivo `HANDOFF_OTRA_PC.md` y `modules.json` dentro de esta carpeta (`panel-administrativo-unificado`) para tener todo el contexto completo de la conversación anterior y de la arquitectura del sistema.
+
+Ahora quiero unir también el 4to sistema que tengo en esta PC como un módulo nuevo (Módulo 4) dentro del mismo "Panel Administrativo Unificado", cumpliendo estas reglas estrictas:
+1. NO borrar ni modificar ningún dato de ninguna de las bases de datos (ni de los 3 sistemas anteriores ni de este 4to sistema).
+2. Mantener cada módulo separado y cada base de datos 100% separada.
+3. Recompilar el instalador unificado (`compilar.ps1` -> `dist\Instalador-PanelAdministrativoUnificado.exe`) y verificar que los 4 módulos funcionen correctamente.
+
+El 4to sistema en esta PC está en: [PEGÁ ACÁ LA RUTA, CARPETA O ARCHIVO DEL 4TO SISTEMA, O DECIME SU NOMBRE]

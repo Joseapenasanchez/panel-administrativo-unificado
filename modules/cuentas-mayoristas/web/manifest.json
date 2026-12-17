@@ -1,0 +1,17 @@
+{
+  "name": "Cuentas Corrientes Mayoristas",
+  "short_name": "Mayoristas CC",
+  "description": "Control de cuentas corrientes de mayoristas con lectura de tiques por IA, pagos, cheques y reportes.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%232563eb'/%3E%3Cpath d='M130 160h252v40H130zm0 80h180v40H130zm0 80h220v40H130z' fill='white'/%3E%3Ccircle cx='370' cy='340' r='70' fill='%2310b981'/%3E%3Cpath d='M340 340l20 20 42-42' stroke='white' stroke-width='16' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

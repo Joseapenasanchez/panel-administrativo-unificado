@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace PanelAdministrativoUnificado
+{
+    /// <summary>
+    /// Servidor local del Hub de Inicio (puerto 48760).
+    /// Expone la pantalla de Inicio corporativa y la API local /api/suite/*.
+    /// </summary>
+    public class HubServer
+    {
+        private readonly string _hubDir;
+        private readonly SuiteConfig _config;
+        private readonly Func<object> _getSuiteInfo;
+        private readonly Action<string> _onOpenModule;
+        private readonly Action _onShowWindow;
+        private readonly Func<string> _onCheckMayoristasAlerts;
+        private readonly Func<string> _onRunMayoristasBackup;
+        private readonly Action _onOpenMayoristasBackups;
+        private readonly Func<UpdateCheckResult> _onCheckUpdate;
+        private readonly Func<string> _onApplyUpdate;
+
+        private TcpListener _listener;
+        private volatile bool _running;
+        private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
+
+        public int Port { get { return _config.hubPort; } }
+
+        public HubServer(
+            string hubDir,
+            SuiteConfig config,
+            Func<object> getSuiteInfo,
+            Action<string> onOpenModule,
+            Action onShowWindow,
+            Func<string> onCheckMayoristasAlerts,
+            Func<string> onRunMayoristasBackup,
+            Action onOpenMayoristasBackups,
+            Func<UpdateCheckResult> onCheckUpdate,
+            Func<string> onApplyUpdate)
+        {
+            _hubDir = Path.GetFullPath(hubDir);
+            _config = config;
+            _getSuiteInfo = getSuiteInfo;
+            _onOpenModule = onOpenModule;
+            _onShowWindow = onShowWindow;
+            _onCheckMayoristasAlerts = onCheckMayoristasAlerts;
+            _onRunMayoristasBackup = onRunMayoristasBackup;
+            _onOpenMayoristasBackups = onOpenMayoristasBackups;
+            _onCheckUpdate = onCheckUpdate;
+            _onApplyUpdate = onApplyUpdate;
+        }
+
+        public void Start()
+        {
+            if (_running) return;
+            try
+            {
+                _listener = new TcpListener(IPAddress.Loopback, _config.hubPort);
+                _listener.Start();
+                _running = true;
+                Thread t = new Thread(ServerLoop) { IsBackground = true };
+                t.Start();
+                SuiteLog.Write("HubServer listening on 127.0.0.1:" + _config.hubPort);
+            }
+            catch (Exception ex)
+            {
+                SuiteLog.Write("HubServer start error: " + ex.Message);
+            }
+        }
+
+        public void Stop()
+        {
+            _running = false;
+            try { if (_listener != null) _listener.Stop(); } catch { }
+        }
+
+        private void ServerLoop()
+        {
+            while (_running)
+            {
+                try
+                {
+                    TcpClient client = _listener.AcceptTcpClient();
+                    ThreadPool.QueueUserWorkItem(HandleClient, client);
+                }
+                catch
+                {
+                    if (!_running) break;
+                }
+            }
+        }
+
+        private void HandleClient(object state)
+        {
+            TcpClient client = (TcpClient)state;
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 10000;
+                    client.SendTimeout = 15000;
+                    using (NetworkStream ns = client.GetStream())
+                    {
+                        byte[] headerBuf = StaticModuleServer.ReadUntilDoubleCrlf(ns);
+                        if (headerBuf == null || headerBuf.Length == 0) return;
+
+                        string headerText = Encoding.UTF8.GetString(headerBuf);
+                        string[] lines = headerText.Split(new[] { "\r\n" }, StringSplitOptions.None);
+                        if (lines.Length == 0) return;
+                        string[] reqLine = lines[0].Split(' ');
+                        if (reqLine.Length < 2) return;
+
+                        string method = reqLine[0].ToUpperInvariant();
+                        string rawUrl = reqLine[1];
+                        int qIdx = rawUrl.IndexOf('?');
+                        string path = qIdx >= 0 ? rawUrl.Substring(0, qIdx) : rawUrl;
+                        path = Uri.UnescapeDataString(path);
+
+                        int contentLength = 0;
+                        for (int i = 1; i < lines.Length; i++)
+                        {
+                            int colon = lines[i].IndexOf(':');
+                            if (colon > 0)
+                            {
+                                string k = lines[i].Substring(0, colon).Trim();
+                                string v = lines[i].Substring(colon + 1).Trim();
+                                if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                                    int.TryParse(v, out contentLength);
+                            }
+                        }
+
+                        string bodyText = "";
+                        if (contentLength > 0 && contentLength < 2 * 1024 * 1024)
+                        {
+                            byte[] bodyBuf = new byte[contentLength];
+                            int totalRead = 0;
+                            while (totalRead < contentLength)
+                            {
+                                int r = ns.Read(bodyBuf, totalRead, contentLength - totalRead);
+                                if (r <= 0) break;
+                                totalRead += r;
+                            }
+                            bodyText = Encoding.UTF8.GetString(bodyBuf, 0, totalRead);
+                        }
+
+                        if (method == "OPTIONS")
+                        {
+                            StaticModuleServer.SendResponse(ns, 204, "No Content", "text/plain", new byte[0]);
+                            return;
+                        }
+
+                        if (path == "/api/suite/show-window" && method == "POST")
+                        {
+                            if (_onShowWindow != null) _onShowWindow();
+                            SendJson(ns, 200, new { ok = true });
+                            return;
+                        }
+
+                        if (path == "/api/suite/info")
+                        {
+                            object info = _getSuiteInfo != null ? _getSuiteInfo() : new { ok = true };
+                            SendJson(ns, 200, info);
+                            return;
+                        }
+
+                        if (path == "/api/suite/open-module" && method == "POST")
+                        {
+                            var payload = string.IsNullOrWhiteSpace(bodyText)
+                                ? null
+                                : _json.Deserialize<Dictionary<string, object>>(bodyText);
+                            string id = (payload != null && payload.ContainsKey("id") && payload["id"] != null)
+                                ? Convert.ToString(payload["id"])
+                                : "hub";
+                            if (_onOpenModule != null) _onOpenModule(id);
+                            SendJson(ns, 200, new { ok = true, module = id });
+                            return;
+                        }
+
+                        if (path == "/api/suite/check-alerts" && method == "POST")
+                        {
+                            string msg = _onCheckMayoristasAlerts != null ? _onCheckMayoristasAlerts() : "No disponible";
+                            SendJson(ns, 200, new { ok = true, message = msg });
+                            return;
+                        }
+
+                        if (path == "/api/suite/run-backup" && method == "POST")
+                        {
+                            string msg = _onRunMayoristasBackup != null ? _onRunMayoristasBackup() : "No disponible";
+                            SendJson(ns, 200, new { ok = true, message = msg });
+                            return;
+                        }
+
+                        if (path == "/api/suite/open-backups" && method == "POST")
+                        {
+                            if (_onOpenMayoristasBackups != null) _onOpenMayoristasBackups();
+                            SendJson(ns, 200, new { ok = true });
+                            return;
+                        }
+
+                        if (path == "/api/suite/check-update")
+                        {
+                            UpdateCheckResult u = _onCheckUpdate != null ? _onCheckUpdate() : new UpdateCheckResult { ok = false, message = "No configurado" };
+                            SendJson(ns, 200, u);
+                            return;
+                        }
+
+                        if (path == "/api/suite/apply-update" && method == "POST")
+                        {
+                            string msg = _onApplyUpdate != null ? _onApplyUpdate() : "No disponible";
+                            SendJson(ns, 200, new { ok = true, message = msg });
+                            return;
+                        }
+
+                        // Archivos estáticos del Hub
+                        if (path == "/" || string.IsNullOrEmpty(path)) path = "/index.html";
+                        string rel = path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                        string full = Path.GetFullPath(Path.Combine(_hubDir, rel));
+                        if (!full.StartsWith(_hubDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+                        {
+                            full = Path.Combine(_hubDir, "index.html");
+                        }
+                        byte[] bytes = File.ReadAllBytes(full);
+                        StaticModuleServer.SendResponse(ns, 200, "OK", StaticModuleServer.GetMimeType(full), bytes);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private void SendJson(NetworkStream ns, int status, object payload)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(_json.Serialize(payload));
+            StaticModuleServer.SendResponse(ns, status, status == 200 ? "OK" : "Error", "application/json; charset=utf-8", data);
+        }
+    }
+}

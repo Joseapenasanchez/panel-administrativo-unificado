@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tesorería y Caja</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    @media print {
+      .no-print { display: none !important; }
+      #print-area { display: block !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <div class="no-print max-w-7xl mx-auto px-6 py-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">Tesorería y Control de Caja</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Gestión de ingresos, egresos, cobros de clientes con aprobación y cierres diarios de caja</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openMovModal('ingreso')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          Registrar Ingreso
+        </button>
+        <button onclick="openMovModal('egreso')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>
+          Registrar Egreso
+        </button>
+        <button onclick="openCierreModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          Cierre de Caja
+        </button>
+      </div>
+    </header>
+
+    <!-- KPIs -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Saldo Actual en Caja (Efectivo)</div>
+        <div id="kpi-saldo" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
+        <div id="kpi-saldo-ini" class="text-[11px] text-slate-500 mt-1">Saldo inicial: $ 0,00</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Ingresos (Caja Abierta)</div>
+        <div id="kpi-ingresos" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">$ 0,00</div>
+        <div id="kpi-ing-count" class="text-[11px] text-slate-500 mt-1">0 movimientos</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Egresos (Caja Abierta)</div>
+        <div id="kpi-egresos" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">$ 0,00</div>
+        <div id="kpi-egr-count" class="text-[11px] text-slate-500 mt-1">0 movimientos</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Pagos a Clientes por Aprobar</div>
+        <div id="kpi-pend" class="text-2xl font-bold text-amber-600 mt-1 tabular-nums">0</div>
+        <div class="text-[11px] text-slate-500 mt-1">Esperando validación en destino</div>
+      </div>
+    </section>
+
+    <!-- Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
+        <button id="tab-caja" onclick="switchTab('caja')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Caja Abierta</button>
+        <button id="tab-pendientes" onclick="switchTab('pendientes')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Pagos a Cuentas Corrientes</button>
+        <button id="tab-cierres" onclick="switchTab('cierres')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Historial de Cierres</button>
+      </div>
+      <button onclick="printPlanilla(null)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">
+        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+        Imprimir Planilla Actual
+      </button>
+    </div>
+
+    <!-- Vista Caja Abierta -->
+    <section id="view-caja" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+            <tr>
+              <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+              <th class="px-4 py-3 text-left font-semibold">Tipo</th>
+              <th class="px-4 py-3 text-left font-semibold">Motivo / Cliente</th>
+              <th class="px-4 py-3 text-left font-semibold">Medio</th>
+              <th class="px-4 py-3 text-left font-semibold">Responsable</th>
+              <th class="px-4 py-3 text-right font-semibold">Monto</th>
+              <th class="px-4 py-3 text-right font-semibold">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="caja-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Vista Pagos Enviados a Frigorífico / Mayoristas -->
+    <section id="view-pendientes" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+            <tr>
+              <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+              <th class="px-4 py-3 text-left font-semibold">Módulo Destino</th>
+              <th class="px-4 py-3 text-left font-semibold">Cliente</th>
+              <th class="px-4 py-3 text-left font-semibold">Medio / Nota</th>
+              <th class="px-4 py-3 text-right font-semibold">Importe</th>
+              <th class="px-4 py-3 text-left font-semibold">Estado Aprobación</th>
+            </tr>
+          </thead>
+          <tbody id="pend-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Vista Historial Cierres -->
+    <section id="view-cierres" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+            <tr>
+              <th class="px-4 py-3 text-left font-semibold">Cierre N°</th>
+              <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+              <th class="px-4 py-3 text-right font-semibold">Saldo Inicial</th>
+              <th class="px-4 py-3 text-right font-semibold">Ingresos</th>
+              <th class="px-4 py-3 text-right font-semibold">Egresos</th>
+              <th class="px-4 py-3 text-right font-semibold">Saldo Final</th>
+              <th class="px-4 py-3 text-right font-semibold">Arqueo Real</th>
+              <th class="px-4 py-3 text-right font-semibold">Diferencia</th>
+              <th class="px-4 py-3 text-right font-semibold">Planilla</th>
+            </tr>
+          </thead>
+          <tbody id="cierres-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Movimiento -->
+  <div id="modal-mov" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form id="form-mov" onsubmit="saveMovimiento(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <h3 id="mov-modal-title" class="text-base font-bold text-slate-900">Registrar Movimiento</h3>
+        <button type="button" onclick="closeMovModal()" class="p-1 rounded-lg text-slate-400 hover:bg-slate-200">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-6 space-y-3.5 text-xs">
+        <input type="hidden" id="m-id" />
+        <input type="hidden" id="m-tipo" value="ingreso" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha</label>
+            <input type="date" id="m-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Medio</label>
+            <select id="m-medio" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
+              <option value="efectivo">Efectivo</option>
+              <option value="transferencia">Transferencia</option>
+              <option value="cheque">Cheque</option>
+              <option value="otro">Otro</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Categoría / Concepto</label>
+          <select id="m-categoria" onchange="onCategoriaChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+        </div>
+        <div id="m-cliente-wrap" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+          <label class="block font-bold text-amber-900">Seleccionar Cliente (se enviará aviso para aprobación)</label>
+          <select id="m-cliente-id" class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white"></select>
+          <p class="text-[11px] text-amber-800">El pago quedará registrado en Caja y aparecerá como pendiente en el módulo correspondiente hasta que sea aprobado.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Importe ($)</label>
+            <input type="number" step="0.01" min="0.01" id="m-monto" required placeholder="0.00" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Responsable</label>
+            <input type="text" id="m-resp" placeholder="Nombre" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Motivo / Detalle *</label>
+          <input type="text" id="m-motivo" required placeholder="Descripción clara del movimiento" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">N° Comprobante / Observaciones</label>
+          <input type="text" id="m-obs" placeholder="Opcional" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeMovModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal Cierre de Caja -->
+  <div id="modal-cierre" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="confirmarCierre(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Realizar Cierre de Caja</h3>
+        <button type="button" onclick="closeCierreModal()" class="p-1 rounded-lg text-slate-400 hover:bg-slate-200">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-6 space-y-3 text-xs">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5">
+          <div class="flex justify-between"><span class="text-slate-500">Saldo Inicial:</span><strong id="c-ini" class="tabular-nums">$ 0,00</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">+ Ingresos Efectivo:</span><strong id="c-ing" class="text-emerald-700 tabular-nums">$ 0,00</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">- Egresos Efectivo:</span><strong id="c-egr" class="text-rose-700 tabular-nums">$ 0,00</strong></div>
+          <div class="flex justify-between border-t border-slate-200 pt-1.5 text-sm"><span class="font-bold">Saldo Teórico Final:</span><strong id="c-teo" class="tabular-nums">$ 0,00</strong></div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Arqueo Real Contado ($)</label>
+          <input type="number" step="0.01" id="c-arqueo" required oninput="updateCierreDiff()" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
+        </div>
+        <div class="flex justify-between items-center px-3 py-2 rounded-lg bg-slate-100">
+          <span class="font-semibold text-slate-600">Diferencia:</span>
+          <strong id="c-diff" class="text-sm tabular-nums">$ 0,00</strong>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Responsable del Cierre</label>
+          <input type="text" id="c-resp" required placeholder="Nombre del cajero / administrador" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
+          <textarea id="c-obs" rows="2" class="w-full px-3 py-2 rounded-lg border border-slate-300"></textarea>
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeCierreModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Cerrar Caja e Imprimir</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Área Imprimible A4 -->
+  <div id="print-area" class="hidden p-8 bg-white text-slate-900"></div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      'https://poapdyxqowccorwlenkn.supabase.co',
+      'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
+    );
+
+    const CATS_ING = [
+      { id: 'pago_cliente_frigorifico', label: 'Pago de Cliente — Frigorífico' },
+      { id: 'pago_cliente_mayoristas', label: 'Pago de Cliente — Cuentas Corrientes' },
+      { id: 'venta_contado', label: 'Venta Contado / Mostrador' },
+      { id: 'aporte_caja', label: 'Ingreso / Aporte a Caja' },
+      { id: 'otro', label: 'Otros Ingresos' }
+    ];
+    const CATS_EGR = [
+      { id: 'gasto_operativo', label: 'Gasto Operativo' },
+      { id: 'pago_proveedor', label: 'Pago a Proveedor' },
+      { id: 'adelanto_empleado', label: 'Adelanto / Pago a Personal' },
+      { id: 'retiro_socios', label: 'Retiro de Socios' },
+      { id: 'deposito_bancario', label: 'Depósito Bancario' },
+      { id: 'otro', label: 'Otros Egresos' }
+    ];
+
+    let allMovs = [];
+    let allCierres = [];
+    let allPendientes = [];
+    let frigoClients = [];
+    let mayClients = [];
+    let lastSaldoInicial = 0;
+    let currentTeorico = 0;
+
+    const todayISO = () => new Date().toISOString().slice(0, 10);
+    const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+    function switchTab(t) {
+      ['caja', 'pendientes', 'cierres'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
+        document.getElementById('tab-' + k).className = k === t
+          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white'
+          : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
+      });
+    }
+
+    async function loadAll() {
+      const [movR, cieR, pendR, fcR, mcR] = await Promise.all([
+        sb.from('tesoreria_movimientos').select('*').eq('anulado', false).order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(800),
+        sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(100),
+        sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
+        sb.from('clients').select('id,name').eq('is_active', true).order('name'),
+        sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre')
+      ]);
+      allMovs = movR.data || [];
+      allCierres = cieR.data || [];
+      allPendientes = pendR.data || [];
+      frigoClients = fcR.data || [];
+      mayClients = mcR.data || [];
+      lastSaldoInicial = allCierres.length > 0 ? Number(allCierres[0].arqueo_real || 0) : 0;
+      renderAll();
+    }
+
+    function getOpenMovs() {
+      return allMovs.filter(m => !m.cierre_id);
+    }
+
+    function renderAll() {
+      const open = getOpenMovs();
+      let ingEf = 0, egrEf = 0, ingTot = 0, egrTot = 0, ingCnt = 0, egrCnt = 0;
+      open.forEach(m => {
+        const amt = Number(m.monto || 0);
+        if (m.tipo === 'ingreso') { ingTot += amt; ingCnt++; if (m.medio_pago === 'efectivo') ingEf += amt; }
+        else { egrTot += amt; egrCnt++; if (m.medio_pago === 'efectivo') egrEf += amt; }
+      });
+      currentTeorico = lastSaldoInicial + ingEf - egrEf;
+
+      document.getElementById('kpi-saldo').textContent = fmtMoney(currentTeorico);
+      document.getElementById('kpi-saldo-ini').textContent = 'Saldo inicial: ' + fmtMoney(lastSaldoInicial);
+      document.getElementById('kpi-ingresos').textContent = fmtMoney(ingTot);
+      document.getElementById('kpi-ing-count').textContent = ingCnt + ' movimientos';
+      document.getElementById('kpi-egresos').textContent = fmtMoney(egrTot);
+      document.getElementById('kpi-egr-count').textContent = egrCnt + ' movimientos';
+      document.getElementById('kpi-pend').textContent = allPendientes.filter(p => p.status === 'pendiente').length;
+
+      // Tabla caja abierta
+      const tb = document.getElementById('caja-tbody');
+      if (!open.length) {
+        tb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No hay movimientos registrados en la caja abierta.</td></tr>';
+      } else {
+        tb.innerHTML = open.map(m => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(m.fecha)}</td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${m.tipo === 'ingreso' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
+                ${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
+              </span>
+            </td>
+            <td class="px-4 py-3">
+              <div class="font-semibold text-slate-900">${esc(m.motivo)}</div>
+              ${m.cliente_nombre ? `<div class="text-[11px] text-indigo-700 font-medium">Cliente (${m.cliente_modulo === 'frigorifico' ? 'Frigorífico' : 'Cuentas Corrientes'}): ${esc(m.cliente_nombre)}</div>` : ''}
+              ${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}
+            </td>
+            <td class="px-4 py-3 uppercase text-[11px] font-semibold text-slate-600">${esc(m.medio_pago)}</td>
+            <td class="px-4 py-3 text-slate-600">${esc(m.responsable || '-')}</td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums ${m.tipo === 'ingreso' ? 'text-emerald-700' : 'text-rose-700'}">
+              ${m.tipo === 'ingreso' ? '+' : '-'}${fmtMoney(m.monto)}
+            </td>
+            <td class="px-4 py-3 text-right whitespace-nowrap">
+              <button onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      // Tabla pendientes
+      const ptb = document.getElementById('pend-tbody');
+      if (!allPendientes.length) {
+        ptb.innerHTML = '<tr><td colspan="6" class="px-4 py-10 text-center text-slate-400">No hay pagos de clientes enviados a aprobación.</td></tr>';
+      } else {
+        ptb.innerHTML = allPendientes.map(p => {
+          const stCls = p.status === 'aprobado' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (p.status === 'rechazado' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200');
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(p.payment_date)}</td>
+              <td class="px-4 py-3 font-semibold text-slate-800">${p.target_module === 'frigorifico' ? 'Frigorífico' : 'Cuentas Corrientes'}</td>
+              <td class="px-4 py-3 font-semibold text-slate-900">${esc(p.client_name)}</td>
+              <td class="px-4 py-3 text-xs text-slate-600">${esc((p.method || '').toUpperCase())}${p.notes ? ' · ' + esc(p.notes) : ''}</td>
+              <td class="px-4 py-3 text-right font-bold text-emerald-700 tabular-nums">${fmtMoney(p.amount)}</td>
+              <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${stCls}">${p.status.toUpperCase()}</span></td>
+            </tr>`;
+        }).join('');
+      }
+
+      // Tabla cierres
+      const ctb = document.getElementById('cierres-tbody');
+      if (!allCierres.length) {
+        ctb.innerHTML = '<tr><td colspan="9" class="px-4 py-10 text-center text-slate-400">Aún no se realizaron cierres de caja.</td></tr>';
+      } else {
+        ctb.innerHTML = allCierres.map(c => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-mono font-bold">#${c.numero_cierre}</td>
+            <td class="px-4 py-3 text-slate-600">${esc(c.fecha)}</td>
+            <td class="px-4 py-3 text-right tabular-nums">${fmtMoney(c.saldo_inicial)}</td>
+            <td class="px-4 py-3 text-right text-emerald-700 font-semibold tabular-nums">${fmtMoney(c.total_ingresos)}</td>
+            <td class="px-4 py-3 text-right text-rose-700 font-semibold tabular-nums">${fmtMoney(c.total_egresos)}</td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtMoney(c.saldo_teorico)}</td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtMoney(c.arqueo_real)}</td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums ${Number(c.diferencia) === 0 ? 'text-emerald-700' : 'text-amber-700'}">${fmtMoney(c.diferencia)}</td>
+            <td class="px-4 py-3 text-right">
+              <button onclick="printPlanilla('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Imprimir</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function openMovModal(tipo) {
+      document.getElementById('m-id').value = '';
+      document.getElementById('m-tipo').value = tipo;
+      document.getElementById('m-fecha').value = todayISO();
+      document.getElementById('m-medio').value = 'efectivo';
+      document.getElementById('m-monto').value = '';
+      document.getElementById('m-motivo').value = '';
+      document.getElementById('m-obs').value = '';
+      document.getElementById('mov-modal-title').textContent = tipo === 'ingreso' ? 'Registrar Ingreso en Caja' : 'Registrar Egreso de Caja';
+
+      const sel = document.getElementById('m-categoria');
+      const cats = tipo === 'ingreso' ? CATS_ING : CATS_EGR;
+      sel.innerHTML = cats.map(c => `<option value="${c.id}">${c.label}</option>`).join('');
+      onCategoriaChange();
+      document.getElementById('modal-mov').classList.remove('hidden');
+    }
+
+    function closeMovModal() {
+      document.getElementById('modal-mov').classList.add('hidden');
+    }
+
+    function onCategoriaChange() {
+      const cat = document.getElementById('m-categoria').value;
+      const wrap = document.getElementById('m-cliente-wrap');
+      const sel = document.getElementById('m-cliente-id');
+      if (cat === 'pago_cliente_frigorifico') {
+        wrap.classList.remove('hidden');
+        sel.innerHTML = '<option value="">Seleccionar cliente de Frigorífico...</option>' +
+          frigoClients.map(c => `<option value="${c.id}" data-name="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+        document.getElementById('m-motivo').value = 'Pago cuenta corriente Frigorífico';
+      } else if (cat === 'pago_cliente_mayoristas') {
+        wrap.classList.remove('hidden');
+        sel.innerHTML = '<option value="">Seleccionar cliente de Cuentas Corrientes...</option>' +
+          mayClients.map(c => `<option value="${c.client_id}" data-name="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('');
+        document.getElementById('m-motivo').value = 'Pago cuenta corriente Mayoristas';
+      } else {
+        wrap.classList.add('hidden');
+      }
+    }
+
+    async function saveMovimiento(e) {
+      e.preventDefault();
+      const tipo = document.getElementById('m-tipo').value;
+      const cat = document.getElementById('m-categoria').value;
+      const fecha = document.getElementById('m-fecha').value;
+      const medio = document.getElementById('m-medio').value;
+      const monto = Number(document.getElementById('m-monto').value);
+      const motivo = document.getElementById('m-motivo').value.trim();
+      const resp = document.getElementById('m-resp').value.trim() || null;
+      const obs = document.getElementById('m-obs').value.trim() || null;
+
+      let clienteModulo = null, clienteId = null, clienteNombre = null;
+      if (cat === 'pago_cliente_frigorifico' || cat === 'pago_cliente_mayoristas') {
+        const cSel = document.getElementById('m-cliente-id');
+        clienteId = cSel.value;
+        if (!clienteId) { alert('Seleccione el cliente que realiza el pago.'); return; }
+        clienteNombre = cSel.options[cSel.selectedIndex].dataset.name || cSel.options[cSel.selectedIndex].text;
+        clienteModulo = cat === 'pago_cliente_frigorifico' ? 'frigorifico' : 'mayoristas';
+      }
+
+      const { data: mov, error } = await sb.from('tesoreria_movimientos').insert({
+        fecha, tipo, categoria: cat, medio_pago: medio, monto, motivo,
+        cliente_modulo: clienteModulo, cliente_id: clienteId, cliente_nombre: clienteNombre,
+        responsable: resp, observaciones: obs
+      }).select().single();
+
+      if (error) { alert('Error: ' + error.message); return; }
+
+      if (clienteModulo && clienteId && mov) {
+        await sb.from('tesoreria_pagos_pendientes').insert({
+          tesoreria_movimiento_id: mov.id,
+          target_module: clienteModulo,
+          client_id: clienteId,
+          client_name: clienteNombre,
+          payment_date: fecha,
+          method: medio,
+          amount: monto,
+          notes: obs || motivo,
+          status: 'pendiente'
+        });
+      }
+
+      closeMovModal();
+      await loadAll();
+    }
+
+    async function anularMov(id) {
+      if (!confirm('¿Anular este movimiento de caja?')) return;
+      await sb.from('tesoreria_movimientos').update({ anulado: true }).eq('id', id);
+      await loadAll();
+    }
+
+    function openCierreModal() {
+      const open = getOpenMovs();
+      let ingEf = 0, egrEf = 0;
+      open.forEach(m => {
+        if (m.medio_pago !== 'efectivo') return;
+        if (m.tipo === 'ingreso') ingEf += Number(m.monto); else egrEf += Number(m.monto);
+      });
+      currentTeorico = lastSaldoInicial + ingEf - egrEf;
+      document.getElementById('c-ini').textContent = fmtMoney(lastSaldoInicial);
+      document.getElementById('c-ing').textContent = fmtMoney(ingEf);
+      document.getElementById('c-egr').textContent = fmtMoney(egrEf);
+      document.getElementById('c-teo').textContent = fmtMoney(currentTeorico);
+      document.getElementById('c-arqueo').value = currentTeorico.toFixed(2);
+      document.getElementById('c-resp').value = '';
+      document.getElementById('c-obs').value = '';
+      updateCierreDiff();
+      document.getElementById('modal-cierre').classList.remove('hidden');
+    }
+
+    function closeCierreModal() {
+      document.getElementById('modal-cierre').classList.add('hidden');
+    }
+
+    function updateCierreDiff() {
+      const ar = Number(document.getElementById('c-arqueo').value || 0);
+      const diff = ar - currentTeorico;
+      document.getElementById('c-diff').textContent = fmtMoney(diff);
+    }
+
+    async function confirmarCierre(e) {
+      e.preventDefault();
+      const open = getOpenMovs();
+      let ingEf = 0, egrEf = 0;
+      open.forEach(m => {
+        if (m.medio_pago !== 'efectivo') return;
+        if (m.tipo === 'ingreso') ingEf += Number(m.monto); else egrEf += Number(m.monto);
+      });
+      const arqueo = Number(document.getElementById('c-arqueo').value || 0);
+      const diff = Number((arqueo - currentTeorico).toFixed(2));
+      const resp = document.getElementById('c-resp').value.trim();
+      const obs = document.getElementById('c-obs').value.trim() || null;
+
+      const { data: cierre, error } = await sb.from('tesoreria_cierres').insert({
+        fecha: todayISO(),
+        saldo_inicial: lastSaldoInicial,
+        total_ingresos: ingEf,
+        total_egresos: egrEf,
+        saldo_teorico: currentTeorico,
+        arqueo_real: arqueo,
+        diferencia: diff,
+        responsable: resp,
+        observaciones: obs
+      }).select().single();
+
+      if (error) { alert('Error: ' + error.message); return; }
+
+      if (open.length > 0) {
+        const ids = open.map(m => m.id);
+        await sb.from('tesoreria_movimientos').update({ cierre_id: cierre.id }).in('id', ids);
+      }
+
+      closeCierreModal();
+      await loadAll();
+      printPlanilla(cierre.id);
+    }
+
+    function printPlanilla(cierreId) {
+      let cierre = cierreId ? allCierres.find(c => c.id === cierreId) : null;
+      let movs = cierreId ? allMovs.filter(m => m.cierre_id === cierreId) : getOpenMovs();
+      let sIni = cierre ? Number(cierre.saldo_inicial) : lastSaldoInicial;
+      let ing = movs.filter(m => m.tipo === 'ingreso');
+      let egr = movs.filter(m => m.tipo === 'egreso');
+      let totIng = ing.reduce((a, b) => a + Number(b.monto), 0);
+      let totEgr = egr.reduce((a, b) => a + Number(b.monto), 0);
+      let sFin = cierre ? Number(cierre.saldo_teorico) : (sIni + totIng - totEgr);
+
+      const el = document.getElementById('print-area');
+      el.innerHTML = `
+        <div class="max-w-3xl mx-auto space-y-5 text-xs">
+          <div class="flex justify-between items-start border-b-2 border-slate-900 pb-3">
+            <div>
+              <h1 class="text-lg font-bold">PLANILLA DE TESORERÍA Y CIERRE DE CAJA</h1>
+              <p class="text-slate-600">${cierre ? 'Cierre N° ' + cierre.numero_cierre + ' · Fecha: ' + cierre.fecha : 'Caja Abierta (Parcial) · ' + todayISO()}</p>
+            </div>
+            <div class="text-right">
+              <div><strong>Responsable:</strong> ${esc(cierre?.responsable || 'Administración')}</div>
+              <div class="text-slate-500">Emitido: ${new Date().toLocaleString('es-AR')}</div>
+            </div>
+          </div>
+
+          <div>
+            <h2 class="font-bold uppercase text-slate-700 mb-1.5">Ingresos (${ing.length})</h2>
+            <table class="w-full border-collapse border border-slate-300">
+              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Motivo / Cliente</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+              <tbody>
+                ${ing.length ? ing.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1">${esc(m.motivo)}${m.cliente_nombre ? ' (' + esc(m.cliente_nombre) + ')' : ''}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="4" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin ingresos</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <h2 class="font-bold uppercase text-slate-700 mb-1.5">Egresos (${egr.length})</h2>
+            <table class="w-full border-collapse border border-slate-300">
+              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Motivo / Detalle</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+              <tbody>
+                ${egr.length ? egr.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1">${esc(m.motivo)}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="4" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin egresos</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="border-2 border-slate-900 rounded-lg p-4 space-y-1.5 text-sm">
+            <div class="flex justify-between"><span>Saldo Inicial:</span><strong>${fmtMoney(sIni)}</strong></div>
+            <div class="flex justify-between"><span>Total Ingresos:</span><strong>+ ${fmtMoney(totIng)}</strong></div>
+            <div class="flex justify-between"><span>Total Egresos:</span><strong>- ${fmtMoney(totEgr)}</strong></div>
+            <div class="flex justify-between border-t border-slate-300 pt-1.5 text-base"><span>SALDO FINAL RESULTANTE:</span><strong>${fmtMoney(sFin)}</strong></div>
+            ${cierre ? `<div class="flex justify-between"><span>Arqueo Real Contado:</span><strong>${fmtMoney(cierre.arqueo_real)}</strong></div><div class="flex justify-between"><span>Diferencia:</span><strong>${fmtMoney(cierre.diferencia)}</strong></div>` : ''}
+          </div>
+
+          <div class="pt-10 grid grid-cols-2 gap-12 text-center">
+            <div class="border-t border-slate-400 pt-2">Firma Responsable de Caja</div>
+            <div class="border-t border-slate-400 pt-2">Firma Administración / Control</div>
+          </div>
+        </div>
+      `;
+      window.print();
+    }
+
+    loadAll();
+    setInterval(loadAll, 15000);
+  </script>
+</body>
+</html>

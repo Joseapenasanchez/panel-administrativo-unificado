@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal y Liquidaciones</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <div class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">Personal y Liquidaciones</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Legajos, adelantos, bonos, horas extras, ausencias, tardanzas, mercadería y liquidación de haberes</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="month" id="periodo-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
+        <button onclick="openNovModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white shadow-sm">
+          + Registrar Novedad
+        </button>
+        <button onclick="openEmpModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
+          + Nuevo Empleado
+        </button>
+      </div>
+    </header>
+
+    <!-- KPIs del Período -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Personal Activo</div>
+        <div id="kpi-emps" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Adelantos + Mercadería</div>
+        <div id="kpi-desc" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">$ 0,00</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Bonos + Horas Extras</div>
+        <div id="kpi-extras" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">$ 0,00</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Neto Estimado Período</div>
+        <div id="kpi-neto" class="text-2xl font-bold text-violet-700 mt-1 tabular-nums">$ 0,00</div>
+      </div>
+    </section>
+
+    <!-- Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
+        <button id="tab-resumen" onclick="switchTab('resumen')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Liquidación del Período</button>
+        <button id="tab-novedades" onclick="switchTab('novedades')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Novedades</button>
+        <button id="tab-nomina" onclick="switchTab('nomina')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Nómina</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="exportPlanillaExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">Exportar Excel</button>
+        <button onclick="exportPlanillaPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">Planilla PDF</button>
+      </div>
+    </div>
+
+    <!-- Vista Liquidación del Período -->
+    <section id="view-resumen" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+            <tr>
+              <th class="px-4 py-3 text-left font-semibold">Empleado</th>
+              <th class="px-4 py-3 text-right font-semibold">Sueldo Base</th>
+              <th class="px-4 py-3 text-right font-semibold">Bonos / Extras</th>
+              <th class="px-4 py-3 text-right font-semibold">Adelantos</th>
+              <th class="px-4 py-3 text-right font-semibold">Mercadería</th>
+              <th class="px-4 py-3 text-right font-semibold">Otros Desc.</th>
+              <th class="px-4 py-3 text-center font-semibold">Aus. / Tard.</th>
+              <th class="px-4 py-3 text-right font-semibold">Neto a Pagar</th>
+              <th class="px-4 py-3 text-right font-semibold">Recibo</th>
+            </tr>
+          </thead>
+          <tbody id="resumen-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Vista Novedades -->
+    <section id="view-novedades" class="hidden space-y-3">
+      <div class="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap gap-3">
+        <select id="f-nov-emp" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"></select>
+        <select id="f-nov-tipo" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+          <option value="">Todos los tipos</option>
+          <option value="adelanto">Adelanto</option>
+          <option value="bono">Bono</option>
+          <option value="hora_extra">Horas Extras</option>
+          <option value="ausencia">Ausencia</option>
+          <option value="tardanza">Tardanza</option>
+          <option value="mercaderia">Mercadería</option>
+          <option value="descuento">Descuento</option>
+        </select>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-3 text-left font-semibold">Empleado</th>
+                <th class="px-4 py-3 text-left font-semibold">Tipo</th>
+                <th class="px-4 py-3 text-left font-semibold">Detalle</th>
+                <th class="px-4 py-3 text-right font-semibold">Cant.</th>
+                <th class="px-4 py-3 text-right font-semibold">Monto</th>
+                <th class="px-4 py-3 text-right font-semibold">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="nov-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vista Nómina -->
+    <section id="view-nomina" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+            <tr>
+              <th class="px-4 py-3 text-left font-semibold">Apellido y Nombre</th>
+              <th class="px-4 py-3 text-left font-semibold">DNI / CUIL</th>
+              <th class="px-4 py-3 text-left font-semibold">Puesto / Sector</th>
+              <th class="px-4 py-3 text-right font-semibold">Sueldo Base</th>
+              <th class="px-4 py-3 text-right font-semibold">Valor Hora Extra</th>
+              <th class="px-4 py-3 text-center font-semibold">Estado</th>
+              <th class="px-4 py-3 text-right font-semibold">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="nomina-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Empleado -->
+  <div id="modal-emp" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="saveEmpleado(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <h3 id="emp-title" class="text-base font-bold text-slate-900">Empleado</h3>
+        <button type="button" onclick="closeEmpModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <div class="p-6 grid grid-cols-2 gap-3 text-xs">
+        <input type="hidden" id="e-id" />
+        <div><label class="block font-semibold text-slate-600 mb-1">Nombre *</label><input type="text" id="e-nombre" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Apellido *</label><input type="text" id="e-apellido" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">DNI</label><input type="text" id="e-dni" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">CUIL</label><input type="text" id="e-cuil" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Puesto</label><input type="text" id="e-puesto" placeholder="Ej: Carnicero / Chofer" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Sector</label><input type="text" id="e-sector" placeholder="Frigorífico / Reparto / Sucursal" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Sueldo Base ($)</label><input type="number" step="0.01" min="0" id="e-sueldo" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Valor Hora Extra ($)</label><input type="number" step="0.01" min="0" id="e-vhe" value="0" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Fecha Ingreso</label><input type="date" id="e-ingreso" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Teléfono</label><input type="text" id="e-tel" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div class="col-span-2"><label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="e-activo" checked class="w-4 h-4" /> Empleado activo</label></div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeEmpModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal Novedad -->
+  <div id="modal-nov" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="saveNovedad(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Registrar Novedad de Personal</h3>
+        <button type="button" onclick="closeNovModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <div class="p-6 space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Empleado *</label>
+          <select id="n-emp" required onchange="autoCalcExtra()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Tipo *</label>
+            <select id="n-tipo" onchange="onNovTipoChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
+              <option value="adelanto">Adelanto de Sueldo (Resta)</option>
+              <option value="mercaderia">Retiro de Mercadería (Resta)</option>
+              <option value="bono">Bono / Premio (Suma)</option>
+              <option value="hora_extra">Horas Extras (Suma)</option>
+              <option value="ausencia">Ausencia (Inasistencia)</option>
+              <option value="tardanza">Tardanza (Minutos)</option>
+              <option value="descuento">Descuento / Otros (Resta)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
+            <input type="date" id="n-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Cantidad</label>
+            <input type="number" step="0.5" min="0" id="n-cant" value="1" oninput="autoCalcExtra()" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Unidad</label>
+            <input type="text" id="n-uni" value="u" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Importe ($)</label>
+            <input type="number" step="0.01" min="0" id="n-monto" value="0" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Detalle / Motivo *</label>
+          <input type="text" id="n-desc" required placeholder="Ej: Adelanto quincena / 3 hs extras cámara / Retiro 4 kg asado" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeNovModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white">Guardar Novedad</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      'https://poapdyxqowccorwlenkn.supabase.co',
+      'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
+    );
+
+    const TIPO_META = {
+      adelanto: { label: 'Adelanto', signo: 'resta', uni: 'u', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+      mercaderia: { label: 'Mercadería', signo: 'resta', uni: 'kg', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+      bono: { label: 'Bono', signo: 'suma', uni: 'u', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      hora_extra: { label: 'Horas Extras', signo: 'suma', uni: 'hs', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+      ausencia: { label: 'Ausencia', signo: 'resta', uni: 'dias', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+      tardanza: { label: 'Tardanza', signo: 'informativo', uni: 'min', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+      descuento: { label: 'Descuento', signo: 'resta', uni: 'u', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+    };
+
+    let empleados = [];
+    let novedades = [];
+
+    const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const todayISO = () => new Date().toISOString().slice(0, 10);
+
+    document.getElementById('periodo-global').value = todayISO().slice(0, 7);
+
+    function switchTab(t) {
+      ['resumen', 'novedades', 'nomina'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
+        document.getElementById('tab-' + k).className = k === t
+          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white'
+          : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
+      });
+    }
+
+    async function loadAll() {
+      const [eR, nR] = await Promise.all([
+        sb.from('rrhh_empleados').select('*').order('apellido').order('nombre'),
+        sb.from('rrhh_novedades').select('*').neq('estado', 'anulado').order('fecha', { ascending: false }).limit(1000)
+      ]);
+      empleados = eR.data || [];
+      novedades = nR.data || [];
+
+      const fSel = document.getElementById('f-nov-emp');
+      const prev = fSel.value;
+      fSel.innerHTML = '<option value="">Todos los empleados</option>' + empleados.map(e => `<option value="${e.id}">${esc(e.apellido)}, ${esc(e.nombre)}</option>`).join('');
+      fSel.value = prev;
+      renderAll();
+    }
+
+    function computeLiquidaciones() {
+      const periodo = document.getElementById('periodo-global').value;
+      const novPeriodo = novedades.filter(n => n.periodo === periodo);
+      return empleados.filter(e => e.activo).map(e => {
+        const mine = novPeriodo.filter(n => n.empleado_id === e.id);
+        let bonos = 0, extras = 0, adelantos = 0, merc = 0, otrosDesc = 0, aus = 0, tard = 0;
+        mine.forEach(n => {
+          const m = Number(n.monto || 0);
+          if (n.tipo === 'bono') bonos += m;
+          else if (n.tipo === 'hora_extra') extras += m;
+          else if (n.tipo === 'adelanto') adelantos += m;
+          else if (n.tipo === 'mercaderia') merc += m;
+          else if (n.tipo === 'ausencia') { aus += Number(n.cantidad || 1); otrosDesc += m; }
+          else if (n.tipo === 'tardanza') { tard += Number(n.cantidad || 0); otrosDesc += m; }
+          else if (n.tipo === 'descuento') otrosDesc += m;
+        });
+        const base = Number(e.sueldo_base || 0);
+        const neto = base + bonos + extras - adelantos - merc - otrosDesc;
+        return { emp: e, base, bonos, extras, adelantos, merc, otrosDesc, aus, tard, neto, mine };
+      });
+    }
+
+    function renderAll() {
+      const periodo = document.getElementById('periodo-global').value;
+      const liqs = computeLiquidaciones();
+      window._currentLiqs = liqs;
+
+      document.getElementById('kpi-emps').textContent = liqs.length;
+      document.getElementById('kpi-desc').textContent = fmtMoney(liqs.reduce((a, b) => a + b.adelantos + b.merc, 0));
+      document.getElementById('kpi-extras').textContent = fmtMoney(liqs.reduce((a, b) => a + b.bonos + b.extras, 0));
+      document.getElementById('kpi-neto').textContent = fmtMoney(liqs.reduce((a, b) => a + b.neto, 0));
+
+      // Resumen
+      const rtb = document.getElementById('resumen-tbody');
+      if (!liqs.length) {
+        rtb.innerHTML = '<tr><td colspan="9" class="px-4 py-10 text-center text-slate-400">Agregue empleados en la nómina para comenzar a liquidar.</td></tr>';
+      } else {
+        rtb.innerHTML = liqs.map((l, idx) => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3"><div class="font-semibold text-slate-900">${esc(l.emp.apellido)}, ${esc(l.emp.nombre)}</div><div class="text-[11px] text-slate-400">${esc(l.emp.puesto || l.emp.sector || '')}</div></td>
+            <td class="px-4 py-3 text-right tabular-nums">${fmtMoney(l.base)}</td>
+            <td class="px-4 py-3 text-right text-emerald-700 font-semibold tabular-nums">+${fmtMoney(l.bonos + l.extras)}</td>
+            <td class="px-4 py-3 text-right text-rose-700 tabular-nums">-${fmtMoney(l.adelantos)}</td>
+            <td class="px-4 py-3 text-right text-orange-700 tabular-nums">-${fmtMoney(l.merc)}</td>
+            <td class="px-4 py-3 text-right text-slate-600 tabular-nums">-${fmtMoney(l.otrosDesc)}</td>
+            <td class="px-4 py-3 text-center text-xs text-slate-600">${l.aus} d · ${l.tard} m</td>
+            <td class="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">${fmtMoney(l.neto)}</td>
+            <td class="px-4 py-3 text-right">
+              <button onclick="exportReciboPdf(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-violet-700">Recibo PDF</button>
+            </td>
+          </tr>`).join('');
+      }
+
+      // Novedades
+      const fEmp = document.getElementById('f-nov-emp').value;
+      const fTipo = document.getElementById('f-nov-tipo').value;
+      const empMap = {};
+      empleados.forEach(e => empMap[e.id] = `${e.apellido}, ${e.nombre}`);
+      const filtNov = novedades.filter(n => n.periodo === periodo && (!fEmp || n.empleado_id === fEmp) && (!fTipo || n.tipo === fTipo));
+      const ntb = document.getElementById('nov-tbody');
+      if (!filtNov.length) {
+        ntb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">Sin novedades registradas para este período.</td></tr>';
+      } else {
+        ntb.innerHTML = filtNov.map(n => {
+          const meta = TIPO_META[n.tipo] || { label: n.tipo, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(n.fecha)}</td>
+              <td class="px-4 py-3 font-semibold text-slate-900">${esc(empMap[n.empleado_id] || '-')}</td>
+              <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.cls}">${meta.label}</span></td>
+              <td class="px-4 py-3 text-slate-700">${esc(n.descripcion)}</td>
+              <td class="px-4 py-3 text-right tabular-nums text-slate-600">${n.cantidad} ${esc(n.unidad || '')}</td>
+              <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtMoney(n.monto)}</td>
+              <td class="px-4 py-3 text-right"><button onclick="anularNov('${n.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700">Anular</button></td>
+            </tr>`;
+        }).join('');
+      }
+
+      // Nómina
+      const mtb = document.getElementById('nomina-tbody');
+      mtb.innerHTML = empleados.map(e => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-3 font-semibold text-slate-900">${esc(e.apellido)}, ${esc(e.nombre)}</td>
+          <td class="px-4 py-3 text-slate-600">${esc(e.dni || '-')} ${e.cuil ? '· ' + esc(e.cuil) : ''}</td>
+          <td class="px-4 py-3 text-slate-600">${esc(e.puesto || '-')} · ${esc(e.sector || '-')}</td>
+          <td class="px-4 py-3 text-right font-semibold tabular-nums">${fmtMoney(e.sueldo_base)}</td>
+          <td class="px-4 py-3 text-right tabular-nums text-slate-600">${fmtMoney(e.valor_hora_extra)}</td>
+          <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${e.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'}">${e.activo ? 'Activo' : 'Inactivo'}</span></td>
+          <td class="px-4 py-3 text-right"><button onclick="openEmpModal('${e.id}')" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100">Editar</button></td>
+        </tr>`).join('');
+    }
+
+    function openEmpModal(id) {
+      const emp = id ? empleados.find(x => x.id === id) : null;
+      document.getElementById('emp-title').textContent = emp ? 'Editar Empleado' : 'Nuevo Empleado';
+      document.getElementById('e-id').value = emp?.id || '';
+      document.getElementById('e-nombre').value = emp?.nombre || '';
+      document.getElementById('e-apellido').value = emp?.apellido || '';
+      document.getElementById('e-dni').value = emp?.dni || '';
+      document.getElementById('e-cuil').value = emp?.cuil || '';
+      document.getElementById('e-puesto').value = emp?.puesto || '';
+      document.getElementById('e-sector').value = emp?.sector || '';
+      document.getElementById('e-sueldo').value = emp?.sueldo_base ?? '';
+      document.getElementById('e-vhe').value = emp?.valor_hora_extra ?? 0;
+      document.getElementById('e-ingreso').value = emp?.fecha_ingreso || '';
+      document.getElementById('e-tel').value = emp?.telefono || '';
+      document.getElementById('e-activo').checked = emp ? emp.activo !== false : true;
+      document.getElementById('modal-emp').classList.remove('hidden');
+    }
+    function closeEmpModal() { document.getElementById('modal-emp').classList.add('hidden'); }
+
+    async function saveEmpleado(e) {
+      e.preventDefault();
+      const id = document.getElementById('e-id').value;
+      const payload = {
+        nombre: document.getElementById('e-nombre').value.trim(),
+        apellido: document.getElementById('e-apellido').value.trim(),
+        dni: document.getElementById('e-dni').value.trim() || null,
+        cuil: document.getElementById('e-cuil').value.trim() || null,
+        puesto: document.getElementById('e-puesto').value.trim() || null,
+        sector: document.getElementById('e-sector').value.trim() || 'General',
+        sueldo_base: Number(document.getElementById('e-sueldo').value || 0),
+        valor_hora_extra: Number(document.getElementById('e-vhe').value || 0),
+        fecha_ingreso: document.getElementById('e-ingreso').value || null,
+        telefono: document.getElementById('e-tel').value.trim() || null,
+        activo: document.getElementById('e-activo').checked
+      };
+      const res = id ? await sb.from('rrhh_empleados').update(payload).eq('id', id) : await sb.from('rrhh_empleados').insert(payload);
+      if (res.error) { alert('Error: ' + res.error.message); return; }
+      closeEmpModal();
+      await loadAll();
+    }
+
+    function openNovModal() {
+      const sel = document.getElementById('n-emp');
+      sel.innerHTML = empleados.filter(e => e.activo).map(e => `<option value="${e.id}">${esc(e.apellido)}, ${esc(e.nombre)}</option>`).join('');
+      document.getElementById('n-fecha').value = todayISO();
+      document.getElementById('n-tipo').value = 'adelanto';
+      document.getElementById('n-cant').value = 1;
+      document.getElementById('n-monto').value = '';
+      document.getElementById('n-desc').value = '';
+      onNovTipoChange();
+      document.getElementById('modal-nov').classList.remove('hidden');
+    }
+    function closeNovModal() { document.getElementById('modal-nov').classList.add('hidden'); }
+
+    function onNovTipoChange() {
+      const t = document.getElementById('n-tipo').value;
+      document.getElementById('n-uni').value = (TIPO_META[t]?.uni) || 'u';
+      autoCalcExtra();
+    }
+
+    function autoCalcExtra() {
+      if (document.getElementById('n-tipo').value !== 'hora_extra') return;
+      const empId = document.getElementById('n-emp').value;
+      const emp = empleados.find(x => x.id === empId);
+      const hs = Number(document.getElementById('n-cant').value || 0);
+      if (emp && Number(emp.valor_hora_extra) > 0) {
+        document.getElementById('n-monto').value = (hs * Number(emp.valor_hora_extra)).toFixed(2);
+      }
+    }
+
+    async function saveNovedad(e) {
+      e.preventDefault();
+      const tipo = document.getElementById('n-tipo').value;
+      const fecha = document.getElementById('n-fecha').value;
+      const payload = {
+        empleado_id: document.getElementById('n-emp').value,
+        fecha,
+        periodo: fecha.slice(0, 7),
+        tipo,
+        signo: TIPO_META[tipo]?.signo || 'informativo',
+        cantidad: Number(document.getElementById('n-cant').value || 1),
+        unidad: document.getElementById('n-uni').value.trim() || 'u',
+        monto: Number(document.getElementById('n-monto').value || 0),
+        descripcion: document.getElementById('n-desc').value.trim(),
+        estado: 'pendiente'
+      };
+      const { error } = await sb.from('rrhh_novedades').insert(payload);
+      if (error) { alert('Error: ' + error.message); return; }
+      closeNovModal();
+      await loadAll();
+    }
+
+    async function anularNov(id) {
+      if (!confirm('¿Anular esta novedad?')) return;
+      await sb.from('rrhh_novedades').update({ estado: 'anulado' }).eq('id', id);
+      await loadAll();
+    }
+
+    function exportReciboPdf(idx) {
+      const l = (window._currentLiqs || [])[idx];
+      if (!l) return;
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const periodo = document.getElementById('periodo-global').value;
+      doc.setFontSize(14);
+      doc.text('RESUMEN DE LIQUIDACIÓN DE HABERES', 14, 18);
+      doc.setFontSize(10);
+      doc.text(`Empleado: ${l.emp.apellido}, ${l.emp.nombre}   |   DNI: ${l.emp.dni || '-'}   |   Período: ${periodo}`, 14, 26);
+      doc.text(`Sector: ${l.emp.sector || '-'}   |   Puesto: ${l.emp.puesto || '-'}`, 14, 32);
+
+      const rows = [
+        ['Sueldo Base', fmtMoney(l.base), ''],
+        ...l.mine.map(n => [
+          `${n.fecha} · ${(TIPO_META[n.tipo]?.label || n.tipo)} — ${n.descripcion}`,
+          n.signo === 'suma' ? fmtMoney(n.monto) : '',
+          n.signo === 'resta' ? fmtMoney(n.monto) : ''
+        ])
+      ];
+      doc.autoTable({
+        startY: 38,
+        head: [['Concepto / Detalle', 'Haberes (+)', 'Deducciones (-)']],
+        body: rows,
+        styles: { fontSize: 9 }
+      });
+      const y = doc.lastAutoTable.finalY + 10;
+      doc.setFontSize(12);
+      doc.text(`NETO A PAGAR: ${fmtMoney(l.neto)}`, 14, y);
+      doc.setFontSize(9);
+      doc.text('Firma Empleado: _______________________       Firma Administración: _______________________', 14, y + 22);
+      doc.save(`Liquidacion_${l.emp.apellido}_${periodo}.pdf`);
+    }
+
+    function exportPlanillaPdf() {
+      const liqs = window._currentLiqs || [];
+      const periodo = document.getElementById('periodo-global').value;
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(14);
+      doc.text(`Planilla General de Sueldos y Novedades — Período ${periodo}`, 14, 16);
+      doc.autoTable({
+        startY: 22,
+        head: [['Empleado', 'Sector', 'Base', 'Bonos/Extras', 'Adelantos', 'Mercadería', 'Otros Desc.', 'Neto a Pagar']],
+        body: liqs.map(l => [
+          `${l.emp.apellido}, ${l.emp.nombre}`, l.emp.sector || '-', fmtMoney(l.base),
+          fmtMoney(l.bonos + l.extras), fmtMoney(l.adelantos), fmtMoney(l.merc), fmtMoney(l.otrosDesc), fmtMoney(l.neto)
+        ]),
+        styles: { fontSize: 8.5 }
+      });
+      doc.save(`Planilla_Personal_${periodo}.pdf`);
+    }
+
+    function exportPlanillaExcel() {
+      const liqs = window._currentLiqs || [];
+      const periodo = document.getElementById('periodo-global').value;
+      const ws = XLSX.utils.json_to_sheet(liqs.map(l => ({
+        Empleado: `${l.emp.apellido}, ${l.emp.nombre}`,
+        DNI: l.emp.dni || '',
+        Sector: l.emp.sector || '',
+        SueldoBase: l.base,
+        Bonos: l.bonos,
+        HorasExtras: l.extras,
+        Adelantos: l.adelantos,
+        Mercaderia: l.merc,
+        OtrosDescuentos: l.otrosDesc,
+        Ausencias: l.aus,
+        TardanzasMin: l.tard,
+        NetoAPagar: l.neto
+      })));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Liquidacion');
+      XLSX.writeFile(wb, `Planilla_Personal_${periodo}.xlsx`);
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

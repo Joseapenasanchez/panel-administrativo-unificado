@@ -1,0 +1,6 @@
+dist/
+*.log
+*.tmp
+_payload.zip
+Thumbs.db
+.DS_Store

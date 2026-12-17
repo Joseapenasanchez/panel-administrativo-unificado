@@ -1,0 +1,536 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace PanelAdministrativoUnificado
+{
+    public class MayoristasSessionData
+    {
+        public string access_token { get; set; }
+        public string refresh_token { get; set; }
+        public string user_id { get; set; }
+        public string email { get; set; }
+    }
+
+    /// <summary>
+    /// Servicio independiente del Módulo 2: Cuentas Corrientes de Mayoristas (IA Gemini).
+    /// Base de datos propia e intacta: Supabase gdkaavwxjemjcrwgjnaf.
+    /// Preserva la carpeta de sesión (%LOCALAPPDATA%\CuentasMayoristas) y respaldos (Documents\CuentasMayoristas\Backups).
+    /// </summary>
+    public class MayoristasService
+    {
+        private const string SUPABASE_URL = "https://gdkaavwxjemjcrwgjnaf.supabase.co";
+        private const string SUPABASE_KEY = "sb_publishable_d9A9N-4Y-O7PjeIVoMNTvg_cUiA854l";
+
+        private readonly int _port;
+        private readonly string _webDir;
+        private readonly string _backupDir;
+        private readonly string _sessionFile;
+        private readonly Action<string, string, ToolTipIcon> _notify;
+        private readonly Action _onShowWindow;
+
+        private TcpListener _server;
+        private volatile bool _running = false;
+        private MayoristasSessionData _currentSession;
+        private string _lastBackupDate = "";
+        private readonly object _syncLock = new object();
+        private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 50 * 1024 * 1024 };
+
+        public int Port { get { return _port; } }
+        public string BackupDir { get { return _backupDir; } }
+        public string CurrentEmail { get { return _currentSession != null ? (_currentSession.email ?? "") : ""; } }
+        public string LastBackupDate { get { return string.IsNullOrEmpty(_lastBackupDate) ? GetLatestBackupFolderName() : _lastBackupDate; } }
+
+        public MayoristasService(string webDir, int port, Action<string, string, ToolTipIcon> notify, Action onShowWindow)
+        {
+            _webDir = Path.GetFullPath(webDir);
+            _port = port;
+            _notify = notify;
+            _onShowWindow = onShowWindow;
+
+            _backupDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CuentasMayoristas", "Backups");
+            Directory.CreateDirectory(_backupDir);
+
+            string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CuentasMayoristas");
+            Directory.CreateDirectory(appDataDir);
+            _sessionFile = Path.Combine(appDataDir, "session.json");
+        }
+
+        public void Start()
+        {
+            if (_running) return;
+            LoadSession();
+            StartHttpServer();
+
+            Thread bgThread = new Thread(BackgroundMonitorLoop) { IsBackground = true };
+            bgThread.Start();
+        }
+
+        public void Stop()
+        {
+            _running = false;
+            try { if (_server != null) _server.Stop(); } catch { }
+        }
+
+        public void OpenBackupFolder()
+        {
+            try { Process.Start("explorer.exe", _backupDir); } catch { }
+        }
+
+        private void StartHttpServer()
+        {
+            try
+            {
+                _server = new TcpListener(IPAddress.Loopback, _port);
+                _server.Start();
+                _running = true;
+
+                Thread serverThread = new Thread(() =>
+                {
+                    while (_running)
+                    {
+                        try
+                        {
+                            TcpClient client = _server.AcceptTcpClient();
+                            ThreadPool.QueueUserWorkItem(_ => HandleClient(client));
+                        }
+                        catch
+                        {
+                            if (!_running) break;
+                        }
+                    }
+                }) { IsBackground = true };
+                serverThread.Start();
+                SuiteLog.Write("MayoristasService listening on 127.0.0.1:" + _port);
+            }
+            catch (Exception ex)
+            {
+                SuiteLog.Write("MayoristasService StartHttpServer error: " + ex.Message);
+            }
+        }
+
+        private void HandleClient(TcpClient client)
+        {
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 10000;
+                    client.SendTimeout = 15000;
+                    using (NetworkStream ns = client.GetStream())
+                    {
+                        byte[] headerBuf = StaticModuleServer.ReadUntilDoubleCrlf(ns);
+                        if (headerBuf == null || headerBuf.Length == 0) return;
+
+                        string headerText = Encoding.UTF8.GetString(headerBuf);
+                        string[] lines = headerText.Split(new[] { "\r\n" }, StringSplitOptions.None);
+                        if (lines.Length == 0) return;
+
+                        string[] reqLine = lines[0].Split(' ');
+                        if (reqLine.Length < 2) return;
+                        string method = reqLine[0].ToUpperInvariant();
+                        string rawUrl = reqLine[1];
+                        int qIdx = rawUrl.IndexOf('?');
+                        string path = qIdx >= 0 ? rawUrl.Substring(0, qIdx) : rawUrl;
+                        path = Uri.UnescapeDataString(path);
+
+                        int contentLength = 0;
+                        for (int i = 1; i < lines.Length; i++)
+                        {
+                            int colon = lines[i].IndexOf(':');
+                            if (colon > 0)
+                            {
+                                string k = lines[i].Substring(0, colon).Trim();
+                                string v = lines[i].Substring(colon + 1).Trim();
+                                if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    int.TryParse(v, out contentLength);
+                                }
+                            }
+                        }
+
+                        string bodyText = "";
+                        if (contentLength > 0 && contentLength < 5 * 1024 * 1024)
+                        {
+                            byte[] bodyBuf = new byte[contentLength];
+                            int totalRead = 0;
+                            while (totalRead < contentLength)
+                            {
+                                int r = ns.Read(bodyBuf, totalRead, contentLength - totalRead);
+                                if (r <= 0) break;
+                                totalRead += r;
+                            }
+                            bodyText = Encoding.UTF8.GetString(bodyBuf, 0, totalRead);
+                        }
+
+                        if (method == "OPTIONS")
+                        {
+                            StaticModuleServer.SendResponse(ns, 204, "No Content", "text/plain", new byte[0]);
+                            return;
+                        }
+
+                        if (path == "/api/show-window" && method == "POST")
+                        {
+                            if (_onShowWindow != null) _onShowWindow();
+                            SendJson(ns, 200, new { ok = true });
+                            return;
+                        }
+
+                        if (path == "/api/status")
+                        {
+                            var payload = new
+                            {
+                                running = true,
+                                desktop_app = true,
+                                unified_suite = true,
+                                email = CurrentEmail,
+                                last_backup = LastBackupDate,
+                                backup_dir = _backupDir
+                            };
+                            SendJson(ns, 200, payload);
+                            return;
+                        }
+
+                        if (path == "/api/session" && method == "GET")
+                        {
+                            lock (_syncLock)
+                            {
+                                if (_currentSession != null && !string.IsNullOrEmpty(_currentSession.refresh_token))
+                                    SendJson(ns, 200, _currentSession);
+                                else
+                                    SendJson(ns, 404, new { ok = false });
+                            }
+                            return;
+                        }
+
+                        if (path == "/api/clear-session" && method == "POST")
+                        {
+                            lock (_syncLock)
+                            {
+                                _currentSession = null;
+                                try { if (File.Exists(_sessionFile)) File.Delete(_sessionFile); } catch { }
+                            }
+                            SendJson(ns, 200, new { ok = true });
+                            return;
+                        }
+
+                        if (path == "/api/sync-session" && method == "POST")
+                        {
+                            MayoristasSessionData s = _json.Deserialize<MayoristasSessionData>(bodyText);
+                            if (s != null && !string.IsNullOrEmpty(s.refresh_token))
+                            {
+                                SaveSession(s);
+                            }
+                            SendJson(ns, 200, new { ok = true });
+                            return;
+                        }
+
+                        if (path == "/api/check-alerts-now" && method == "POST")
+                        {
+                            string msg = CheckAlerts(true);
+                            SendJson(ns, 200, new { ok = true, message = msg });
+                            return;
+                        }
+
+                        if (path == "/api/backup-now" && method == "POST")
+                        {
+                            string msg = RunBackup(true);
+                            SendJson(ns, 200, new { ok = true, message = msg });
+                            return;
+                        }
+
+                        string relPath = path.TrimStart('/');
+                        if (string.IsNullOrEmpty(relPath)) relPath = "index.html";
+                        relPath = relPath.Replace('/', Path.DirectorySeparatorChar);
+                        string fullPath = Path.GetFullPath(Path.Combine(_webDir, relPath));
+
+                        if (!fullPath.StartsWith(_webDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+                        {
+                            StaticModuleServer.SendResponse(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Not Found"));
+                            return;
+                        }
+
+                        byte[] fileBytes = File.ReadAllBytes(fullPath);
+                        StaticModuleServer.SendResponse(ns, 200, "OK", StaticModuleServer.GetMimeType(fullPath), fileBytes);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    SuiteLog.Write("MayoristasService HandleClient error: " + ex.Message);
+                }
+            }
+        }
+
+        private void SendJson(NetworkStream ns, int code, object obj)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(_json.Serialize(obj));
+            StaticModuleServer.SendResponse(ns, code, code == 200 ? "OK" : "Error", "application/json; charset=utf-8", data);
+        }
+
+        private void LoadSession()
+        {
+            lock (_syncLock)
+            {
+                try
+                {
+                    if (File.Exists(_sessionFile))
+                    {
+                        _currentSession = _json.Deserialize<MayoristasSessionData>(File.ReadAllText(_sessionFile, Encoding.UTF8));
+                    }
+                }
+                catch { _currentSession = null; }
+            }
+        }
+
+        private void SaveSession(MayoristasSessionData s)
+        {
+            lock (_syncLock)
+            {
+                _currentSession = s;
+                File.WriteAllText(_sessionFile, _json.Serialize(s), Encoding.UTF8);
+            }
+        }
+
+        private bool RefreshSupabaseToken()
+        {
+            lock (_syncLock)
+            {
+                if (_currentSession == null || string.IsNullOrEmpty(_currentSession.refresh_token)) return false;
+                try
+                {
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token");
+                    req.Method = "POST";
+                    req.ContentType = "application/json";
+                    req.Headers["apikey"] = SUPABASE_KEY;
+                    byte[] body = Encoding.UTF8.GetBytes(_json.Serialize(new { refresh_token = _currentSession.refresh_token }));
+                    using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        var data = _json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                        if (data != null && data.ContainsKey("access_token") && data.ContainsKey("refresh_token"))
+                        {
+                            _currentSession.access_token = Convert.ToString(data["access_token"]);
+                            _currentSession.refresh_token = Convert.ToString(data["refresh_token"]);
+                            File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8);
+                            return true;
+                        }
+                    }
+                }
+                catch (Exception ex) { SuiteLog.Write("Mayoristas RefreshToken error: " + ex.Message); }
+                return false;
+            }
+        }
+
+        private string SupabaseGet(string relativeUrl)
+        {
+            if (_currentSession == null || string.IsNullOrEmpty(_currentSession.access_token)) return null;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                try
+                {
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + relativeUrl);
+                    req.Method = "GET";
+                    req.Headers["apikey"] = SUPABASE_KEY;
+                    req.Headers["Authorization"] = "Bearer " + _currentSession.access_token;
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        return sr.ReadToEnd();
+                    }
+                }
+                catch (WebException wex)
+                {
+                    HttpWebResponse hr = wex.Response as HttpWebResponse;
+                    if (attempt == 0 && hr != null && (hr.StatusCode == HttpStatusCode.Unauthorized || hr.StatusCode == HttpStatusCode.Forbidden))
+                    {
+                        if (RefreshSupabaseToken()) continue;
+                    }
+                    throw;
+                }
+            }
+            return null;
+        }
+
+        private void BackgroundMonitorLoop()
+        {
+            Thread.Sleep(12000);
+            while (_running)
+            {
+                try
+                {
+                    if (_currentSession != null)
+                    {
+                        CheckAlerts(false);
+
+                        string today = DateTime.Now.ToString("yyyy-MM-dd");
+                        string todayFile = Path.Combine(_backupDir, today, "respaldo_bd.json");
+                        if (!File.Exists(todayFile))
+                        {
+                            RunBackup(false);
+                        }
+                    }
+                }
+                catch (Exception ex) { SuiteLog.Write("Mayoristas MonitorLoop error: " + ex.Message); }
+
+                for (int i = 0; i < 15 * 60 && _running; i++) Thread.Sleep(1000);
+            }
+        }
+
+        public string CheckAlerts(bool notifyEvenIfOk)
+        {
+            if (_currentSession == null)
+            {
+                string m = "Iniciá sesión en Cuentas Mayoristas una vez para activar las alertas automáticas.";
+                if (notifyEvenIfOk && _notify != null) _notify("Cuentas Mayoristas", m, ToolTipIcon.Warning);
+                return m;
+            }
+
+            try
+            {
+                string clientsJson = SupabaseGet("/rest/v1/v_clientes_resumen?select=nombre,saldo_actual,limite_credito,excede_limite,en_mora,dias_sin_pagar&activo=eq.true");
+                var clients = _json.Deserialize<List<Dictionary<string, object>>>(clientsJson ?? "[]");
+
+                string limitChq = DateTime.Now.AddDays(3).ToString("yyyy-MM-dd");
+                string chequesJson = SupabaseGet("/rest/v1/cheques?select=numero_cheque,banco,fecha_cobro,monto&estado=eq.en_cartera&fecha_cobro=lte." + limitChq);
+                var cheques = _json.Deserialize<List<Dictionary<string, object>>>(chequesJson ?? "[]");
+
+                List<string> lines = new List<string>();
+                int excedidos = 0;
+                int morosos = 0;
+
+                foreach (var c in clients)
+                {
+                    bool exc = c.ContainsKey("excede_limite") && Convert.ToBoolean(c["excede_limite"]);
+                    bool mora = c.ContainsKey("en_mora") && Convert.ToBoolean(c["en_mora"]);
+                    string nombre = Convert.ToString(c["nombre"]);
+                    decimal saldo = Convert.ToDecimal(c["saldo_actual"]);
+                    if (exc)
+                    {
+                        excedidos++;
+                        if (lines.Count < 3) lines.Add("• " + nombre + " excede límite ($" + saldo.ToString("N0") + ")");
+                    }
+                    else if (mora)
+                    {
+                        morosos++;
+                        if (lines.Count < 3) lines.Add("• " + nombre + " en mora (" + c["dias_sin_pagar"] + " días)");
+                    }
+                }
+
+                if (cheques.Count > 0)
+                {
+                    lines.Add("• " + cheques.Count + " cheque(s) vencen en los próximos 3 días");
+                }
+
+                if (excedidos > 0 || morosos > 0 || cheques.Count > 0)
+                {
+                    string msg = string.Join("\n", lines);
+                    if (_notify != null) _notify("Alertas de Cuentas Mayoristas", msg, ToolTipIcon.Warning);
+                    return "Alertas detectadas: " + excedidos + " excedido(s), " + morosos + " en mora, " + cheques.Count + " cheque(s) por cobrar.";
+                }
+                else
+                {
+                    string ok = "Todo al día: ningún cliente excede su límite ni tiene vencimientos pendientes.";
+                    if (notifyEvenIfOk && _notify != null) _notify("Cuentas Mayoristas - Al día", ok, ToolTipIcon.Info);
+                    return ok;
+                }
+            }
+            catch (Exception ex)
+            {
+                return "Error al verificar alertas: " + ex.Message;
+            }
+        }
+
+        private string GetLatestBackupFolderName()
+        {
+            try
+            {
+                string[] dirs = Directory.GetDirectories(_backupDir);
+                Array.Sort(dirs);
+                for (int i = dirs.Length - 1; i >= 0; i--)
+                {
+                    string name = Path.GetFileName(dirs[i]);
+                    if (name.Length == 10 && name[4] == '-') return name;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public string RunBackup(bool notifyUser)
+        {
+            if (_currentSession == null) return "Iniciá sesión en Cuentas Mayoristas primero para habilitar el respaldo automático.";
+
+            try
+            {
+                string today = DateTime.Now.ToString("yyyy-MM-dd");
+                string dayDir = Path.Combine(_backupDir, today);
+                string photosDir = Path.Combine(_backupDir, "fotos");
+                Directory.CreateDirectory(dayDir);
+                Directory.CreateDirectory(photosDir);
+
+                string cfg = SupabaseGet("/rest/v1/configuracion?select=*");
+                string cli = SupabaseGet("/rest/v1/clientes?select=*");
+                string mov = SupabaseGet("/rest/v1/movimientos?select=*");
+                string items = SupabaseGet("/rest/v1/tique_items?select=*");
+                string chq = SupabaseGet("/rest/v1/cheques?select=*");
+
+                string combined = "{\n"
+                    + "  \"backup_date\": \"" + DateTime.Now.ToString("o") + "\",\n"
+                    + "  \"configuracion\": " + (cfg ?? "[]") + ",\n"
+                    + "  \"clientes\": " + (cli ?? "[]") + ",\n"
+                    + "  \"movimientos\": " + (mov ?? "[]") + ",\n"
+                    + "  \"tique_items\": " + (items ?? "[]") + ",\n"
+                    + "  \"cheques\": " + (chq ?? "[]") + "\n"
+                    + "}";
+
+                File.WriteAllText(Path.Combine(dayDir, "respaldo_bd.json"), combined, Encoding.UTF8);
+
+                int downloadedPhotos = 0;
+                var movList = _json.Deserialize<List<Dictionary<string, object>>>(mov ?? "[]");
+                foreach (var m in movList)
+                {
+                    if (!m.ContainsKey("comprobante_path") || m["comprobante_path"] == null) continue;
+                    string sp = Convert.ToString(m["comprobante_path"]);
+                    if (string.IsNullOrWhiteSpace(sp)) continue;
+                    string localFile = Path.Combine(photosDir, sp.Replace('/', '_').Replace('\\', '_'));
+                    if (File.Exists(localFile)) continue;
+
+                    try
+                    {
+                        HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + "/storage/v1/object/authenticated/comprobantes/" + Uri.EscapeUriString(sp));
+                        req.Headers["apikey"] = SUPABASE_KEY;
+                        req.Headers["Authorization"] = "Bearer " + _currentSession.access_token;
+                        using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                        using (Stream input = resp.GetResponseStream())
+                        using (FileStream fs = File.Create(localFile))
+                        {
+                            input.CopyTo(fs);
+                            downloadedPhotos++;
+                        }
+                    }
+                    catch { }
+                }
+
+                _lastBackupDate = today + " " + DateTime.Now.ToString("HH:mm");
+                string msg = "Respaldo guardado en Backups\\" + today + " (" + downloadedPhotos + " fotos nuevas descargadas).";
+                if (notifyUser && _notify != null) _notify("Respaldo Completado", msg, ToolTipIcon.Info);
+                return msg;
+            }
+            catch (Exception ex)
+            {
+                string err = "Error en respaldo: " + ex.Message;
+                if (notifyUser && _notify != null) _notify("Error en Respaldo", err, ToolTipIcon.Error);
+                return err;
+            }
+        }
+    }
+}
