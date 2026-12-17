@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Usuarios y Auditoría</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="http://127.0.0.1:48760/shared-suite.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <div class="flex min-h-screen">
+    <!-- Sidebar unificado -->
+    <aside class="w-60 shrink-0 bg-slate-900 text-slate-100 flex flex-col justify-between border-r border-slate-800">
+      <div>
+        <div class="px-5 py-5 border-b border-slate-800">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+            </div>
+            <div>
+              <div class="text-sm font-bold text-white">Seguridad</div>
+              <div class="text-[11px] text-slate-400">Usuarios y Auditoría</div>
+            </div>
+          </div>
+        </div>
+        <nav class="p-3 space-y-1 text-sm font-medium">
+          <button id="nav-logs" onclick="switchTab('logs')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+            Historial de Auditoría
+          </button>
+          <button id="nav-users" onclick="switchTab('users')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            Usuarios y Claves
+          </button>
+          <button id="nav-config" onclick="switchTab('config')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>
+            Lectura de Imágenes
+          </button>
+        </nav>
+      </div>
+      <div class="p-4 border-t border-slate-800">
+        <button onclick="loadAll()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition">
+          Actualizar registros
+        </button>
+      </div>
+    </aside>
+
+    <main class="flex-1 p-6 lg:p-8 space-y-6 overflow-y-auto">
+      <!-- VISTA 1: HISTORIAL DE AUDITORÍA -->
+      <section id="view-logs" class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+          <div>
+            <h1 class="text-xl font-bold text-slate-900">Historial de Auditoría del Sistema</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Registro inalterable de accesos, altas, ediciones, anulaciones, aprobaciones y cierres por usuario</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="exportLogsExcel()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Exportar Excel</button>
+            <button onclick="exportLogsPdf()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white">Exportar PDF</button>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <input type="date" id="f-desde" onchange="renderLogs()" class="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-slate-50" />
+          <input type="date" id="f-hasta" onchange="renderLogs()" class="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-slate-50" />
+          <select id="f-mod" onchange="renderLogs()" class="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
+            <option value="">Todos los módulos</option>
+            <option>Sistema</option>
+            <option>Tesorería</option>
+            <option>Frigorífico</option>
+            <option>Control Frigorífico</option>
+            <option>Cuentas Corrientes</option>
+            <option>Compras y Proveedores</option>
+            <option>Personal y RRHH</option>
+            <option>Usuarios</option>
+          </select>
+          <select id="f-user" onchange="renderLogs()" class="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white">
+            <option value="">Todos los usuarios</option>
+          </select>
+          <input type="text" id="f-q" oninput="renderLogs()" placeholder="Buscar acción, remito, cliente..." class="px-3 py-2 text-xs rounded-lg border border-slate-300" />
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="px-4 py-3 text-left font-semibold">Fecha y Hora</th>
+                  <th class="px-4 py-3 text-left font-semibold">Usuario</th>
+                  <th class="px-4 py-3 text-left font-semibold">Módulo</th>
+                  <th class="px-4 py-3 text-left font-semibold">Acción</th>
+                  <th class="px-4 py-3 text-left font-semibold">Entidad</th>
+                  <th class="px-4 py-3 text-left font-semibold">Detalle Registrado</th>
+                </tr>
+              </thead>
+              <tbody id="logs-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 2: USUARIOS Y CLAVES INTERNOS -->
+      <section id="view-users" class="hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+          <div>
+            <h1 class="text-xl font-bold text-slate-900">Usuarios, Claves y Permisos Internos</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Cree cuentas individuales para cada operador de oficina y defina a qué módulos puede ingresar</p>
+          </div>
+          <button onclick="openUserModal(null)" class="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+            + Nuevo Usuario
+          </button>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="px-4 py-3 text-left font-semibold">Usuario</th>
+                  <th class="px-4 py-3 text-left font-semibold">Nombre Completo</th>
+                  <th class="px-4 py-3 text-left font-semibold">Rol</th>
+                  <th class="px-4 py-3 text-left font-semibold">Módulos Habilitados</th>
+                  <th class="px-4 py-3 text-left font-semibold">Último Acceso</th>
+                  <th class="px-4 py-3 text-center font-semibold">Estado</th>
+                  <th class="px-4 py-3 text-right font-semibold">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 3: CONFIGURACIÓN DE LECTURA DE IMÁGENES -->
+      <section id="view-config" class="hidden max-w-2xl space-y-5">
+        <div class="pb-4 border-b border-slate-200">
+          <h1 class="text-xl font-bold text-slate-900">Configuración de Lectura Automática de Documentos</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Habilita el autocompletado de cheques, transferencias y facturas de compra desde fotografías en todas las PCs</p>
+        </div>
+
+        <form onsubmit="saveGeminiConfig(event)" class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Clave de API (Google Gemini)</label>
+            <input type="password" id="cfg-gemini" placeholder="AIzaSy..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300" />
+            <p class="text-[11px] text-slate-500 mt-1.5">Se guarda de forma centralizada para que ningún puesto de trabajo tenga que configurarla manualmente.</p>
+          </div>
+          <button type="submit" class="px-5 py-2.5 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white">Guardar Configuración</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL USUARIO -->
+  <div id="modal-user" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="saveUser(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <h3 id="u-title" class="text-base font-bold text-slate-900">Usuario Interno</h3>
+        <button type="button" onclick="closeUserModal()" class="text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <div class="p-6 space-y-3.5 text-xs">
+        <input type="hidden" id="u-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Usuario (Login) *</label>
+            <input type="text" id="u-username" required placeholder="Ej: jperez" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Nombre y Apellido *</label>
+            <input type="text" id="u-nombre" required placeholder="Ej: Juan Pérez" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Clave de Acceso</label>
+            <input type="password" id="u-pass" placeholder="Mín. 4 caracteres" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+            <span id="u-pass-hint" class="text-[10px] text-slate-400">Dejar vacío para mantener clave actual</span>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Rol</label>
+            <select id="u-rol" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
+              <option value="operador">Operador (Módulos asignados)</option>
+              <option value="admin">Administrador (Acceso total)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1.5">Módulos Permitidos</label>
+          <div id="u-mods" class="grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3"></div>
+        </div>
+
+        <label class="flex items-center gap-2 font-semibold text-slate-700">
+          <input type="checkbox" id="u-activo" checked class="w-4 h-4 rounded border-slate-300 text-blue-600" />
+          <span>Usuario activo (puede iniciar sesión)</span>
+        </label>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeUserModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white">Guardar Usuario</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      'https://poapdyxqowccorwlenkn.supabase.co',
+      'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
+    );
+
+    const ALL_MODS = [
+      { id: 'tesoreria', label: 'Tesorería y Caja' },
+      { id: 'frigorifico-cuentas', label: 'Frigorífico' },
+      { id: 'auditoria-frigorifico', label: 'Control Salidas Frigo' },
+      { id: 'cuentas-mayoristas', label: 'Cuentas Corrientes' },
+      { id: 'compras-proveedores', label: 'Compras y Proveedores' },
+      { id: 'empleados', label: 'Personal y RRHH' },
+      { id: 'interpases', label: 'Interpases (Reportes)' },
+      { id: 'auditoria-sistema', label: 'Usuarios y Auditoría' }
+    ];
+
+    let logs = [];
+    let users = [];
+
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const fmtDt = (iso) => iso ? new Date(iso).toLocaleString('es-AR') : '—';
+
+    function switchTab(t) {
+      ['logs', 'users', 'config'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
+        document.getElementById('nav-' + k).className = k === t
+          ? 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 text-white'
+          : 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white';
+      });
+    }
+
+    async function loadAll() {
+      const [lR, uR, cR] = await Promise.all([
+        sb.from('sistema_auditoria_logs').select('*').order('created_at', { ascending: false }).limit(1000),
+        sb.from('sistema_usuarios_public').select('*').order('username'),
+        sb.from('sistema_config').select('*').eq('clave', 'gemini_api_key').maybeSingle()
+      ]);
+      logs = lR.data || [];
+      users = uR.data || [];
+      if (cR.data?.valor) document.getElementById('cfg-gemini').value = cR.data.valor;
+
+      const uSel = document.getElementById('f-user');
+      const prev = uSel.value;
+      const uNames = Array.from(new Set(logs.map(l => l.usuario_nombre).filter(Boolean))).sort();
+      uSel.innerHTML = '<option value="">Todos los usuarios</option>' + uNames.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      uSel.value = prev;
+
+      renderLogs();
+      renderUsers();
+    }
+
+    function actionBadge(a) {
+      const s = String(a || '').toUpperCase();
+      if (s.includes('ANUL') || s.includes('FALL') || s.includes('RECH')) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">${esc(s)}</span>`;
+      if (s.includes('EDIC') || s.includes('CIERRE')) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">${esc(s)}</span>`;
+      if (s.includes('ALTA') || s.includes('APROB') || s.includes('PAGO')) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">${esc(s)}</span>`;
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">${esc(s)}</span>`;
+    }
+
+    function getFilteredLogs() {
+      const d = document.getElementById('f-desde').value;
+      const h = document.getElementById('f-hasta').value;
+      const m = document.getElementById('f-mod').value;
+      const u = document.getElementById('f-user').value;
+      const q = document.getElementById('f-q').value.trim().toLowerCase();
+      return logs.filter(l => {
+        const ymd = (l.created_at || '').slice(0, 10);
+        if (d && ymd < d) return false;
+        if (h && ymd > h) return false;
+        if (m && l.modulo !== m) return false;
+        if (u && l.usuario_nombre !== u) return false;
+        if (q) {
+          const hay = [l.usuario_nombre, l.usuario_username, l.modulo, l.accion, l.entidad, l.detalle].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderLogs() {
+      const list = getFilteredLogs();
+      window._filtLogs = list;
+      const tb = document.getElementById('logs-tbody');
+      tb.innerHTML = list.length === 0
+        ? '<tr><td colspan="6" class="px-4 py-10 text-center text-slate-400">Sin registros de auditoría para los filtros seleccionados.</td></tr>'
+        : list.slice(0, 300).map(l => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 whitespace-nowrap text-xs text-slate-500 tabular-nums">${fmtDt(l.created_at)}</td>
+            <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${esc(l.usuario_nombre)}${l.usuario_username ? ` <span class="text-xs text-slate-400">(@${esc(l.usuario_username)})</span>` : ''}</td>
+            <td class="px-4 py-3 whitespace-nowrap text-xs font-medium text-slate-700">${esc(l.modulo)}</td>
+            <td class="px-4 py-3 whitespace-nowrap">${actionBadge(l.accion)}</td>
+            <td class="px-4 py-3 font-semibold text-slate-800">${esc(l.entidad)}</td>
+            <td class="px-4 py-3 text-xs text-slate-600">${esc(l.detalle || '—')}</td>
+          </tr>`).join('');
+    }
+
+    function renderUsers() {
+      const tb = document.getElementById('users-tbody');
+      const modLabel = {}; ALL_MODS.forEach(m => modLabel[m.id] = m.label);
+      tb.innerHTML = users.map(u => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-3 font-mono font-bold text-slate-900">${esc(u.username)}</td>
+          <td class="px-4 py-3 font-semibold text-slate-800">${esc(u.nombre_completo)}</td>
+          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${u.rol === 'admin' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700'}">${u.rol === 'admin' ? 'Administrador' : 'Operador'}</span></td>
+          <td class="px-4 py-3 text-xs text-slate-600">${u.rol === 'admin' ? 'Acceso total' : ((u.modulos_permitidos || []).filter(x => x !== 'hub').map(x => modLabel[x] || x).join(', ') || 'Ninguno')}</td>
+          <td class="px-4 py-3 text-xs text-slate-500">${fmtDt(u.ultimo_acceso)}</td>
+          <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${u.activo ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${u.activo ? 'Activo' : 'Bloqueado'}</span></td>
+          <td class="px-4 py-3 text-right"><button onclick="openUserModal('${u.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button></td>
+        </tr>`).join('');
+    }
+
+    function openUserModal(id) {
+      const u = id ? users.find(x => x.id === id) : null;
+      document.getElementById('u-title').textContent = u ? `Editar Usuario (${u.username})` : 'Nuevo Usuario Interno';
+      document.getElementById('u-id').value = u?.id || '';
+      document.getElementById('u-username').value = u?.username || '';
+      document.getElementById('u-nombre').value = u?.nombre_completo || '';
+      document.getElementById('u-pass').value = '';
+      document.getElementById('u-pass').required = !u;
+      document.getElementById('u-pass-hint').classList.toggle('hidden', !u);
+      document.getElementById('u-rol').value = u?.rol || 'operador';
+      document.getElementById('u-activo').checked = u ? u.activo !== false : true;
+
+      const allowed = new Set(u ? (u.modulos_permitidos || []) : ALL_MODS.map(m => m.id).filter(x => x !== 'auditoria-sistema'));
+      document.getElementById('u-mods').innerHTML = ALL_MODS.map(m => `
+        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <input type="checkbox" name="umod" value="${m.id}" ${allowed.has(m.id) ? 'checked' : ''} class="w-4 h-4 rounded border-slate-300 text-blue-600" />
+          <span>${esc(m.label)}</span>
+        </label>`).join('');
+      document.getElementById('modal-user').classList.remove('hidden');
+    }
+    function closeUserModal() { document.getElementById('modal-user').classList.add('hidden'); }
+
+    async function saveUser(e) {
+      e.preventDefault();
+      const id = document.getElementById('u-id').value || null;
+      const mods = ['hub', ...Array.from(document.querySelectorAll('input[name="umod"]:checked')).map(el => el.value)];
+      const actor = window.SuiteContext ? window.SuiteContext.getUserName() : 'Administrador';
+      const { data, error } = await sb.rpc('guardar_usuario_interno', {
+        p_id: id,
+        p_username: document.getElementById('u-username').value.trim(),
+        p_nombre_completo: document.getElementById('u-nombre').value.trim(),
+        p_password: document.getElementById('u-pass').value || null,
+        p_rol: document.getElementById('u-rol').value,
+        p_modulos: mods,
+        p_activo: document.getElementById('u-activo').checked,
+        p_actor_nombre: actor
+      });
+      if (error || !data?.ok) { alert('Error: ' + (error?.message || data?.error || 'No se pudo guardar')); return; }
+      closeUserModal();
+      await loadAll();
+    }
+
+    async function saveGeminiConfig(e) {
+      e.preventDefault();
+      const val = document.getElementById('cfg-gemini').value.trim();
+      if (window.SuiteAI) await window.SuiteAI.saveGeminiKeyToConfig(val);
+      if (window.SuiteAudit) window.SuiteAudit.log('Sistema', 'CONFIGURACIÓN', 'Lectura de Imágenes', 'Actualización de clave API de lectura documental');
+      alert('Configuración guardada correctamente para todas las PCs.');
+    }
+
+    function exportLogsExcel() {
+      const list = window._filtLogs || [];
+      const ws = XLSX.utils.json_to_sheet(list.map(l => ({
+        FechaHora: fmtDt(l.created_at),
+        Usuario: l.usuario_nombre,
+        Login: l.usuario_username || '',
+        Modulo: l.modulo,
+        Accion: l.accion,
+        Entidad: l.entidad,
+        Detalle: l.detalle || ''
+      })));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Auditoria');
+      XLSX.writeFile(wb, 'Historial_Auditoria_Sistema.xlsx');
+    }
+
+    function exportLogsPdf() {
+      const list = window._filtLogs || [];
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(14);
+      doc.text('Historial de Auditoría del Sistema', 14, 16);
+      doc.autoTable({
+        startY: 22,
+        head: [['Fecha y Hora', 'Usuario', 'Módulo', 'Acción', 'Entidad', 'Detalle']],
+        body: list.slice(0, 300).map(l => [fmtDt(l.created_at), l.usuario_nombre, l.modulo, l.accion, l.entidad, l.detalle || '']),
+        styles: { fontSize: 8 }
+      });
+      doc.save('Historial_Auditoria_Sistema.pdf');
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

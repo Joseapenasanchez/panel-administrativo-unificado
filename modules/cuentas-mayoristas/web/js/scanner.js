@@ -16,31 +16,30 @@ window.ScannerView = {
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h1 class="text-2xl font-bold text-slate-900">Cargar Tique con IA (Gemini)</h1>
-            <p class="text-sm text-slate-500">Subí o sacá una foto del tique. La IA lee fecha, productos y montos; vos revisás/modificás todo antes de sumar a la cuenta.</p>
+            <h1 class="text-xl font-bold text-slate-900">Cargar Comprobante / Remito</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Cargue la imagen del comprobante para extraer productos e importes automáticamente, o complete los renglones manualmente.</p>
           </div>
           <button onclick="ScannerView.reset()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 self-start">
-            🔄 Limpiar formulario
+            Limpiar formulario
           </button>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <!-- Columna izquierda: Foto del tique -->
           <div class="lg:col-span-5 space-y-4">
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-              <div class="text-sm font-bold text-slate-800">1. Foto del Tique / Remito</div>
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+              <div class="text-sm font-bold text-slate-800">1. Imagen del Comprobante</div>
 
-              <div id="scanner-dropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-2xl p-6 text-center transition bg-slate-50/70">
-                <div class="text-4xl mb-2">🧾</div>
-                <p class="text-sm font-medium text-slate-700">Subí una foto del tique o sacala con el celular</p>
-                <p class="text-xs text-slate-500 mt-1">JPG, PNG, WEBP o PDF (se comprime automáticamente)</p>
+              <div id="scanner-dropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-xl p-6 text-center transition bg-slate-50/70">
+                <p class="text-sm font-medium text-slate-700">Seleccione una imagen o documento del comprobante</p>
+                <p class="text-xs text-slate-500 mt-1">Formatos admitidos: JPG, PNG, WEBP o PDF</p>
                 <div class="mt-4 flex flex-wrap justify-center gap-2">
                   <label class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl cursor-pointer shadow-sm">
-                    📷 Sacar Foto / Elegir Imagen
+                    Seleccionar Imagen
                     <input type="file" id="scanner-file-camera" accept="image/*" capture="environment" class="hidden" onchange="ScannerView.onFileSelected(event)">
                   </label>
                   <label class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold rounded-xl cursor-pointer">
-                    📁 Desde Archivo / PDF
+                    Seleccionar Archivo / PDF
                     <input type="file" id="scanner-file-picker" accept="image/*,application/pdf" class="hidden" onchange="ScannerView.onFileSelected(event)">
                   </label>
                 </div>
@@ -48,11 +47,11 @@ window.ScannerView = {
 
               <div id="scanner-preview-box" class="hidden space-y-3">
                 <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-900">
-                  <img id="scanner-preview-img" class="w-full max-h-96 object-contain mx-auto cursor-zoom-in" onclick="ScannerView.zoomPreview()" alt="Vista previa del tique">
-                  <div id="scanner-preview-pdf" class="hidden p-8 text-center text-white text-sm">📄 Archivo PDF cargado</div>
+                  <img id="scanner-preview-img" class="w-full max-h-96 object-contain mx-auto cursor-zoom-in" onclick="ScannerView.zoomPreview()" alt="Vista previa del comprobante">
+                  <div id="scanner-preview-pdf" class="hidden p-8 text-center text-white text-sm">Archivo PDF cargado</div>
                 </div>
-                <button id="btn-run-ai" onclick="ScannerView.analyzeWithAI()" class="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-bold text-sm shadow-md flex items-center justify-center gap-2 transition">
-                  <span>✨</span> Leer tique automáticamente con IA
+                <button id="btn-run-ai" onclick="ScannerView.analyzeWithAI()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition">
+                  Extraer datos del comprobante
                 </button>
                 <div id="scanner-ai-status" class="hidden text-xs rounded-xl p-3"></div>
               </div>

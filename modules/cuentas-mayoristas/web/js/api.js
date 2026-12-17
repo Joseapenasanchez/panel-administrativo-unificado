@@ -228,6 +228,7 @@ window.Api = {
         .select("*")
         .single();
       if (error) throw error;
+      if (window.SuiteAudit) window.SuiteAudit.log("Cuentas Corrientes", "EDICIÓN", `Cliente ${payload.nombre || id}`, "Actualización de ficha de cliente");
       return data;
     }
     const { data, error } = await this.client
@@ -236,6 +237,7 @@ window.Api = {
       .select("*")
       .single();
     if (error) throw error;
+    if (window.SuiteAudit) window.SuiteAudit.log("Cuentas Corrientes", "ALTA", `Cliente ${payload.nombre || ""}`, "Alta de cliente");
     return data;
   },
 
@@ -325,6 +327,7 @@ window.Api = {
         if (itemsErr) throw itemsErr;
       }
     }
+    if (window.SuiteAudit) window.SuiteAudit.log("Cuentas Corrientes", "ALTA", `Comprobante #${mov.id}`, `Monto: $${monto} · ${Array.isArray(items) ? items.length : 0} artículos`);
     return mov;
   },
 
@@ -484,6 +487,7 @@ window.Api = {
       .select()
       .single();
     if (error) throw error;
+    if (window.SuiteAudit) window.SuiteAudit.log("Cuentas Corrientes", "EDICIÓN", `Movimiento #${id}`, `Monto actualizado: $${patch.monto ?? data.monto}`);
     return data;
   },
 

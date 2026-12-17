@@ -18,6 +18,7 @@ namespace PanelAdministrativoUnificado
 
         private static SuiteConfig _config;
         private static string _baseDir;
+        private static string _appDataDir;
         private static string _webViewDataDir;
 
         private static MainForm _mainForm;
@@ -60,10 +61,10 @@ namespace PanelAdministrativoUnificado
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
 
-                string appDataDir = Path.Combine(
+                _appDataDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "PanelAdministrativoUnificado");
-                _webViewDataDir = Path.Combine(appDataDir, "WebView2Data");
+                _webViewDataDir = Path.Combine(_appDataDir, "WebView2Data");
                 Directory.CreateDirectory(_webViewDataDir);
 
                 Icon appIcon = LoadOrCreateAppIcon();
@@ -72,10 +73,13 @@ namespace PanelAdministrativoUnificado
                 StopLegacyStandalone("SistemaInterpases");
 
                 StartAllModuleServices();
+                StartHubServer();
+
                 _mainForm = new MainForm(
                     _config,
                     _webViewDataDir,
                     appIcon,
+                    _hubServer != null ? _hubServer.CurrentUser : null,
                     ShowBalloon,
                     () => ThreadPool.QueueUserWorkItem(_ => { if (_mayoristasService != null) _mayoristasService.CheckAlerts(true); }),
                     () => ThreadPool.QueueUserWorkItem(_ => { if (_mayoristasService != null) _mayoristasService.RunBackup(true); }),
@@ -83,7 +87,6 @@ namespace PanelAdministrativoUnificado
                 );
 
                 SetupTrayIcon(appIcon);
-                StartHubServer();
                 ScheduleBackgroundUpdateCheck();
 
                 if (silentStartup)
@@ -280,6 +283,7 @@ namespace PanelAdministrativoUnificado
             string hubDir = Path.Combine(_baseDir, "hub");
             _hubServer = new HubServer(
                 hubDir,
+                _appDataDir,
                 _config,
                 BuildSuiteInfoPayload,
                 (id) =>
@@ -298,7 +302,8 @@ namespace PanelAdministrativoUnificado
                 () => _mayoristasService != null ? _mayoristasService.RunBackup(true) : "Módulo no habilitado",
                 () => { if (_mayoristasService != null) _mayoristasService.OpenBackupFolder(); },
                 () => _autoUpdater != null ? _autoUpdater.CheckForUpdates() : null,
-                () => ApplyUpdateNow()
+                () => ApplyUpdateNow(),
+                (user) => { if (_mainForm != null) _mainForm.ApplyUserPermissions(user); }
             );
             _hubServer.Start();
         }

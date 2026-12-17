@@ -9,6 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="http://127.0.0.1:48760/shared-suite.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -467,7 +468,7 @@
       }));
       const { error: iErr } = await sb.from('frigo_salidas_items').insert(items);
       if (iErr) { alert('Error en ítems: ' + iErr.message); return; }
-
+      if (window.SuiteAudit) window.SuiteAudit.log('Control Frigorífico', id ? 'EDICIÓN' : 'ALTA', `Parte de salida ${header.fecha}`, `Total: ${header.total_kg} kg · ${header.total_unidades} un`);
       closeSalidaModal();
       await loadAll();
     }

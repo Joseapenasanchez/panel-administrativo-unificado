@@ -12,8 +12,7 @@ namespace PanelAdministrativoUnificado
 {
     /// <summary>
     /// Ventana principal corporativa del Panel Administrativo.
-    /// Mantiene un WebView2 vivo por módulo para cambio instantáneo (<10 ms)
-    /// y orígenes HTTP aislados por módulo.
+    /// Sidebar dinámico auto-colapsable al ingresar a un módulo y control de permisos por usuario.
     /// </summary>
     public class MainForm : Form
     {
@@ -35,6 +34,7 @@ namespace PanelAdministrativoUnificado
         private Panel _topBar;
         private Label _activeTitleLabel;
         private Label _activeSubLabel;
+        private Label _userLabel;
         private Button _updateBtn;
         private Button _reloadBtn;
         private Label _loadingOverlay;
@@ -44,18 +44,20 @@ namespace PanelAdministrativoUnificado
         private readonly Dictionary<string, Button> _navButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, ModuleDefinition> _moduleMap = new Dictionary<string, ModuleDefinition>(StringComparer.OrdinalIgnoreCase);
 
+        private InternalAuthUser _currentUser;
         private string _activeModuleId = "hub";
         private bool _sidebarCollapsed = false;
         private bool _allowRealClose = false;
         private bool _showedHideHint = false;
 
-        private const int SIDEBAR_EXPANDED = 236;
-        private const int SIDEBAR_COLLAPSED = 64;
+        private const int SIDEBAR_EXPANDED = 228;
+        private const int SIDEBAR_COLLAPSED = 60;
 
         public MainForm(
             SuiteConfig config,
             string webViewDataDir,
             Icon appIcon,
+            InternalAuthUser initialUser,
             Action<string, string, ToolTipIcon> showBalloon,
             Action onCheckAlerts,
             Action onRunBackup,
@@ -63,6 +65,7 @@ namespace PanelAdministrativoUnificado
         {
             _config = config;
             _webViewDataDir = webViewDataDir;
+            _currentUser = initialUser;
             _showBalloon = showBalloon;
             _onCheckAlerts = onCheckAlerts;
             _onRunBackup = onRunBackup;
@@ -75,12 +78,13 @@ namespace PanelAdministrativoUnificado
 
             Text = _config.suiteName;
             Icon = appIcon;
-            Size = new Size(1400, 880);
+            Size = new Size(1420, 890);
             MinimumSize = new Size(1060, 660);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(15, 23, 42);
 
             BuildLayout();
+            ApplyUserPermissions(_currentUser);
             Load += MainForm_Load;
             FormClosing += MainForm_FormClosing;
         }
@@ -97,32 +101,35 @@ namespace PanelAdministrativoUnificado
             _sidebarHeader = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 70,
+                Height = 66,
                 BackColor = Color.FromArgb(11, 18, 34),
-                Padding = new Padding(14, 12, 8, 10)
+                Padding = new Padding(12, 10, 8, 10)
             };
 
             _collapseBtn = new Button
             {
                 Text = "«",
-                ForeColor = Color.FromArgb(148, 163, 184),
+                ForeColor = Color.FromArgb(203, 213, 225),
                 BackColor = Color.FromArgb(30, 41, 59),
                 FlatStyle = FlatStyle.Flat,
                 Size = new Size(28, 28),
-                Location = new Point(SIDEBAR_EXPANDED - 40, 20),
+                Location = new Point(SIDEBAR_EXPANDED - 38, 19),
                 Cursor = Cursors.Hand,
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold)
             };
             _collapseBtn.FlatAppearance.BorderSize = 0;
-            _collapseBtn.Click += (s, e) => ToggleSidebar();
+            _collapseBtn.Click += (s, e) => SetSidebarCollapsed(!_sidebarCollapsed);
+
+            var tipCollapse = new ToolTip();
+            tipCollapse.SetToolTip(_collapseBtn, "Expandir o contraer menú de módulos");
 
             _brandTitle = new Label
             {
                 Text = _config.suiteName,
                 ForeColor = Color.White,
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-                Location = new Point(14, 15),
-                Size = new Size(176, 22),
+                Font = new Font("Segoe UI", 10.2f, FontStyle.Bold),
+                Location = new Point(14, 13),
+                Size = new Size(168, 21),
                 AutoEllipsis = true
             };
 
@@ -131,8 +138,8 @@ namespace PanelAdministrativoUnificado
                 Text = string.IsNullOrWhiteSpace(_config.companyName) ? "Gestión Empresarial" : _config.companyName,
                 ForeColor = Color.FromArgb(148, 163, 184),
                 Font = new Font("Segoe UI", 8f, FontStyle.Regular),
-                Location = new Point(14, 37),
-                Size = new Size(176, 18),
+                Location = new Point(14, 35),
+                Size = new Size(168, 18),
                 AutoEllipsis = true
             };
 
@@ -143,15 +150,15 @@ namespace PanelAdministrativoUnificado
             _sidebarFooter = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 88,
+                Height = 84,
                 BackColor = Color.FromArgb(11, 18, 34),
-                Padding = new Padding(10, 8, 10, 8)
+                Padding = new Padding(8, 8, 8, 8)
             };
 
-            Button btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 10);
+            Button btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 8);
             btnAlerts.Click += (s, e) => { if (_onCheckAlerts != null) _onCheckAlerts(); };
 
-            Button btnBackup = CreateFooterButton("Respaldo de Seguridad", "backup", 46);
+            Button btnBackup = CreateFooterButton("Respaldo de Seguridad", "backup", 44);
             btnBackup.Click += (s, e) => { if (_onRunBackup != null) _onRunBackup(); };
 
             _sidebarFooter.Controls.Add(btnAlerts);
@@ -163,15 +170,15 @@ namespace PanelAdministrativoUnificado
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
                 AutoScroll = true,
-                Padding = new Padding(10, 14, 10, 10),
+                Padding = new Padding(8, 12, 8, 10),
                 BackColor = Color.FromArgb(15, 23, 42)
             };
 
-            AddNavButton("hub", "Inicio", "home", "Resumen ejecutivo y accesos rápidos", Color.FromArgb(14, 165, 233));
+            AddNavButton("hub", "Inicio", "home", "Resumen ejecutivo y módulos", Color.FromArgb(37, 99, 235));
             foreach (var m in _config.modules)
             {
                 if (!m.enabled) continue;
-                AddNavButton(m.id, m.shortName ?? m.name, m.icon ?? "grid", m.subtitle ?? "", m.GetAccentColor());
+                AddNavButton(m.id, m.shortName ?? m.name, m.icon ?? "grid", m.subtitle ?? "", Color.FromArgb(37, 99, 235));
             }
 
             _sidebar.Controls.Add(_navList);
@@ -187,9 +194,9 @@ namespace PanelAdministrativoUnificado
             _topBar = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 44,
+                Height = 42,
                 BackColor = Color.White,
-                Padding = new Padding(16, 0, 14, 0)
+                Padding = new Padding(14, 0, 14, 0)
             };
             _topBar.Paint += (s, e) =>
             {
@@ -203,9 +210,9 @@ namespace PanelAdministrativoUnificado
             {
                 Text = _config.suiteName,
                 ForeColor = Color.FromArgb(15, 23, 42),
-                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 AutoSize = true,
-                Location = new Point(16, 12)
+                Location = new Point(14, 11)
             };
 
             _activeSubLabel = new Label
@@ -214,17 +221,26 @@ namespace PanelAdministrativoUnificado
                 ForeColor = Color.FromArgb(100, 116, 139),
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
                 AutoSize = true,
-                Location = new Point(220, 14)
+                Location = new Point(210, 13)
+            };
+
+            _userLabel = new Label
+            {
+                Text = "",
+                ForeColor = Color.FromArgb(51, 65, 85),
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
+                AutoSize = true,
+                Location = new Point(500, 13)
             };
 
             _updateBtn = new Button
             {
-                Text = "v" + _config.version + " · Actualizaciones",
+                Text = "v" + _config.version,
                 ForeColor = Color.FromArgb(51, 65, 85),
                 BackColor = Color.FromArgb(241, 245, 249),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
-                Size = new Size(156, 28),
+                Size = new Size(84, 26),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
                 Cursor = Cursors.Hand
             };
@@ -233,12 +249,12 @@ namespace PanelAdministrativoUnificado
 
             _reloadBtn = new Button
             {
-                Text = "Recargar vista",
+                Text = "Recargar",
                 ForeColor = Color.FromArgb(30, 41, 59),
                 BackColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
-                Size = new Size(106, 28),
+                Size = new Size(82, 26),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
                 Cursor = Cursors.Hand
             };
@@ -247,6 +263,7 @@ namespace PanelAdministrativoUnificado
 
             _topBar.Controls.Add(_activeTitleLabel);
             _topBar.Controls.Add(_activeSubLabel);
+            _topBar.Controls.Add(_userLabel);
             _topBar.Controls.Add(_updateBtn);
             _topBar.Controls.Add(_reloadBtn);
             _topBar.Resize += (s, e) => PositionTopBarControls();
@@ -276,13 +293,58 @@ namespace PanelAdministrativoUnificado
             PositionTopBarControls();
         }
 
+        public void ApplyUserPermissions(InternalAuthUser user)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)(() => ApplyUserPermissions(user)));
+                return;
+            }
+
+            _currentUser = user;
+            bool loggedIn = user != null && !string.IsNullOrWhiteSpace(user.username);
+            bool isAdmin = loggedIn && string.Equals(user.rol, "admin", StringComparison.OrdinalIgnoreCase);
+            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (loggedIn && user.modulos_permitidos != null)
+            {
+                foreach (string mid in user.modulos_permitidos) allowed.Add(mid);
+            }
+
+            foreach (var kv in _navButtons)
+            {
+                if (string.Equals(kv.Key, "hub", StringComparison.OrdinalIgnoreCase))
+                {
+                    kv.Value.Visible = true;
+                    continue;
+                }
+                if (!loggedIn)
+                {
+                    kv.Value.Visible = false;
+                }
+                else
+                {
+                    kv.Value.Visible = isAdmin || allowed.Count == 0 || allowed.Contains(kv.Key);
+                }
+            }
+
+            _sidebarFooter.Visible = loggedIn;
+            _userLabel.Text = loggedIn ? ("Usuario: " + user.nombre_completo) : "Acceso restringido";
+            PositionTopBarControls();
+
+            if (!loggedIn && !string.Equals(_activeModuleId, "hub", StringComparison.OrdinalIgnoreCase))
+            {
+                SwitchModule("hub", "");
+            }
+        }
+
         private void PositionTopBarControls()
         {
             _reloadBtn.Location = new Point(_topBar.ClientSize.Width - _reloadBtn.Width - 14, 8);
             _updateBtn.Location = new Point(_reloadBtn.Left - _updateBtn.Width - 8, 8);
-            _activeSubLabel.Location = new Point(_activeTitleLabel.Right + 14, 14);
-            int maxSubW = _updateBtn.Left - _activeSubLabel.Left - 14;
-            _activeSubLabel.Visible = maxSubW > 90;
+            _userLabel.Location = new Point(_updateBtn.Left - _userLabel.Width - 14, 13);
+            _activeSubLabel.Location = new Point(_activeTitleLabel.Right + 12, 13);
+            int maxSubW = _userLabel.Left - _activeSubLabel.Left - 14;
+            _activeSubLabel.Visible = maxSubW > 80;
         }
 
         public void SetUpdateAvailableBadge(string latestVersion)
@@ -292,10 +354,12 @@ namespace PanelAdministrativoUnificado
                 BeginInvoke((Action)(() => SetUpdateAvailableBadge(latestVersion)));
                 return;
             }
-            _updateBtn.Text = "Actualizar a v" + latestVersion;
+            _updateBtn.Size = new Size(134, 26);
+            _updateBtn.Text = "Actualizar v" + latestVersion;
             _updateBtn.BackColor = Color.FromArgb(37, 99, 235);
             _updateBtn.ForeColor = Color.White;
             _updateBtn.FlatAppearance.BorderColor = Color.FromArgb(37, 99, 235);
+            PositionTopBarControls();
         }
 
         private Button CreateFooterButton(string text, string iconKey, int top)
@@ -307,18 +371,20 @@ namespace PanelAdministrativoUnificado
                 ForeColor = Color.FromArgb(203, 213, 225),
                 BackColor = Color.FromArgb(24, 34, 53),
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-                Size = new Size(SIDEBAR_EXPANDED - 20, 30),
-                Location = new Point(10, top),
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Regular),
+                Size = new Size(SIDEBAR_EXPANDED - 16, 30),
+                Location = new Point(8, top),
                 Cursor = Cursors.Hand,
                 Padding = new Padding(8, 0, 0, 0),
                 Tag = new string[] { text, iconKey }
             };
             btn.FlatAppearance.BorderSize = 0;
+            var tip = new ToolTip();
+            tip.SetToolTip(btn, text);
             btn.Paint += (s, e) =>
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                int ix = _sidebarCollapsed ? (btn.Width / 2 - 7) : 12;
+                int ix = _sidebarCollapsed ? (btn.Width / 2 - 7) : 10;
                 int iy = btn.Height / 2 - 7;
                 DrawNavIcon(e.Graphics, iconKey, ix, iy, Color.FromArgb(148, 163, 184));
             };
@@ -329,16 +395,16 @@ namespace PanelAdministrativoUnificado
         {
             var btn = new Button
             {
-                Width = SIDEBAR_EXPANDED - 20,
-                Height = 46,
-                Margin = new Padding(0, 0, 0, 5),
+                Width = SIDEBAR_EXPANDED - 16,
+                Height = 44,
+                Margin = new Padding(0, 0, 0, 4),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(15, 23, 42),
                 ForeColor = Color.FromArgb(203, 213, 225),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+                Font = new Font("Segoe UI", 9.2f, FontStyle.Regular),
                 Cursor = Cursors.Hand,
-                Padding = new Padding(40, 0, 8, 0),
+                Padding = new Padding(38, 0, 8, 0),
                 Text = label,
                 Tag = new object[] { id, label, iconKey, accent, tooltip }
             };
@@ -359,7 +425,7 @@ namespace PanelAdministrativoUnificado
                         e.Graphics.FillRectangle(br, 0, 6, 4, btn.Height - 12);
                     }
                 }
-                int ix = _sidebarCollapsed ? (btn.Width / 2 - 8) : 14;
+                int ix = _sidebarCollapsed ? (btn.Width / 2 - 8) : 13;
                 int iy = btn.Height / 2 - 8;
                 Color iconColor = active ? Color.White : Color.FromArgb(148, 163, 184);
                 DrawNavIcon(e.Graphics, iconKey, ix, iy, iconColor);
@@ -403,6 +469,11 @@ namespace PanelAdministrativoUnificado
                         g.DrawLine(pen, x + 5, y + 8, x + 11, y + 8);
                         g.DrawLine(pen, x + 5, y + 11, x + 9, y + 11);
                         break;
+                    case "cart":
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 2), new Point(x + 3, y + 2), new Point(x + 5, y + 10), new Point(x + 13, y + 10), new Point(x + 15, y + 4), new Point(x + 4, y + 4) });
+                        g.DrawEllipse(pen, x + 5, y + 12, 2, 2);
+                        g.DrawEllipse(pen, x + 11, y + 12, 2, 2);
+                        break;
                     case "users":
                         g.DrawEllipse(pen, x + 4, y + 2, 5, 5);
                         g.DrawArc(pen, x + 1, y + 9, 11, 8, 180, 180);
@@ -413,6 +484,10 @@ namespace PanelAdministrativoUnificado
                         g.DrawLines(pen, new[] { new Point(x + 11, y + 2), new Point(x + 14, y + 5), new Point(x + 11, y + 8) });
                         g.DrawLine(pen, x + 14, y + 11, x + 2, y + 11);
                         g.DrawLines(pen, new[] { new Point(x + 5, y + 8), new Point(x + 2, y + 11), new Point(x + 5, y + 14) });
+                        break;
+                    case "shield":
+                        g.DrawPolygon(pen, new[] { new Point(x + 8, y + 1), new Point(x + 14, y + 3), new Point(x + 13, y + 10), new Point(x + 8, y + 15), new Point(x + 3, y + 10), new Point(x + 2, y + 3) });
+                        g.DrawLines(pen, new[] { new Point(x + 5, y + 8), new Point(x + 7, y + 10), new Point(x + 11, y + 6) });
                         break;
                     case "alert":
                         g.DrawArc(pen, x + 3, y + 2, 8, 8, 180, 180);
@@ -434,25 +509,26 @@ namespace PanelAdministrativoUnificado
             }
         }
 
-        private void ToggleSidebar()
+        public void SetSidebarCollapsed(bool collapsed)
         {
-            _sidebarCollapsed = !_sidebarCollapsed;
+            if (_sidebarCollapsed == collapsed) return;
+            _sidebarCollapsed = collapsed;
             int w = _sidebarCollapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED;
             _sidebar.Width = w;
             _brandTitle.Visible = !_sidebarCollapsed;
             _brandSubtitle.Visible = !_sidebarCollapsed;
             _collapseBtn.Text = _sidebarCollapsed ? "»" : "«";
-            _collapseBtn.Location = new Point(_sidebarCollapsed ? 18 : (SIDEBAR_EXPANDED - 40), 20);
+            _collapseBtn.Location = new Point(_sidebarCollapsed ? 16 : (SIDEBAR_EXPANDED - 38), 19);
 
             foreach (var kv in _navButtons)
             {
                 var btn = kv.Value;
                 object[] meta = btn.Tag as object[];
-                btn.Width = w - 20;
+                btn.Width = w - 16;
                 if (meta != null)
                 {
                     btn.Text = _sidebarCollapsed ? "" : Convert.ToString(meta[1]);
-                    btn.Padding = _sidebarCollapsed ? new Padding(0) : new Padding(40, 0, 8, 0);
+                    btn.Padding = _sidebarCollapsed ? new Padding(0) : new Padding(38, 0, 8, 0);
                 }
                 btn.Invalidate();
             }
@@ -463,7 +539,7 @@ namespace PanelAdministrativoUnificado
                 if (b != null)
                 {
                     string[] meta = b.Tag as string[];
-                    b.Width = w - 20;
+                    b.Width = w - 16;
                     if (meta != null)
                     {
                         b.Text = _sidebarCollapsed ? "" : ("      " + meta[0]);
@@ -511,6 +587,24 @@ namespace PanelAdministrativoUnificado
         public async Task SwitchModuleAsync(string moduleId, string hashSuffix)
         {
             if (string.IsNullOrWhiteSpace(moduleId)) moduleId = "hub";
+
+            // Bloquear cambio a módulos si no hay usuario interno autenticado
+            if (!string.Equals(moduleId, "hub", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_currentUser == null || string.IsNullOrWhiteSpace(_currentUser.username))
+                {
+                    moduleId = "hub";
+                }
+                else if (!string.Equals(_currentUser.rol, "admin", StringComparison.OrdinalIgnoreCase)
+                         && _currentUser.modulos_permitidos != null
+                         && _currentUser.modulos_permitidos.Count > 0
+                         && !_currentUser.modulos_permitidos.Contains(moduleId))
+                {
+                    MessageBox.Show("Su usuario no tiene permisos para acceder a este módulo.", "Acceso restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
             await EnsureWebViewEnvAsync();
             if (_sharedEnv == null) return;
 
@@ -523,6 +617,7 @@ namespace PanelAdministrativoUnificado
                 targetUrl = "http://127.0.0.1:" + _config.hubPort + "/";
                 title = _config.suiteName;
                 subtitle = "Resumen ejecutivo y módulos del sistema";
+                SetSidebarCollapsed(false);
             }
             else if (_moduleMap.ContainsKey(moduleId))
             {
@@ -530,6 +625,8 @@ namespace PanelAdministrativoUnificado
                 targetUrl = m.GetEffectiveUrl() + (hashSuffix ?? "");
                 title = m.name;
                 subtitle = m.subtitle ?? "";
+                // Auto-colapsar sidebar principal para dejar a la vista la interfaz y sidebar propio del módulo
+                SetSidebarCollapsed(true);
             }
             else
             {
@@ -589,7 +686,7 @@ namespace PanelAdministrativoUnificado
                 bool active = string.Equals(kv.Key, activeId, StringComparison.OrdinalIgnoreCase);
                 kv.Value.BackColor = active ? Color.FromArgb(30, 41, 59) : Color.FromArgb(15, 23, 42);
                 kv.Value.ForeColor = active ? Color.White : Color.FromArgb(148, 163, 184);
-                kv.Value.Font = new Font("Segoe UI", 9.5f, active ? FontStyle.Bold : FontStyle.Regular);
+                kv.Value.Font = new Font("Segoe UI", 9.2f, active ? FontStyle.Bold : FontStyle.Regular);
                 kv.Value.Invalidate();
             }
         }

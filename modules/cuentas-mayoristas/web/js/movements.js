@@ -33,10 +33,10 @@ window.MovementsView = {
             <p class="text-sm text-slate-500">Registrá cobros en efectivo, cheques o transferencias, notas de crédito, devoluciones y ajustes</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="MovementsView.openPaymentModal()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-sm">
+            <button onclick="MovementsView.openPaymentModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm">
               Registrar Pago
             </button>
-            <button onclick="MovementsView.openAdjustmentModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm">
+            <button onclick="MovementsView.openAdjustmentModal()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-sm">
               Nota Créd. / Devolución / Ajuste
             </button>
           </div>
@@ -169,9 +169,9 @@ window.MovementsView = {
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Medio de Pago *</label>
               <select name="medio_pago" id="pay-medio" onchange="MovementsView.togglePaymentFields()" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white font-semibold">
-                <option value="efectivo">💵 Efectivo</option>
-                <option value="transferencia">🏦 Transferencia Bancaria / MP (con IA ✨)</option>
-                <option value="cheque">🧾 Cheque (Común / Diferido / eCheq)</option>
+                <option value="efectivo">Efectivo</option>
+                <option value="transferencia">Transferencia Bancaria</option>
+                <option value="cheque">Cheque (Común / Diferido / eCheq)</option>
               </select>
             </div>
 
@@ -183,9 +183,9 @@ window.MovementsView = {
             <div class="sm:col-span-2">
               <div class="flex items-center justify-between mb-1">
                 <label class="text-xs font-semibold text-slate-700">Monto Pagado *</label>
-                <button type="button" onclick="MovementsView.fillFullBalance()" class="text-xs font-semibold text-emerald-700 hover:underline">⚡ Pagar saldo total del cliente</button>
+                <button type="button" onclick="MovementsView.fillFullBalance()" class="text-xs font-semibold text-blue-600 hover:underline">Saldar total del cliente</button>
               </div>
-              <input type="number" step="0.01" min="0.01" name="monto" id="pay-monto" required placeholder="0.00" class="w-full px-3 py-2.5 text-base font-bold border-2 border-emerald-300 rounded-xl">
+              <input type="number" step="0.01" min="0.01" name="monto" id="pay-monto" required placeholder="0.00" class="w-full px-3 py-2.5 text-base font-bold border border-slate-300 rounded-xl">
             </div>
           </div>
 
@@ -202,11 +202,11 @@ window.MovementsView = {
             <div class="bg-white border border-blue-200 rounded-xl p-3 space-y-2.5">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <div class="text-xs font-bold text-blue-900">✨ Lectura automática de comprobante con IA</div>
-                  <div class="text-[11px] text-slate-500">Subí la foto/PDF o pegá la captura desde WhatsApp con <b>Ctrl+V</b></div>
+                  <div class="text-xs font-bold text-slate-900">Autocompletar transferencia desde imagen</div>
+                  <div class="text-[11px] text-slate-500">Suba el comprobante o pegue una captura con <b>Ctrl+V</b></div>
                 </div>
                 <label class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer text-center shrink-0">
-                  📎 Subir y Leer con IA
+                  Leer imagen
                   <input type="file" id="pay-transfer-ai-file" accept="image/*,application/pdf" class="hidden" onchange="MovementsView.onTransferFileSelected(event)">
                 </label>
               </div>
@@ -238,34 +238,46 @@ window.MovementsView = {
           </div>
 
           <!-- Campos para Cheque -->
-          <div id="pay-fields-cheque" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 bg-amber-50/50 p-3.5 rounded-xl border border-amber-200">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">N° de Cheque *</label>
-              <input type="text" name="chq_nro" placeholder="Ej: 45892103" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+          <div id="pay-fields-cheque" class="hidden space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <div class="bg-white border border-blue-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-slate-900">Autocompletar cheque desde fotografía o captura</div>
+                <div id="pay-check-ai-status" class="text-[11px] text-slate-500">Suba una foto del cheque o pegue una imagen con Ctrl+V</div>
+              </div>
+              <label class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer text-center shrink-0">
+                Leer imagen de cheque
+                <input type="file" accept="image/*" class="hidden" onchange="MovementsView.scanCheckImage(this.files[0])">
+              </label>
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Banco Emisor *</label>
-              <input type="text" name="chq_banco" placeholder="Ej: Banco Nación / Santander" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Tipo de Cheque</label>
-              <select name="chq_tipo" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
-                <option value="diferido">Cheque Diferido</option>
-                <option value="comun">Cheque Común (al día)</option>
-                <option value="echeq">eCheq (electrónico)</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha de Cobro / Depósito *</label>
-              <input type="date" name="chq_fecha_cobro" value="${window.Utils.addDaysISO(today, 30)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Titular / Librador</label>
-              <input type="text" name="chq_titular" placeholder="Nombre o razón social" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">CUIT Librador</label>
-              <input type="text" name="chq_cuit" placeholder="30-xxxxxxxx-x" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">N° de Cheque *</label>
+                <input type="text" name="chq_nro" id="chq-nro" placeholder="Ej: 45892103" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Banco Emisor *</label>
+                <input type="text" name="chq_banco" id="chq-banco" placeholder="Ej: Banco Nación / Santander" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Tipo de Cheque</label>
+                <select name="chq_tipo" id="chq-tipo" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+                  <option value="diferido">Cheque Diferido</option>
+                  <option value="comun">Cheque Común (al día)</option>
+                  <option value="echeq">eCheq (electrónico)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha de Cobro / Depósito *</label>
+                <input type="date" name="chq_fecha_cobro" id="chq-cobro" value="${window.Utils.addDaysISO(today, 30)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Titular / Librador</label>
+                <input type="text" name="chq_titular" id="chq-titular" placeholder="Nombre o razón social" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">CUIT Librador</label>
+                <input type="text" name="chq_cuit" id="chq-cuit" placeholder="30-xxxxxxxx-x" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white">
+              </div>
             </div>
           </div>
 
@@ -281,7 +293,7 @@ window.MovementsView = {
 
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="MovementsView.cleanupPaymentModal(); App.closeModal()" class="px-4 py-2 text-sm font-semibold rounded-xl bg-slate-100 text-slate-700">Cancelar</button>
-            <button type="submit" id="btn-save-payment" class="px-5 py-2 text-sm font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white">Guardar Pago</button>
+            <button type="submit" id="btn-save-payment" class="px-5 py-2 text-sm font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white">Guardar Pago</button>
           </div>
         </form>
       `
@@ -301,6 +313,11 @@ window.MovementsView = {
           const file = item.getAsFile();
           if (file) {
             const medioEl = document.getElementById("pay-medio");
+            if (medioEl && medioEl.value === "cheque") {
+              this.scanCheckImage(file);
+              ev.preventDefault();
+              break;
+            }
             if (medioEl && medioEl.value !== "transferencia") {
               medioEl.value = "transferencia";
               this.togglePaymentFields();
@@ -626,11 +643,34 @@ window.MovementsView = {
     if (!pend) return;
     try {
       await window.Api.approveTreasuryPayment(pend);
+      if (window.SuiteAudit) window.SuiteAudit.log("Cuentas Corrientes", "APROBACIÓN", `Pago Tesorería (${pend.client_name})`, `Aprobado por $${pend.amount}`);
       await window.App.refreshData();
       window.Utils.toast("Pago aprobado y aplicado a la cuenta corriente.", "success");
       window.App.renderCurrentView();
     } catch (err) {
       window.Utils.toast("Error al aprobar pago: " + err.message, "error");
+    }
+  },
+
+  async scanCheckImage(file) {
+    if (!file || !window.SuiteAI) return;
+    const st = document.getElementById("pay-check-ai-status");
+    if (st) st.textContent = "Analizando imagen del cheque...";
+    try {
+      const d = await window.SuiteAI.scanCheck(file);
+      this.paymentFileData = file;
+      if (d.numero_cheque && document.getElementById("chq-nro")) document.getElementById("chq-nro").value = d.numero_cheque;
+      if (d.banco && document.getElementById("chq-banco")) document.getElementById("chq-banco").value = d.banco;
+      if (Number(d.monto) > 0 && document.getElementById("pay-monto")) document.getElementById("pay-monto").value = d.monto;
+      if (d.fecha_emision && document.getElementById("pay-fecha")) document.getElementById("pay-fecha").value = d.fecha_emision;
+      if (d.fecha_cobro && document.getElementById("chq-cobro")) document.getElementById("chq-cobro").value = d.fecha_cobro;
+      if (d.titular && document.getElementById("chq-titular")) document.getElementById("chq-titular").value = d.titular;
+      if (d.cuit_librador && document.getElementById("chq-cuit")) document.getElementById("chq-cuit").value = d.cuit_librador;
+      if (d.tipo_cheque && document.getElementById("chq-tipo")) document.getElementById("chq-tipo").value = d.tipo_cheque;
+      if (st) st.textContent = "Datos completados desde la imagen. Verifique antes de guardar.";
+    } catch (err) {
+      if (st) st.textContent = err.message;
+      window.Utils.toast(err.message, "error");
     }
   },
 

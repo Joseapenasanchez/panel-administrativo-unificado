@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -9,13 +10,23 @@ using System.Web.Script.Serialization;
 
 namespace PanelAdministrativoUnificado
 {
+    public class InternalAuthUser
+    {
+        public string id { get; set; }
+        public string username { get; set; }
+        public string nombre_completo { get; set; }
+        public string rol { get; set; }
+        public List<string> modulos_permitidos { get; set; }
+    }
+
     /// <summary>
     /// Servidor local del Hub de Inicio (puerto 48760).
-    /// Expone la pantalla de Inicio corporativa y la API local /api/suite/*.
+    /// Gestiona la sesión del usuario interno para todos los módulos y la API /api/suite/*.
     /// </summary>
     public class HubServer
     {
         private readonly string _hubDir;
+        private readonly string _authFilePath;
         private readonly SuiteConfig _config;
         private readonly Func<object> _getSuiteInfo;
         private readonly Action<string> _onOpenModule;
@@ -25,15 +36,20 @@ namespace PanelAdministrativoUnificado
         private readonly Action _onOpenMayoristasBackups;
         private readonly Func<UpdateCheckResult> _onCheckUpdate;
         private readonly Func<string> _onApplyUpdate;
+        private readonly Action<InternalAuthUser> _onAuthChanged;
 
         private TcpListener _listener;
         private volatile bool _running;
+        private InternalAuthUser _currentUser;
+        private readonly object _authLock = new object();
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
 
         public int Port { get { return _config.hubPort; } }
+        public InternalAuthUser CurrentUser { get { lock (_authLock) { return _currentUser; } } }
 
         public HubServer(
             string hubDir,
+            string appDataDir,
             SuiteConfig config,
             Func<object> getSuiteInfo,
             Action<string> onOpenModule,
@@ -42,9 +58,11 @@ namespace PanelAdministrativoUnificado
             Func<string> onRunMayoristasBackup,
             Action onOpenMayoristasBackups,
             Func<UpdateCheckResult> onCheckUpdate,
-            Func<string> onApplyUpdate)
+            Func<string> onApplyUpdate,
+            Action<InternalAuthUser> onAuthChanged)
         {
             _hubDir = Path.GetFullPath(hubDir);
+            _authFilePath = Path.Combine(appDataDir, "internal_user.json");
             _config = config;
             _getSuiteInfo = getSuiteInfo;
             _onOpenModule = onOpenModule;
@@ -54,6 +72,36 @@ namespace PanelAdministrativoUnificado
             _onOpenMayoristasBackups = onOpenMayoristasBackups;
             _onCheckUpdate = onCheckUpdate;
             _onApplyUpdate = onApplyUpdate;
+            _onAuthChanged = onAuthChanged;
+
+            LoadSavedAuth();
+        }
+
+        private void LoadSavedAuth()
+        {
+            try
+            {
+                if (File.Exists(_authFilePath))
+                {
+                    string raw = File.ReadAllText(_authFilePath, Encoding.UTF8);
+                    var u = _json.Deserialize<InternalAuthUser>(raw);
+                    if (u != null && !string.IsNullOrWhiteSpace(u.username))
+                    {
+                        _currentUser = u;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public void Logout()
+        {
+            lock (_authLock)
+            {
+                _currentUser = null;
+                try { if (File.Exists(_authFilePath)) File.Delete(_authFilePath); } catch { }
+            }
+            if (_onAuthChanged != null) _onAuthChanged(null);
         }
 
         public void Start()
@@ -155,6 +203,62 @@ namespace PanelAdministrativoUnificado
                             return;
                         }
 
+                        if (path == "/api/suite/auth-session")
+                        {
+                            InternalAuthUser u = CurrentUser;
+                            SendJson(ns, 200, new { ok = true, loggedIn = u != null, user = u });
+                            return;
+                        }
+
+                        if (path == "/api/suite/auth-login" && method == "POST")
+                        {
+                            var payload = string.IsNullOrWhiteSpace(bodyText)
+                                ? null
+                                : _json.Deserialize<Dictionary<string, object>>(bodyText);
+                            if (payload != null && payload.ContainsKey("user") && payload["user"] is Dictionary<string, object>)
+                            {
+                                var uDict = (Dictionary<string, object>)payload["user"];
+                                var u = new InternalAuthUser
+                                {
+                                    id = uDict.ContainsKey("id") && uDict["id"] != null ? Convert.ToString(uDict["id"]) : "",
+                                    username = uDict.ContainsKey("username") && uDict["username"] != null ? Convert.ToString(uDict["username"]) : "",
+                                    nombre_completo = uDict.ContainsKey("nombre_completo") && uDict["nombre_completo"] != null ? Convert.ToString(uDict["nombre_completo"]) : "",
+                                    rol = uDict.ContainsKey("rol") && uDict["rol"] != null ? Convert.ToString(uDict["rol"]) : "operador",
+                                    modulos_permitidos = new List<string>()
+                                };
+                                if (uDict.ContainsKey("modulos_permitidos") && uDict["modulos_permitidos"] is IEnumerable)
+                                {
+                                    foreach (object item in (IEnumerable)uDict["modulos_permitidos"])
+                                    {
+                                        if (item != null) u.modulos_permitidos.Add(Convert.ToString(item));
+                                    }
+                                }
+                                bool remember = payload.ContainsKey("remember") && payload["remember"] != null && Convert.ToBoolean(payload["remember"]);
+                                lock (_authLock)
+                                {
+                                    _currentUser = u;
+                                    try
+                                    {
+                                        if (remember) File.WriteAllText(_authFilePath, _json.Serialize(u), Encoding.UTF8);
+                                        else if (File.Exists(_authFilePath)) File.Delete(_authFilePath);
+                                    }
+                                    catch { }
+                                }
+                                if (_onAuthChanged != null) _onAuthChanged(u);
+                                SendJson(ns, 200, new { ok = true, user = u });
+                                return;
+                            }
+                            SendJson(ns, 400, new { ok = false, error = "Datos inválidos" });
+                            return;
+                        }
+
+                        if (path == "/api/suite/auth-logout" && method == "POST")
+                        {
+                            Logout();
+                            SendJson(ns, 200, new { ok = true });
+                            return;
+                        }
+
                         if (path == "/api/suite/show-window" && method == "POST")
                         {
                             if (_onShowWindow != null) _onShowWindow();
@@ -217,7 +321,7 @@ namespace PanelAdministrativoUnificado
                             return;
                         }
 
-                        // Archivos estáticos del Hub
+                        // Archivos estáticos del Hub (incluyendo shared-suite.js)
                         if (path == "/" || string.IsNullOrEmpty(path)) path = "/index.html";
                         string rel = path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
                         string full = Path.GetFullPath(Path.Combine(_hubDir, rel));

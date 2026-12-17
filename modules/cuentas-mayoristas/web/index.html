@@ -15,11 +15,12 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="http://127.0.0.1:48760/shared-suite.js"></script>
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-900 min-h-screen">
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
 
   <!-- PANTALLA DE LOGIN / REGISTRO -->
   <div id="auth-screen" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900">
@@ -63,7 +64,7 @@
   <!-- APLICACIÓN PRINCIPAL -->
   <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
     <!-- Sidebar Desktop -->
-    <aside class="hidden lg:flex lg:w-64 bg-slate-900 text-white flex-col justify-between p-4 sticky top-0 h-screen shrink-0">
+    <aside class="hidden lg:flex lg:w-60 bg-slate-900 border-r border-slate-800 text-white flex-col justify-between p-4 sticky top-0 h-screen shrink-0">
       <div class="space-y-6">
         <div class="px-2 pt-1">
           <div class="flex items-center gap-2.5">

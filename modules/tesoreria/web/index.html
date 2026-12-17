@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="http://127.0.0.1:48760/shared-suite.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -450,7 +451,7 @@
       const medio = document.getElementById('m-medio').value;
       const monto = Number(document.getElementById('m-monto').value);
       const motivo = document.getElementById('m-motivo').value.trim();
-      const resp = document.getElementById('m-resp').value.trim() || null;
+      const resp = document.getElementById('m-resp').value.trim() || (window.SuiteContext ? window.SuiteContext.getUserName() : null);
       const obs = document.getElementById('m-obs').value.trim() || null;
 
       let clienteModulo = null, clienteId = null, clienteNombre = null;
@@ -484,6 +485,9 @@
         });
       }
 
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log('Tesorería', 'ALTA', `${tipo.toUpperCase()} $${monto}`, `${motivo}${clienteNombre ? ' · Cliente: ' + clienteNombre : ''} (${medio})`);
+      }
       closeMovModal();
       await loadAll();
     }
@@ -491,6 +495,7 @@
     async function anularMov(id) {
       if (!confirm('¿Anular este movimiento de caja?')) return;
       await sb.from('tesoreria_movimientos').update({ anulado: true }).eq('id', id);
+      if (window.SuiteAudit) window.SuiteAudit.log('Tesorería', 'ANULACIÓN', `Movimiento ${id.slice(0,8)}`, 'Anulación de movimiento en caja abierta');
       await loadAll();
     }
 
@@ -555,6 +560,9 @@
         await sb.from('tesoreria_movimientos').update({ cierre_id: cierre.id }).in('id', ids);
       }
 
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log('Tesorería', 'CIERRE_CAJA', `Cierre #${cierre.numero_cierre}`, `Arqueo real: ${fmtMoney(arqueo)} · Dif: ${fmtMoney(diff)} · Resp: ${resp}`);
+      }
       closeCierreModal();
       await loadAll();
       printPlanilla(cierre.id);

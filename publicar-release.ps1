@@ -66,6 +66,14 @@ Write-Host "Subiendo Instalador-PanelAdministrativoUnificado.exe..."
 $fileBytes = [System.IO.File]::ReadAllBytes($installer)
 $asset = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -ContentType "application/octet-stream" -Body $fileBytes
 
+$sucInstaller = Join-Path $Root "dist\Instalador-InterpasesSucursales.exe"
+if (Test-Path $sucInstaller) {
+    $sucUrl = ($rel.upload_url -replace '\{\?name,label\}$', '') + "?name=Instalador-InterpasesSucursales.exe"
+    Write-Host "Subiendo Instalador-InterpasesSucursales.exe..."
+    $sucBytes = [System.IO.File]::ReadAllBytes($sucInstaller)
+    Invoke-RestMethod -Method Post -Uri $sucUrl -Headers $headers -ContentType "application/octet-stream" -Body $sucBytes | Out-Null
+}
+
 Write-Host ""
 Write-Host "=== RELEASE $tag PUBLICADO CON EXITO ==="
 Write-Host "URL: $($rel.html_url)"

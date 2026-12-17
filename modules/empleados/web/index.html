@@ -9,6 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="http://127.0.0.1:48760/shared-suite.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -409,6 +410,7 @@
       };
       const res = id ? await sb.from('rrhh_empleados').update(payload).eq('id', id) : await sb.from('rrhh_empleados').insert(payload);
       if (res.error) { alert('Error: ' + res.error.message); return; }
+      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', id ? 'EDICIÓN' : 'ALTA', `${payload.apellido}, ${payload.nombre}`, `Sueldo base: $${payload.sueldo_base} · Sector: ${payload.sector}`);
       closeEmpModal();
       await loadAll();
     }
@@ -460,6 +462,7 @@
       };
       const { error } = await sb.from('rrhh_novedades').insert(payload);
       if (error) { alert('Error: ' + error.message); return; }
+      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', 'ALTA', `Novedad ${tipo}`, `${payload.descripcion} ($${payload.monto})`);
       closeNovModal();
       await loadAll();
     }

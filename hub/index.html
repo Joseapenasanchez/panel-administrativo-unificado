@@ -15,29 +15,72 @@
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
-  <div class="max-w-7xl mx-auto px-6 py-7 space-y-7">
+
+  <!-- ==================== PANTALLA DE ACCESO INTERNO ==================== -->
+  <div id="login-screen" class="hidden min-h-screen flex items-center justify-center p-6 bg-slate-100">
+    <div class="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
+      <div class="bg-slate-900 text-white px-7 py-6">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold tracking-tight">Panel Administrativo</h1>
+            <p class="text-xs text-slate-400">Acceso interno de personal autorizado</p>
+          </div>
+        </div>
+      </div>
+
+      <form onsubmit="handleInternalLogin(event)" class="p-7 space-y-4">
+        <div id="login-err" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700"></div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Usuario</label>
+          <input type="text" id="l-user" required autocomplete="username" placeholder="Ej: admin" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Clave</label>
+          <input type="password" id="l-pass" required autocomplete="current-password" placeholder="••••••••" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+          <input type="checkbox" id="l-remember" checked class="w-4 h-4 rounded border-slate-300 text-blue-600" />
+          <span>Mantener sesión iniciada en este puesto</span>
+        </label>
+
+        <button type="submit" id="l-btn" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition shadow-sm">
+          Ingresar al Sistema
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== DASHBOARD PRINCIPAL ==================== -->
+  <div id="dashboard-screen" class="hidden max-w-7xl mx-auto px-6 py-7 space-y-7">
     <!-- Encabezado Corporativo -->
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200">
       <div>
         <div class="flex items-center gap-3">
           <h1 id="suite-name" class="text-2xl font-bold tracking-tight text-slate-900">Panel Administrativo</h1>
-          <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v2.0.0</span>
+          <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v2.1.0</span>
         </div>
         <p id="today-date" class="text-sm text-slate-500 mt-1"></p>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="current-user-badge" class="font-semibold text-slate-800">Usuario</span>
+          <button onclick="handleLogout()" class="ml-1 text-slate-400 hover:text-rose-600 font-semibold">Salir</button>
+        </div>
         <button onclick="checkUpdate()" id="btn-update" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition shadow-sm">
           <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-          <span id="btn-update-text">Verificar actualizaciones</span>
-        </button>
-        <button onclick="runBackup()" class="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition shadow-sm">
-          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-          Respaldo de seguridad
+          <span id="btn-update-text">Actualizaciones</span>
         </button>
       </div>
     </header>
 
-    <!-- Banner de Actualización Disponible (oculto hasta que exista una versión nueva) -->
+    <!-- Banner de Actualización Disponible -->
     <div id="update-banner" class="hidden rounded-xl border border-blue-200 bg-blue-50 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div class="flex items-center gap-3">
         <div class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
@@ -60,18 +103,18 @@
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-slate-500">Saldo Actual en Caja</span>
-            <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/></svg>
             </span>
           </div>
           <div id="kpi-caja" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">—</div>
-          <p class="text-xs text-slate-500 mt-1">Tesorería · Movimientos abiertos</p>
+          <p class="text-xs text-slate-500 mt-1">Tesorería · Efectivo disponible</p>
         </div>
 
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-slate-500">Pagos por Aprobar</span>
-            <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+            <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </span>
           </div>
@@ -81,32 +124,32 @@
 
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-500">Cuenta Corriente Frigorífico</span>
-            <span class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+            <span class="text-xs font-medium text-slate-500">Compras del Mes</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+            </span>
+          </div>
+          <div id="kpi-compras" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">—</div>
+          <p id="kpi-compras-sub" class="text-xs text-slate-500 mt-1">Imputadas a sucursales</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-500">Cuenta Cte. Frigorífico</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
             </span>
           </div>
           <div id="kpi-frigo" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">—</div>
           <p id="kpi-frigo-sub" class="text-xs text-slate-500 mt-1">Saldo pendiente de cobro</p>
         </div>
-
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-500">Personal Activo</span>
-            <span class="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-            </span>
-          </div>
-          <div id="kpi-empleados" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">—</div>
-          <p class="text-xs text-slate-500 mt-1">Nómina registrada en RRHH</p>
-        </div>
       </div>
     </section>
 
     <!-- Módulos del Sistema -->
     <section>
-      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Módulos de Gestión</h2>
-      <div id="modules-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Módulos Habilitados</h2>
+      <div id="modules-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"></div>
     </section>
   </div>
 
@@ -117,14 +160,17 @@
     const SB_URL = 'https://poapdyxqowccorwlenkn.supabase.co';
     const SB_KEY = 'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA';
     const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
+    let currentUser = null;
 
     const ICONS = {
       cash: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>',
       box: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>',
       audit: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>',
       ledger: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
+      cart: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>',
       users: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>',
-      transfer: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>'
+      transfer: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>',
+      shield: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>'
     };
 
     function fmtMoney(n) {
@@ -147,18 +193,68 @@
       });
     }
 
+    async function handleInternalLogin(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('login-err');
+      const btn = document.getElementById('l-btn');
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      try {
+        const username = document.getElementById('l-user').value.trim();
+        const password = document.getElementById('l-pass').value;
+        const remember = document.getElementById('l-remember').checked;
+
+        const { data, error } = await sb.rpc('autenticar_usuario_interno', {
+          p_username: username,
+          p_password: password
+        });
+        if (error) throw error;
+        if (!data || !data.ok) {
+          errEl.textContent = (data && data.error) || 'Credenciales inválidas.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+
+        await fetch('/api/suite/auth-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user: data.user, remember })
+        });
+        currentUser = data.user;
+        document.getElementById('l-pass').value = '';
+        showDashboard();
+      } catch (err) {
+        errEl.textContent = err.message || 'Error al iniciar sesión.';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function handleLogout() {
+      if (!confirm('¿Cerrar sesión del usuario actual?')) return;
+      await fetch('/api/suite/auth-logout', { method: 'POST' });
+      currentUser = null;
+      document.getElementById('dashboard-screen').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+    }
+
+    function showDashboard() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('dashboard-screen').classList.remove('hidden');
+      document.getElementById('current-user-badge').textContent =
+        `${currentUser.nombre_completo} (${currentUser.rol === 'admin' ? 'Admin' : 'Operador'})`;
+      updateClock();
+      loadSuite();
+      loadKpis();
+    }
+
     async function openModule(id) {
       await fetch('/api/suite/open-module', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id })
       });
-    }
-
-    async function runBackup() {
-      const r = await fetch('/api/suite/run-backup', { method: 'POST' });
-      const d = await r.json();
-      showToast(d.message || 'Respaldo ejecutado');
     }
 
     async function checkUpdate() {
@@ -177,7 +273,7 @@
       } catch (e) {
         showToast('No se pudo verificar actualizaciones');
       } finally {
-        btnText.textContent = 'Verificar actualizaciones';
+        btnText.textContent = 'Actualizaciones';
       }
     }
 
@@ -193,31 +289,33 @@
         const r = await fetch('/api/suite/info');
         const info = await r.json();
         document.getElementById('suite-name').textContent = info.suiteName || 'Panel Administrativo';
-        document.getElementById('suite-version').textContent = 'v' + (info.version || '2.0.0');
+        document.getElementById('suite-version').textContent = 'v' + (info.version || '2.1.0');
         if (info.update && info.update.updateAvailable) {
           document.getElementById('update-banner').classList.remove('hidden');
           document.getElementById('update-banner-title').textContent = 'Nueva versión disponible: v' + info.update.latestVersion;
         }
+        const allowed = new Set((currentUser && currentUser.modulos_permitidos) || []);
+        const isAdmin = currentUser && currentUser.rol === 'admin';
         const grid = document.getElementById('modules-grid');
         grid.innerHTML = '';
         (info.modules || []).forEach(m => {
-          const accent = m.accentColor || '#2563eb';
+          if (!isAdmin && allowed.size > 0 && !allowed.has(m.id)) return;
           const iconSvg = ICONS[m.icon] || ICONS.ledger;
           const card = document.createElement('button');
           card.type = 'button';
           card.onclick = () => openModule(m.id);
-          card.className = 'group text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer';
+          card.className = 'group text-left bg-white border border-slate-200 hover:border-blue-400 rounded-xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer';
           card.innerHTML = `
             <div class="flex items-start justify-between gap-3">
-              <div class="w-10 h-10 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm" style="background:${accent}">
+              <div class="w-10 h-10 rounded-lg bg-slate-900 group-hover:bg-blue-600 transition flex items-center justify-center text-white shrink-0 shadow-sm">
                 ${iconSvg}
               </div>
-              <span class="text-slate-300 group-hover:text-slate-500 transition">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              <span class="text-slate-300 group-hover:text-blue-600 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
               </span>
             </div>
             <div>
-              <h3 class="text-base font-bold text-slate-900 group-hover:text-blue-700 transition">${m.name}</h3>
+              <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-700 transition">${m.name}</h3>
               <p class="text-xs text-slate-500 mt-1 leading-relaxed">${m.subtitle || ''}</p>
             </div>
           `;
@@ -227,13 +325,14 @@
     }
 
     async function loadKpis() {
-      if (!sb) return;
+      if (!sb || !currentUser) return;
       try {
-        const [movRes, pendRes, balRes, empRes] = await Promise.all([
+        const monthStart = new Date().toISOString().slice(0, 7) + '-01';
+        const [movRes, pendRes, compRes, balRes] = await Promise.all([
           sb.from('tesoreria_movimientos').select('tipo,monto,medio_pago').is('cierre_id', null).eq('anulado', false),
-          sb.from('tesoreria_pagos_pendientes').select('id,amount,target_module').eq('status', 'pendiente'),
-          sb.from('client_balances').select('balance').eq('is_active', true),
-          sb.from('rrhh_empleados').select('id', { count: 'exact', head: true }).eq('activo', true)
+          sb.from('tesoreria_pagos_pendientes').select('id,amount').eq('status', 'pendiente'),
+          sb.from('compras_comprobantes').select('monto_total,tipo_comprobante').eq('estado', 'activa').gte('fecha', monthStart),
+          sb.from('client_balances').select('balance').eq('is_active', true)
         ]);
 
         if (!movRes.error && movRes.data) {
@@ -251,8 +350,14 @@
           const total = pendRes.data.reduce((a, b) => a + Number(b.amount || 0), 0);
           document.getElementById('kpi-pendientes').textContent = count;
           document.getElementById('kpi-pendientes-sub').textContent = count > 0
-            ? (fmtMoney(total) + ' pendientes de aprobación')
-            : 'Sin pagos pendientes de aprobar';
+            ? (fmtMoney(total) + ' pendientes')
+            : 'Sin pagos pendientes';
+        }
+
+        if (!compRes.error && compRes.data) {
+          const totComp = compRes.data.reduce((a, b) => a + (b.tipo_comprobante === 'Nota de Crédito' ? -Number(b.monto_total) : Number(b.monto_total)), 0);
+          document.getElementById('kpi-compras').textContent = fmtMoney(totComp);
+          document.getElementById('kpi-compras-sub').textContent = compRes.data.length + ' comprobantes este mes';
         }
 
         if (!balRes.error && balRes.data) {
@@ -260,16 +365,23 @@
           document.getElementById('kpi-frigo').textContent = fmtMoney(totalDeuda);
           document.getElementById('kpi-frigo-sub').textContent = balRes.data.length + ' clientes activos';
         }
-
-        if (!empRes.error) {
-          document.getElementById('kpi-empleados').textContent = empRes.count ?? 0;
-        }
       } catch (e) {}
     }
 
-    updateClock();
-    loadSuite();
-    loadKpis();
+    async function bootstrapAuth() {
+      try {
+        const r = await fetch('/api/suite/auth-session', { cache: 'no-store' });
+        const d = await r.json();
+        if (d && d.loggedIn && d.user) {
+          currentUser = d.user;
+          showDashboard();
+          return;
+        }
+      } catch (e) {}
+      document.getElementById('login-screen').classList.remove('hidden');
+    }
+
+    bootstrapAuth();
     setInterval(loadKpis, 15000);
   </script>
 </body>

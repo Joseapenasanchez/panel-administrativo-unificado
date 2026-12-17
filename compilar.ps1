@@ -145,6 +145,62 @@ if ($LASTEXITCODE -ne 0) {
 
 Remove-Item -Force $PayloadZip
 
+# 7. Compilar paquete exclusivo para Sucursales: Instalador-InterpasesSucursales.exe (solo Enviar y Recibir)
+$SucStage = Join-Path $DistDir "app-sucursal"
+if (Test-Path $SucStage) { Remove-Item -Recurse -Force $SucStage }
+New-Item -ItemType Directory -Force -Path $SucStage | Out-Null
+
+$SucExe = Join-Path $SucStage "InterpasesSucursal.exe"
+$SucSources = @(
+    (Join-Path $SrcDir "ModuleConfig.cs"),
+    (Join-Path $SrcDir "InterpasesService.cs"),
+    (Join-Path $Root "src-sucursales\SucursalProgram.cs")
+)
+
+Write-Host "Compilando InterpasesSucursal.exe (solo Enviar y Recibir)..."
+& $Csc /nologo /target:winexe /platform:x64 /optimize+ `
+    "/win32icon:$IcoPath" `
+    "/out:$SucExe" `
+    /r:System.Windows.Forms.dll `
+    /r:System.Drawing.dll `
+    /r:System.Net.Http.dll `
+    /r:System.Web.Extensions.dll `
+    "/r:$LibDir\Microsoft.Web.WebView2.Core.dll" `
+    "/r:$LibDir\Microsoft.Web.WebView2.WinForms.dll" `
+    $SucSources
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Error compilando InterpasesSucursal.exe (exit $LASTEXITCODE)"
+}
+
+Copy-Item "$LibDir\Microsoft.Web.WebView2.Core.dll","$LibDir\Microsoft.Web.WebView2.WinForms.dll","$LibDir\WebView2Loader.dll" $SucStage -Force
+Copy-Item $AssetsDir (Join-Path $SucStage "assets") -Recurse -Force
+$SucIntDir = Join-Path $SucStage "interpases"
+New-Item -ItemType Directory -Force -Path $SucIntDir | Out-Null
+Copy-Item (Join-Path $Root "sucursales-interpases\web") (Join-Path $SucIntDir "web") -Recurse -Force
+Copy-Item (Join-Path $Root "modules\interpases\catalogo.json") (Join-Path $SucIntDir "catalogo.json") -Force
+
+$SucZip = Join-Path $DistDir "_payload_suc.zip"
+if (Test-Path $SucZip) { Remove-Item -Force $SucZip }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($SucStage, $SucZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+$SucInstallerExe = Join-Path $DistDir "Instalador-InterpasesSucursales.exe"
+Write-Host "Compilando Instalador-InterpasesSucursales.exe..."
+& $Csc /nologo /target:winexe /platform:x64 /optimize+ `
+    "/win32icon:$IcoPath" `
+    "/resource:$SucZip,payload_sucursal.zip" `
+    "/out:$SucInstallerExe" `
+    /r:System.Windows.Forms.dll `
+    /r:System.Drawing.dll `
+    /r:System.IO.Compression.dll `
+    /r:System.IO.Compression.FileSystem.dll `
+    (Join-Path $Root "src-sucursales\SucursalInstaller.cs")
+
+if ($LASTEXITCODE -ne 0) {
+    throw "Error compilando Instalador-InterpasesSucursales.exe (exit $LASTEXITCODE)"
+}
+Remove-Item -Force $SucZip
+
 Write-Host ""
 Write-Host "=== COMPILACION EXITOSA ==="
-Get-Item $AppExe, $InstallerExe | Select-Object Name, @{N="SizeKB";E={[Math]::Round($_.Length/1KB, 1)}}, LastWriteTime | Format-Table -AutoSize
+Get-Item $AppExe, $InstallerExe, $SucInstallerExe | Select-Object Name, @{N="SizeKB";E={[Math]::Round($_.Length/1KB, 1)}}, LastWriteTime | Format-Table -AutoSize

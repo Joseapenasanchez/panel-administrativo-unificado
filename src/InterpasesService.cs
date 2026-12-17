@@ -69,6 +69,7 @@ namespace PanelAdministrativoUnificado
         private readonly Action _onToggleExpress;
         private readonly Action _onHideExpress;
         private readonly Action<bool> _onSetAutoStart;
+        private readonly bool _allowQuickTab;
 
         private TcpListener _listener;
         private Thread _serverThread;
@@ -110,9 +111,11 @@ namespace PanelAdministrativoUnificado
             Action<string> onOpenInterpases,
             Action onToggleExpress,
             Action onHideExpress,
-            Action<bool> onSetAutoStart)
+            Action<bool> onSetAutoStart,
+            bool allowQuickTab = false)
         {
             _port = port;
+            _allowQuickTab = allowQuickTab;
             _uiHtmlPath = Path.Combine(moduleRootDir, "web", "index.html");
             _catalogoPath = Path.Combine(moduleRootDir, "catalogo.json");
             _notify = notify;
@@ -205,8 +208,19 @@ namespace PanelAdministrativoUnificado
 
         private void InitQuickTab()
         {
-            // En el Panel Administrativo, Interpases funciona en modo consulta/reportes sin pestaña flotante lateral.
-            _settings.showQuickTab = false;
+            if (!_allowQuickTab)
+            {
+                _settings.showQuickTab = false;
+                return;
+            }
+            _quickTab = new QuickTabForm(() =>
+            {
+                if (_onToggleExpress != null) _onToggleExpress();
+            });
+            if (_settings.showQuickTab)
+            {
+                _quickTab.Show();
+            }
         }
 
         private void LoadUiHtml()
