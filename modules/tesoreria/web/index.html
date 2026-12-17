@@ -6,6 +6,7 @@
   <title>Tesorería y Caja</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="http://127.0.0.1:48760/shared-suite.js"></script>
@@ -86,6 +87,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm gap-0.5">
         <button id="tab-caja" onclick="switchTab('caja')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Caja Abierta</button>
+        <button id="tab-historial" onclick="switchTab('historial')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Historial de Movimientos</button>
         <button id="tab-pendientes" onclick="switchTab('pendientes')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Pagos a Cuentas Corrientes</button>
         <button id="tab-cierres" onclick="switchTab('cierres')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Historial de Cierres</button>
       </div>
@@ -230,6 +232,145 @@
               <tbody id="cheques-tbody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vista Historial Completo de Movimientos -->
+    <section id="view-historial" class="hidden space-y-4">
+      <!-- Barra de Filtros -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-bold uppercase text-slate-500 mr-1">Período rápido:</span>
+            <button type="button" onclick="setHistQuickRange('hoy')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">Hoy</button>
+            <button type="button" onclick="setHistQuickRange('7d')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">Últimos 7 días</button>
+            <button type="button" onclick="setHistQuickRange('mes')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">Mes actual</button>
+            <button type="button" onclick="setHistQuickRange('todo')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">Todo el historial</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="resetHistFilters()" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600">Limpiar filtros</button>
+            <button type="button" onclick="exportHistorialExcel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">
+              <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              Excel
+            </button>
+            <button type="button" onclick="exportHistorialPdf()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+              PDF
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3 text-xs">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Desde</label>
+            <input type="date" id="h-desde" onchange="renderHistorial()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Hasta</label>
+            <input type="date" id="h-hasta" onchange="renderHistorial()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Tipo</label>
+            <select id="h-tipo" onchange="onHistTipoChange()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none font-medium">
+              <option value="">Todos los tipos</option>
+              <option value="ingresos">Ingresos (Todos)</option>
+              <option value="retiro_caja">Retiros de Caja (Suc.)</option>
+              <option value="otros_ingresos">Otros Ingresos / Cobros</option>
+              <option value="egresos">Egresos de Caja</option>
+              <option value="cheques">Salidas de Cheques (Todos)</option>
+              <option value="cheque_propio">Cheques Propios</option>
+              <option value="cheque_tercero">Cheques de Terceros</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Categoría</label>
+            <select id="h-cat" onchange="renderHistorial()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none">
+              <option value="">Todas</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sucursal</label>
+            <select id="h-suc" onchange="renderHistorial()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none">
+              <option value="">Todas</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Medio de Pago</label>
+            <select id="h-medio" onchange="renderHistorial()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none">
+              <option value="">Todos</option>
+              <option value="efectivo">Efectivo</option>
+              <option value="transferencia">Transferencia</option>
+              <option value="cheque">Cheque</option>
+              <option value="otro">Otro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Caja / Estado</label>
+            <select id="h-estado" onchange="renderHistorial()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white outline-none">
+              <option value="activos">Todos (activos)</option>
+              <option value="abierta">Solo Caja Abierta</option>
+              <option value="cerrada">Solo en Cierres</option>
+              <option value="anulados">Solo Anulados</option>
+              <option value="todos">Todos (incl. anulados)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <input type="text" id="h-search" oninput="renderHistorial()" placeholder="Buscar por motivo, cliente, N° cheque, sucursal, responsable, observaciones o #cierre..." class="flex-1 min-w-[240px] px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none" />
+          <span id="h-status-count" class="text-xs font-medium text-slate-500">0 movimientos</span>
+        </div>
+      </div>
+
+      <!-- KPIs del Filtro -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm min-w-0">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Movimientos</div>
+          <div id="hk-count" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
+          <div id="hk-count-sub" class="text-[11px] text-slate-400 mt-0.5 truncate">Según filtros activos</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm min-w-0">
+          <div class="text-[11px] font-semibold uppercase text-emerald-700">Total Ingresos</div>
+          <div id="hk-ing" class="text-xl font-bold text-emerald-700 mt-1 tabular-nums truncate">$ 0,00</div>
+          <div id="hk-ing-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">Retiros: $ 0,00 · Otros: $ 0,00</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm min-w-0">
+          <div class="text-[11px] font-semibold uppercase text-rose-700">Egresos de Caja</div>
+          <div id="hk-egr" class="text-xl font-bold text-rose-700 mt-1 tabular-nums truncate">$ 0,00</div>
+          <div id="hk-egr-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">0 egresos</div>
+        </div>
+        <div class="bg-white border border-indigo-200 rounded-xl p-3.5 shadow-sm min-w-0">
+          <div class="text-[11px] font-semibold uppercase text-indigo-700">Salidas Cheques</div>
+          <div id="hk-chq" class="text-xl font-bold text-indigo-700 mt-1 tabular-nums truncate">$ 0,00</div>
+          <div id="hk-chq-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">0 cheques</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm min-w-0 col-span-2 lg:col-span-1">
+          <div class="text-[11px] font-semibold uppercase text-slate-600">Neto (Ing - Egr)</div>
+          <div id="hk-neto" class="text-xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
+          <div class="text-[11px] text-slate-400 mt-0.5 truncate">Ingresos menos egresos caja</div>
+        </div>
+      </div>
+
+      <!-- Tabla de Historial -->
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm min-w-[920px]">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+                <th class="px-3 py-3 text-left font-semibold">Tipo</th>
+                <th class="px-3 py-3 text-left font-semibold">Categoría</th>
+                <th class="px-3 py-3 text-left font-semibold">Sucursal / Ref.</th>
+                <th class="px-3 py-3 text-left font-semibold">Motivo / Detalle</th>
+                <th class="px-3 py-3 text-left font-semibold">Medio</th>
+                <th class="px-3 py-3 text-left font-semibold">Responsable</th>
+                <th class="px-3 py-3 text-left font-semibold">Caja</th>
+                <th class="px-4 py-3 text-right font-semibold">Importe</th>
+              </tr>
+            </thead>
+            <tbody id="hist-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -505,7 +646,11 @@
     ];
     let sucursales = [];
     let allMovs = [];
+    let allMovsRaw = [];
     let allCierres = [];
+    let cierresById = {};
+    let histFiltered = [];
+    let histInitialized = false;
     let allPendientes = [];
     let frigoClients = [];
     let mayClients = [];
@@ -529,12 +674,15 @@
     }
 
     function switchTab(t) {
-      ['caja', 'pendientes', 'cierres'].forEach(k => {
+      ['caja', 'historial', 'pendientes', 'cierres'].forEach(k => {
         document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
         document.getElementById('tab-' + k).className = k === t
           ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white'
           : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
       });
+      const cajaSearch = document.getElementById('caja-search');
+      if (cajaSearch) cajaSearch.classList.toggle('hidden', t !== 'caja');
+      if (t === 'historial') renderHistorial();
     }
 
     async function loadCarteraChecks() {
@@ -585,8 +733,8 @@
 
     async function loadAll() {
       const [movR, cieR, pendR, fcR, mcR] = await Promise.all([
-        sb.from('tesoreria_movimientos').select('*').eq('anulado', false).order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(800),
-        sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(100),
+        sb.from('tesoreria_movimientos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
+        sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('clients').select('id,name').eq('is_active', true).order('name'),
         sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre')
@@ -595,12 +743,16 @@
         sucursales = await window.SuiteMaster.getBranches(sb);
         sharedExpenseTypes = await window.SuiteMaster.getExpenseTypes(sb);
       }
-      allMovs = movR.data || [];
+      allMovsRaw = movR.data || [];
+      allMovs = allMovsRaw.filter(m => !m.anulado);
       allCierres = cieR.data || [];
+      cierresById = {};
+      allCierres.forEach(c => { cierresById[c.id] = c; });
       allPendientes = pendR.data || [];
       frigoClients = fcR.data || [];
       mayClients = mcR.data || [];
       lastSaldoInicial = allCierres.length > 0 ? Number(allCierres[0].arqueo_real || 0) : 0;
+      initHistorialFilters();
       renderAll();
     }
 
@@ -806,6 +958,296 @@
               <button onclick="printPlanilla('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Imprimir</button>
             </td>
           </tr>`).join('');
+
+      renderHistorial();
+    }
+
+    // === HISTORIAL COMPLETO DE MOVIMIENTOS ===
+    function initHistorialFilters() {
+      if (!histInitialized) {
+        histInitialized = true;
+        setHistQuickRange('mes', true);
+      }
+      populateHistCategorySelect();
+      const sucSel = document.getElementById('h-suc');
+      const prevSuc = sucSel.value;
+      const sucNames = new Set();
+      sucursales.forEach(s => { if (s && s.nombre) sucNames.add(s.nombre); });
+      allMovsRaw.forEach(m => {
+        if (m.comprobante_ref && !/^CHQ\s/i.test(m.comprobante_ref)) sucNames.add(m.comprobante_ref);
+      });
+      const sortedSuc = Array.from(sucNames).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+      sucSel.innerHTML = '<option value="">Todas</option>' + sortedSuc.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      sucSel.value = prevSuc;
+    }
+
+    function populateHistCategorySelect() {
+      const sel = document.getElementById('h-cat');
+      if (!sel) return;
+      const prev = sel.value;
+      const tipo = document.getElementById('h-tipo')?.value || '';
+      const opts = [];
+      const addOpt = (id, label) => {
+        if (!opts.some(o => o.id === id)) opts.push({ id, label });
+      };
+      if (!tipo || tipo === 'ingresos' || tipo === 'retiro_caja' || tipo === 'otros_ingresos') {
+        CATS_ING.forEach(c => {
+          if (tipo === 'retiro_caja' && c.id !== 'retiro_caja') return;
+          if (tipo === 'otros_ingresos' && c.id === 'retiro_caja') return;
+          addOpt(c.id, c.label);
+        });
+      }
+      if (!tipo || tipo === 'egresos') {
+        sharedExpenseTypes.forEach(c => addOpt(c.id, c.label));
+      }
+      if (!tipo || tipo === 'cheques' || tipo === 'cheque_propio') {
+        addOpt('salida_cheque_propio', 'Cheque Propio');
+      }
+      if (!tipo || tipo === 'cheques' || tipo === 'cheque_tercero') {
+        addOpt('salida_cheque_tercero', 'Cheque de Terceros');
+      }
+      // Incorporar categorías históricas que puedan existir en la base
+      allMovsRaw.forEach(m => {
+        if (!m.categoria) return;
+        if (tipo === 'retiro_caja' && m.categoria !== 'retiro_caja') return;
+        if (tipo === 'otros_ingresos' && (m.tipo !== 'ingreso' || m.categoria === 'retiro_caja')) return;
+        if (tipo === 'ingresos' && m.tipo !== 'ingreso') return;
+        if (tipo === 'egresos' && (m.tipo !== 'egreso' || isChequeSalida(m))) return;
+        if (tipo === 'cheques' && !isChequeSalida(m)) return;
+        if (tipo === 'cheque_propio' && m.categoria !== 'salida_cheque_propio') return;
+        if (tipo === 'cheque_tercero' && m.categoria !== 'salida_cheque_tercero') return;
+        addOpt(m.categoria, getCatLabel(m.tipo, m.categoria));
+      });
+      sel.innerHTML = '<option value="">Todas</option>' + opts.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('');
+      if (opts.some(o => o.id === prev)) sel.value = prev;
+      else sel.value = '';
+    }
+
+    function onHistTipoChange() {
+      populateHistCategorySelect();
+      renderHistorial();
+    }
+
+    function setHistQuickRange(mode, silent) {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const today = fmt(now);
+      let desde = '', hasta = today;
+      if (mode === 'hoy') {
+        desde = today;
+      } else if (mode === '7d') {
+        const d7 = new Date(now);
+        d7.setDate(d7.getDate() - 6);
+        desde = fmt(d7);
+      } else if (mode === 'mes') {
+        desde = fmt(new Date(now.getFullYear(), now.getMonth(), 1));
+      } else if (mode === 'todo') {
+        desde = '';
+        hasta = '';
+      }
+      document.getElementById('h-desde').value = desde;
+      document.getElementById('h-hasta').value = hasta;
+      if (!silent) renderHistorial();
+    }
+
+    function resetHistFilters() {
+      setHistQuickRange('mes', true);
+      document.getElementById('h-tipo').value = '';
+      populateHistCategorySelect();
+      document.getElementById('h-cat').value = '';
+      document.getElementById('h-suc').value = '';
+      document.getElementById('h-medio').value = '';
+      document.getElementById('h-estado').value = 'activos';
+      document.getElementById('h-search').value = '';
+      renderHistorial();
+    }
+
+    function getHistTipoMeta(m) {
+      if (m.tipo === 'ingreso' && m.categoria === 'retiro_caja') {
+        return { label: 'Retiro de Caja', badge: 'bg-blue-50 text-blue-800 border-blue-200', amtCls: 'text-blue-700', sign: '+' };
+      }
+      if (m.tipo === 'ingreso') {
+        return { label: 'Ingreso', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', amtCls: 'text-emerald-700', sign: '+' };
+      }
+      if (m.categoria === 'salida_cheque_propio') {
+        return { label: 'Cheque Propio', badge: 'bg-slate-900 text-white border-slate-900', amtCls: 'text-indigo-700', sign: '' };
+      }
+      if (m.categoria === 'salida_cheque_tercero') {
+        return { label: 'Cheque Terceros', badge: 'bg-indigo-50 text-indigo-800 border-indigo-200', amtCls: 'text-indigo-700', sign: '' };
+      }
+      return { label: 'Egreso', badge: 'bg-rose-50 text-rose-700 border-rose-200', amtCls: 'text-rose-700', sign: '-' };
+    }
+
+    function renderHistorial() {
+      const desde = document.getElementById('h-desde')?.value || '';
+      const hasta = document.getElementById('h-hasta')?.value || '';
+      const tipo = document.getElementById('h-tipo')?.value || '';
+      const cat = document.getElementById('h-cat')?.value || '';
+      const suc = document.getElementById('h-suc')?.value || '';
+      const medio = document.getElementById('h-medio')?.value || '';
+      const estado = document.getElementById('h-estado')?.value || 'activos';
+      const q = (document.getElementById('h-search')?.value || '').trim().toLowerCase();
+
+      const filtered = allMovsRaw.filter(m => {
+        if (estado === 'activos' && m.anulado) return false;
+        if (estado === 'abierta' && (m.anulado || m.cierre_id)) return false;
+        if (estado === 'cerrada' && (m.anulado || !m.cierre_id)) return false;
+        if (estado === 'anulados' && !m.anulado) return false;
+
+        if (desde && m.fecha && m.fecha < desde) return false;
+        if (hasta && m.fecha && m.fecha > hasta) return false;
+
+        if (tipo === 'ingresos' && m.tipo !== 'ingreso') return false;
+        if (tipo === 'retiro_caja' && !(m.tipo === 'ingreso' && m.categoria === 'retiro_caja')) return false;
+        if (tipo === 'otros_ingresos' && !(m.tipo === 'ingreso' && m.categoria !== 'retiro_caja')) return false;
+        if (tipo === 'egresos' && !(m.tipo === 'egreso' && !isChequeSalida(m))) return false;
+        if (tipo === 'cheques' && !isChequeSalida(m)) return false;
+        if (tipo === 'cheque_propio' && m.categoria !== 'salida_cheque_propio') return false;
+        if (tipo === 'cheque_tercero' && m.categoria !== 'salida_cheque_tercero') return false;
+
+        if (cat && m.categoria !== cat) return false;
+        if (suc && String(m.comprobante_ref || '').trim().toLowerCase() !== suc.trim().toLowerCase()) return false;
+        if (medio && String(m.medio_pago || '').toLowerCase() !== medio) return false;
+
+        if (q) {
+          const cie = m.cierre_id ? cierresById[m.cierre_id] : null;
+          const cieTxt = cie ? ('cierre #' + cie.numero_cierre) : 'caja abierta';
+          const hay = [
+            m.fecha, m.tipo, m.categoria, getCatLabel(m.tipo, m.categoria),
+            m.motivo, m.observaciones, m.cliente_nombre, m.comprobante_ref,
+            m.responsable, m.medio_pago, cieTxt
+          ].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      histFiltered = filtered;
+
+      let activeCnt = 0, anulCnt = 0, ingTot = 0, retTot = 0, otrosIngTot = 0, egrTot = 0, egrCnt = 0, chqTot = 0, chqCnt = 0;
+      filtered.forEach(m => {
+        if (m.anulado) { anulCnt++; return; }
+        activeCnt++;
+        const amt = Number(m.monto || 0);
+        if (m.tipo === 'ingreso') {
+          ingTot += amt;
+          if (m.categoria === 'retiro_caja') retTot += amt;
+          else otrosIngTot += amt;
+        } else if (isChequeSalida(m)) {
+          chqTot += amt;
+          chqCnt++;
+        } else {
+          egrTot += amt;
+          egrCnt++;
+        }
+      });
+
+      const neto = ingTot - egrTot;
+      document.getElementById('hk-count').textContent = activeCnt;
+      document.getElementById('hk-count-sub').textContent = anulCnt > 0 ? `${anulCnt} anulado(s) excluidos de sumas` : `de ${allMovsRaw.length} totales`;
+      document.getElementById('hk-ing').textContent = fmtMoney(ingTot);
+      document.getElementById('hk-ing-sub').textContent = `Retiros: ${fmtMoney(retTot)} · Otros: ${fmtMoney(otrosIngTot)}`;
+      document.getElementById('hk-egr').textContent = fmtMoney(egrTot);
+      document.getElementById('hk-egr-sub').textContent = `${egrCnt} egreso(s) de caja`;
+      document.getElementById('hk-chq').textContent = fmtMoney(chqTot);
+      document.getElementById('hk-chq-sub').textContent = `${chqCnt} salida(s) de cheque`;
+      const netoEl = document.getElementById('hk-neto');
+      netoEl.textContent = fmtMoney(neto);
+      netoEl.className = `text-xl font-bold mt-1 tabular-nums truncate ${neto >= 0 ? 'text-emerald-700' : 'text-rose-700'}`;
+      document.getElementById('h-status-count').textContent = `${filtered.length} movimiento(s) encontrados`;
+
+      const tbody = document.getElementById('hist-tbody');
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="9" class="px-4 py-10 text-center text-slate-400">No se encontraron movimientos para los filtros seleccionados.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(m => {
+        const meta = getHistTipoMeta(m);
+        const cie = m.cierre_id ? cierresById[m.cierre_id] : null;
+        const cajaBadge = m.anulado
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">ANULADO</span>'
+          : (cie
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Cierre #${cie.numero_cierre}</span>`
+              : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Caja Abierta</span>');
+        const refTxt = m.comprobante_ref ? esc(m.comprobante_ref) : '<span class="text-slate-300">—</span>';
+        return `
+          <tr class="${m.anulado ? 'bg-rose-50/30 text-slate-400' : 'hover:bg-slate-50'}">
+            <td class="px-4 py-2.5 whitespace-nowrap text-slate-600 tabular-nums">${esc(m.fecha)}</td>
+            <td class="px-3 py-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badge}">${meta.label}</span></td>
+            <td class="px-3 py-2.5 text-xs text-slate-700 whitespace-nowrap">${esc(getCatLabel(m.tipo, m.categoria))}</td>
+            <td class="px-3 py-2.5 text-xs font-semibold text-slate-700 whitespace-nowrap">${refTxt}</td>
+            <td class="px-3 py-2.5">
+              <div class="font-semibold ${m.anulado ? 'line-through text-slate-400' : 'text-slate-900'}">${esc(m.motivo)}</div>
+              ${m.cliente_nombre ? `<div class="text-[11px] text-blue-700 font-medium">${isChequeSalida(m) ? 'Librador' : 'Cliente'}: ${esc(m.cliente_nombre)}</div>` : ''}
+              ${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}
+            </td>
+            <td class="px-3 py-2.5 uppercase text-[11px] font-semibold text-slate-500 whitespace-nowrap">${esc(m.medio_pago || '-')}</td>
+            <td class="px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap">${esc(m.responsable || '-')}</td>
+            <td class="px-3 py-2.5 whitespace-nowrap">${cajaBadge}</td>
+            <td class="px-4 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${m.anulado ? 'line-through text-slate-400' : meta.amtCls}">${meta.sign}${fmtMoney(m.monto)}</td>
+          </tr>`;
+      }).join('');
+    }
+
+    function exportHistorialExcel() {
+      if (typeof XLSX === 'undefined') { alert('Librería Excel no disponible.'); return; }
+      const rows = histFiltered.map(m => {
+        const meta = getHistTipoMeta(m);
+        const cie = m.cierre_id ? cierresById[m.cierre_id] : null;
+        return {
+          'Fecha': m.fecha || '',
+          'Tipo': meta.label,
+          'Categoría': getCatLabel(m.tipo, m.categoria),
+          'Sucursal / Ref': m.comprobante_ref || '',
+          'Motivo': m.motivo || '',
+          'Cliente / Librador': m.cliente_nombre || '',
+          'Observaciones': m.observaciones || '',
+          'Medio de Pago': (m.medio_pago || '').toUpperCase(),
+          'Responsable': m.responsable || '',
+          'Estado Caja': m.anulado ? 'ANULADO' : (cie ? 'Cierre #' + cie.numero_cierre : 'Caja Abierta'),
+          'Importe': m.anulado ? 0 : (m.tipo === 'egreso' && !isChequeSalida(m) ? -Number(m.monto || 0) : Number(m.monto || 0))
+        };
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Historial Tesoreria');
+      const d = document.getElementById('h-desde').value || 'inicio';
+      const h = document.getElementById('h-hasta').value || todayISO();
+      XLSX.writeFile(wb, `Tesoreria_Historial_${d}_a_${h}.xlsx`);
+    }
+
+    function exportHistorialPdf() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      const d = document.getElementById('h-desde').value || 'Inicio';
+      const h = document.getElementById('h-hasta').value || 'Hoy';
+      doc.setFontSize(14);
+      doc.text('Historial de Movimientos — Tesorería', 14, 15);
+      doc.setFontSize(9);
+      doc.text(`Período: ${d} al ${h} · Movimientos: ${histFiltered.length} · Ingresos: ${document.getElementById('hk-ing').textContent} · Egresos: ${document.getElementById('hk-egr').textContent} · Cheques: ${document.getElementById('hk-chq').textContent}`, 14, 21);
+      doc.autoTable({
+        startY: 26,
+        head: [['Fecha', 'Tipo', 'Categoría', 'Sucursal / Ref.', 'Motivo / Cliente', 'Medio', 'Responsable', 'Caja', 'Importe']],
+        body: histFiltered.map(m => {
+          const meta = getHistTipoMeta(m);
+          const cie = m.cierre_id ? cierresById[m.cierre_id] : null;
+          return [
+            m.fecha || '',
+            meta.label,
+            getCatLabel(m.tipo, m.categoria),
+            m.comprobante_ref || '-',
+            (m.motivo || '') + (m.cliente_nombre ? ' (' + m.cliente_nombre + ')' : ''),
+            (m.medio_pago || '').toUpperCase(),
+            m.responsable || '-',
+            m.anulado ? 'ANULADO' : (cie ? 'Cierre #' + cie.numero_cierre : 'Abierta'),
+            (m.anulado ? '[ANUL] ' : meta.sign) + fmtMoney(m.monto)
+          ];
+        }),
+        styles: { fontSize: 7.5 }
+      });
+      doc.save(`Tesoreria_Historial_${d}_a_${h}.pdf`);
     }
 
     // === MODAL SALIDA DE CHEQUES ===
