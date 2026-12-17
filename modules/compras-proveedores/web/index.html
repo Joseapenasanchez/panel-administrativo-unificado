@@ -105,6 +105,10 @@
             <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Proveedor</label>
             <select id="f-prov" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"></select>
           </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Buscar</label>
+            <input type="text" id="f-q" oninput="renderAll()" placeholder="N°, detalle, rubro..." class="w-44 px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+          </div>
         </div>
         <div class="flex items-center gap-2">
           <button onclick="exportExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Exportar Excel</button>
@@ -230,7 +234,10 @@
             <select id="c-suc" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"></select>
           </div>
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Rubro (¿En qué gasta?) *</label>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block font-semibold text-slate-600">Rubro / Tipo de Egreso *</label>
+              <button type="button" onclick="quickAddRubro()" class="text-[11px] font-semibold text-blue-600 hover:underline">+ Nuevo</button>
+            </div>
             <select id="c-rubro" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
           </div>
         </div>
@@ -358,10 +365,14 @@
         <button type="button" onclick="document.getElementById('modal-suc').classList.add('hidden')" class="text-slate-400 hover:text-slate-700">✕</button>
       </div>
       <div class="p-6 space-y-3 text-xs">
+        <p class="text-[11px] text-slate-500">Las sucursales son compartidas con Tesorería, Personal y Cierre de Mes.</p>
         <form onsubmit="addSucursal(event)" class="flex gap-2">
           <input type="text" id="new-suc-name" required placeholder="Nombre de nueva sucursal..." class="flex-1 px-3 py-2 rounded-lg border border-slate-300" />
           <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 text-white font-semibold">Agregar</button>
         </form>
+        <button type="button" onclick="syncSucursalesInterpases()" class="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">
+          Sincronizar sucursales desde Interpases
+        </button>
         <div id="suc-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-60 overflow-y-auto"></div>
       </div>
     </div>
@@ -373,17 +384,41 @@
       'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
     );
 
-    const RUBROS = [
+    let RUBROS = [
       'Mercadería / Hacienda',
       'Insumos y Descartables',
-      'Servicios (Luz / Gas / Internet)',
+      'Servicios (Luz / Gas / Agua / Internet)',
       'Alquileres',
       'Mantenimiento y Reparaciones',
       'Combustible y Logística',
       'Limpieza e Higiene',
       'Impuestos y Tasas',
-      'Otros Gastos'
+      'Otros Egresos'
     ];
+
+    function populateRubroSelects() {
+      const prevF = document.getElementById('f-rubro').value;
+      const prevC = document.getElementById('c-rubro').value;
+      const prevP = document.getElementById('p-rubro').value;
+      const rOpts = RUBROS.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+      document.getElementById('f-rubro').innerHTML = '<option value="">Todos los rubros</option>' + rOpts;
+      document.getElementById('c-rubro').innerHTML = rOpts;
+      document.getElementById('p-rubro').innerHTML = rOpts;
+      if (prevF) document.getElementById('f-rubro').value = prevF;
+      if (prevC) document.getElementById('c-rubro').value = prevC;
+      if (prevP) document.getElementById('p-rubro').value = prevP;
+    }
+
+    async function quickAddRubro() {
+      const nombre = window.prompt('Nuevo tipo de egreso / rubro (se compartirá con Tesorería):');
+      if (!nombre || !nombre.trim()) return;
+      try {
+        const saved = await window.SuiteMaster.addExpenseType(sb, nombre.trim());
+        RUBROS = saved.map(x => x.label);
+        populateRubroSelects();
+        document.getElementById('c-rubro').value = nombre.trim();
+      } catch (err) { alert('Error: ' + err.message); }
+    }
 
     let sucursales = [];
     let proveedores = [];
@@ -398,10 +433,7 @@
       const now = new Date();
       document.getElementById('f-desde').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
       document.getElementById('f-hasta').value = todayISO();
-      const rOpts = RUBROS.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
-      document.getElementById('f-rubro').innerHTML = '<option value="">Todos los rubros</option>' + rOpts;
-      document.getElementById('c-rubro').innerHTML = rOpts;
-      document.getElementById('p-rubro').innerHTML = rOpts;
+      populateRubroSelects();
 
       window.addEventListener('paste', (e) => {
         if (document.getElementById('modal-compra').classList.contains('hidden')) return;
@@ -441,6 +473,15 @@
         compras = cR.data || [];
         pagos = pgR.data || [];
 
+        if (window.SuiteMaster) {
+          const sharedTypes = await window.SuiteMaster.getExpenseTypes(sb);
+          const labels = sharedTypes.map(x => x.label);
+          // Preservar cualquier rubro histórico existente en compras
+          compras.forEach(c => { if (c.rubro && !labels.includes(c.rubro)) labels.push(c.rubro); });
+          RUBROS = labels;
+          populateRubroSelects();
+        }
+
         const fs = document.getElementById('f-suc');
         const prevS = fs.value;
         fs.innerHTML = '<option value="">Todas las sucursales</option>' + sucursales.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('');
@@ -465,12 +506,18 @@
       const s = document.getElementById('f-suc').value;
       const r = document.getElementById('f-rubro').value;
       const p = document.getElementById('f-prov').value;
+      const q = (document.getElementById('f-q')?.value || '').trim().toLowerCase();
+      const provMap = {}; proveedores.forEach(x => provMap[x.id] = x.nombre);
       return compras.filter(c => {
         if (d && c.fecha < d) return false;
         if (h && c.fecha > h) return false;
         if (s && c.sucursal_id !== s) return false;
         if (r && c.rubro !== r) return false;
         if (p && c.proveedor_id !== p) return false;
+        if (q) {
+          const hay = [c.sucursal_nombre, provMap[c.proveedor_id], c.rubro, c.tipo_comprobante, c.numero_comprobante, c.detalle].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         return true;
       });
     }
@@ -758,7 +805,11 @@
     function openSucursalModal() {
       document.getElementById('suc-list').innerHTML = sucursales.map(s => `
         <div class="px-4 py-2.5 flex items-center justify-between">
-          <span class="font-semibold text-slate-800">${esc(s.nombre)}</span>
+          <div>
+            <span class="font-semibold text-slate-800">${esc(s.nombre)}</span>
+            ${s.codigo ? `<span class="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">${esc(s.codigo)}</span>` : ''}
+          </div>
+          <span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Activa</span>
         </div>`).join('');
       document.getElementById('modal-suc').classList.remove('hidden');
     }
@@ -766,12 +817,22 @@
       e.preventDefault();
       const name = document.getElementById('new-suc-name').value.trim();
       if (!name) return;
-      const { error } = await sb.from('compras_sucursales').insert({ nombre: name });
-      if (error) { alert('Error: ' + error.message); return; }
-      document.getElementById('new-suc-name').value = '';
-      if (window.SuiteAudit) window.SuiteAudit.log('Compras y Proveedores', 'ALTA', `Sucursal ${name}`, 'Alta de centro de costo / sucursal');
-      await loadAll();
-      openSucursalModal();
+      try {
+        await window.SuiteMaster.addBranch(sb, name, '');
+        document.getElementById('new-suc-name').value = '';
+        await loadAll();
+        openSucursalModal();
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+    async function syncSucursalesInterpases() {
+      try {
+        const res = await window.SuiteMaster.syncBranchesFromInterpases(sb);
+        alert(res.added > 0
+          ? `Se importaron ${res.added} sucursal(es) desde Interpases al catálogo unificado.`
+          : 'Todas las sucursales de Interpases ya están en el catálogo.');
+        await loadAll();
+        openSucursalModal();
+      } catch (err) { alert('No se pudo sincronizar: ' + err.message); }
     }
 
     function exportExcel() {
@@ -807,6 +868,7 @@
       doc.save('Gastos_por_Sucursal.pdf');
     }
 
+    if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('compras-proveedores');
     loadAll();
   </script>
 </body>

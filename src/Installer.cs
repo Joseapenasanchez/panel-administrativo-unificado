@@ -47,9 +47,9 @@ namespace PanelAdministrativoInstaller
 
             Label sub = new Label
             {
-                Text = "Tesorería · Frigorífico · Auditoría · Compras · Cuentas Corrientes · Personal · Interpases",
+                Text = "Tesorería · Frigorífico · Compras · Cierre de Mes · Cuentas Corrientes · Personal · Interpases",
                 ForeColor = Color.FromArgb(148, 163, 184),
-                Font = new Font("Segoe UI", 8.2f, FontStyle.Regular),
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Regular),
                 AutoSize = true,
                 Location = new Point(22, 50)
             };

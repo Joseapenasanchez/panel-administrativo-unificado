@@ -129,6 +129,9 @@ window.App = {
     const hashView = (location.hash || "").replace("#", "");
     const allowed = ["dashboard", "scanner", "clients", "movements", "checks", "reports", "settings"];
     this.navigate(allowed.includes(hashView) ? hashView : "dashboard");
+    if (window.SuiteContext && window.SuiteContext.applyReadOnlyGuard) {
+      window.SuiteContext.applyReadOnlyGuard("cuentas-mayoristas");
+    }
   },
 
   computeDataSignature() {

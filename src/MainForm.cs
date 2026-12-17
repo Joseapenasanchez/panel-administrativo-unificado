@@ -81,6 +81,7 @@ namespace PanelAdministrativoUnificado
             Size = new Size(1420, 890);
             MinimumSize = new Size(1060, 660);
             StartPosition = FormStartPosition.CenterScreen;
+            WindowState = FormWindowState.Maximized;
             BackColor = Color.FromArgb(15, 23, 42);
 
             BuildLayout();
@@ -293,6 +294,24 @@ namespace PanelAdministrativoUnificado
             PositionTopBarControls();
         }
 
+        private static string GetModuleAccessMode(InternalAuthUser user, string moduleId)
+        {
+            if (user == null || string.IsNullOrWhiteSpace(user.username)) return "none";
+            if (string.Equals(user.rol, "admin", StringComparison.OrdinalIgnoreCase)) return "edit";
+            if (user.modulos_permitidos == null || user.modulos_permitidos.Count == 0) return "none";
+
+            foreach (string raw in user.modulos_permitidos)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                if (string.Equals(raw, moduleId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(raw, moduleId + ":edit", StringComparison.OrdinalIgnoreCase))
+                    return "edit";
+                if (string.Equals(raw, moduleId + ":view", StringComparison.OrdinalIgnoreCase))
+                    return "view";
+            }
+            return "none";
+        }
+
         public void ApplyUserPermissions(InternalAuthUser user)
         {
             if (InvokeRequired)
@@ -303,12 +322,6 @@ namespace PanelAdministrativoUnificado
 
             _currentUser = user;
             bool loggedIn = user != null && !string.IsNullOrWhiteSpace(user.username);
-            bool isAdmin = loggedIn && string.Equals(user.rol, "admin", StringComparison.OrdinalIgnoreCase);
-            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (loggedIn && user.modulos_permitidos != null)
-            {
-                foreach (string mid in user.modulos_permitidos) allowed.Add(mid);
-            }
 
             foreach (var kv in _navButtons)
             {
@@ -323,7 +336,7 @@ namespace PanelAdministrativoUnificado
                 }
                 else
                 {
-                    kv.Value.Visible = isAdmin || allowed.Count == 0 || allowed.Contains(kv.Key);
+                    kv.Value.Visible = GetModuleAccessMode(user, kv.Key) != "none";
                 }
             }
 
@@ -332,6 +345,11 @@ namespace PanelAdministrativoUnificado
             PositionTopBarControls();
 
             if (!loggedIn && !string.Equals(_activeModuleId, "hub", StringComparison.OrdinalIgnoreCase))
+            {
+                SwitchModule("hub", "");
+            }
+            else if (loggedIn && !string.Equals(_activeModuleId, "hub", StringComparison.OrdinalIgnoreCase)
+                     && GetModuleAccessMode(user, _activeModuleId) == "none")
             {
                 SwitchModule("hub", "");
             }
@@ -453,6 +471,26 @@ namespace PanelAdministrativoUnificado
                     case "cash":
                         g.DrawRectangle(pen, x + 1, y + 3, 14, 10);
                         g.DrawEllipse(pen, x + 6, y + 6, 4, 4);
+                        break;
+                    case "cow":
+                        // Cabeza de vaca estilizada y profesional (cuernos, orejas, rostro y hocico)
+                        g.DrawLines(pen, new[] { new Point(x + 2, y + 2), new Point(x + 4, y + 5), new Point(x + 12, y + 5), new Point(x + 14, y + 2) });
+                        g.DrawLines(pen, new[] { new Point(x + 4, y + 5), new Point(x + 1, y + 7), new Point(x + 4, y + 8) });
+                        g.DrawLines(pen, new[] { new Point(x + 12, y + 5), new Point(x + 15, y + 7), new Point(x + 12, y + 8) });
+                        g.DrawLines(pen, new[] { new Point(x + 4, y + 5), new Point(x + 4, y + 12), new Point(x + 6, y + 14), new Point(x + 10, y + 14), new Point(x + 12, y + 12), new Point(x + 12, y + 5) });
+                        g.DrawLine(pen, x + 5, y + 10, x + 11, y + 10);
+                        g.DrawLine(pen, x + 6, y + 12, x + 6, y + 12);
+                        g.DrawLine(pen, x + 10, y + 12, x + 10, y + 12);
+                        break;
+                    case "balance":
+                        // Balance mensual / reporte consolidado (calendario con barras)
+                        g.DrawRectangle(pen, x + 2, y + 3, 12, 12);
+                        g.DrawLine(pen, x + 2, y + 6, x + 14, y + 6);
+                        g.DrawLine(pen, x + 5, y + 1, x + 5, y + 4);
+                        g.DrawLine(pen, x + 11, y + 1, x + 11, y + 4);
+                        g.DrawLine(pen, x + 5, y + 13, x + 5, y + 10);
+                        g.DrawLine(pen, x + 8, y + 13, x + 8, y + 8);
+                        g.DrawLine(pen, x + 11, y + 13, x + 11, y + 9);
                         break;
                     case "box":
                         g.DrawRectangle(pen, x + 2, y + 4, 12, 10);
@@ -589,19 +627,21 @@ namespace PanelAdministrativoUnificado
             if (string.IsNullOrWhiteSpace(moduleId)) moduleId = "hub";
 
             // Bloquear cambio a módulos si no hay usuario interno autenticado
+            string accessMode = "edit";
             if (!string.Equals(moduleId, "hub", StringComparison.OrdinalIgnoreCase))
             {
                 if (_currentUser == null || string.IsNullOrWhiteSpace(_currentUser.username))
                 {
                     moduleId = "hub";
                 }
-                else if (!string.Equals(_currentUser.rol, "admin", StringComparison.OrdinalIgnoreCase)
-                         && _currentUser.modulos_permitidos != null
-                         && _currentUser.modulos_permitidos.Count > 0
-                         && !_currentUser.modulos_permitidos.Contains(moduleId))
+                else
                 {
-                    MessageBox.Show("Su usuario no tiene permisos para acceder a este módulo.", "Acceso restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
+                    accessMode = GetModuleAccessMode(_currentUser, moduleId);
+                    if (accessMode == "none")
+                    {
+                        MessageBox.Show("Su usuario no tiene permisos para acceder a este módulo.", "Acceso restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
                 }
             }
 
@@ -634,7 +674,7 @@ namespace PanelAdministrativoUnificado
             }
 
             _activeModuleId = moduleId;
-            _activeTitleLabel.Text = title;
+            _activeTitleLabel.Text = accessMode == "view" ? (title + "  [Solo Lectura]") : title;
             _activeSubLabel.Text = subtitle;
             PositionTopBarControls();
             HighlightNavButton(moduleId);
@@ -708,7 +748,7 @@ namespace PanelAdministrativoUnificado
                 return;
             }
             if (!Visible) Show();
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
             Activate();
             TopMost = true;
             TopMost = false;

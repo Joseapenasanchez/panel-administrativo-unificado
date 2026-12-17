@@ -28,10 +28,13 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <input type="month" id="periodo-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
-        <button onclick="openNovModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white shadow-sm">
+        <select id="f-suc-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
+          <option value="">Todas las sucursales</option>
+        </select>
+        <button data-edit-only="true" onclick="openNovModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
           + Registrar Novedad
         </button>
-        <button onclick="openEmpModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
+        <button data-edit-only="true" onclick="openEmpModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
           + Nuevo Empleado
         </button>
       </div>
@@ -53,7 +56,7 @@
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Neto Estimado Período</div>
-        <div id="kpi-neto" class="text-2xl font-bold text-violet-700 mt-1 tabular-nums">$ 0,00</div>
+        <div id="kpi-neto" class="text-2xl font-bold text-blue-700 mt-1 tabular-nums">$ 0,00</div>
       </div>
     </section>
 
@@ -64,9 +67,10 @@
         <button id="tab-novedades" onclick="switchTab('novedades')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Novedades</button>
         <button id="tab-nomina" onclick="switchTab('nomina')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Nómina</button>
       </div>
-      <div class="flex items-center gap-2">
-        <button onclick="exportPlanillaExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">Exportar Excel</button>
-        <button onclick="exportPlanillaPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">Planilla PDF</button>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="f-emp-search" oninput="renderAll()" placeholder="Buscar empleado, DNI o detalle..." class="w-56 px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white" />
+        <button onclick="exportPlanillaExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">Exportar Excel</button>
+        <button onclick="exportPlanillaPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">Planilla PDF</button>
       </div>
     </div>
 
@@ -115,9 +119,9 @@
                 <th class="px-4 py-3 text-left font-semibold">Fecha</th>
                 <th class="px-4 py-3 text-left font-semibold">Empleado</th>
                 <th class="px-4 py-3 text-left font-semibold">Tipo</th>
-                <th class="px-4 py-3 text-left font-semibold">Detalle</th>
-                <th class="px-4 py-3 text-right font-semibold">Cant.</th>
-                <th class="px-4 py-3 text-right font-semibold">Monto</th>
+                <th class="px-4 py-3 text-left font-semibold">Detalle / Motivo</th>
+                <th class="px-4 py-3 text-center font-semibold">Tiempo / Ref.</th>
+                <th class="px-4 py-3 text-right font-semibold">Importe</th>
                 <th class="px-4 py-3 text-right font-semibold">Acciones</th>
               </tr>
             </thead>
@@ -161,8 +165,11 @@
         <div><label class="block font-semibold text-slate-600 mb-1">Apellido *</label><input type="text" id="e-apellido" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">DNI</label><input type="text" id="e-dni" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">CUIL</label><input type="text" id="e-cuil" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
-        <div><label class="block font-semibold text-slate-600 mb-1">Puesto</label><input type="text" id="e-puesto" placeholder="Ej: Carnicero / Chofer" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
-        <div><label class="block font-semibold text-slate-600 mb-1">Sector</label><input type="text" id="e-sector" placeholder="Frigorífico / Reparto / Sucursal" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Puesto</label><input type="text" id="e-puesto" placeholder="Ej: Carnicero / Chofer / Cajero" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Sucursal / Sector</label>
+          <select id="e-sector" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+        </div>
         <div><label class="block font-semibold text-slate-600 mb-1">Sueldo Base ($)</label><input type="number" step="0.01" min="0" id="e-sueldo" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">Valor Hora Extra ($)</label><input type="number" step="0.01" min="0" id="e-vhe" value="0" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
         <div><label class="block font-semibold text-slate-600 mb-1">Fecha Ingreso</label><input type="date" id="e-ingreso" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
@@ -176,29 +183,29 @@
     </form>
   </div>
 
-  <!-- Modal Novedad -->
+  <!-- Modal Novedad (Campos claros según cada tipo) -->
   <div id="modal-nov" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
     <form onsubmit="saveNovedad(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <h3 class="text-base font-bold text-slate-900">Registrar Novedad de Personal</h3>
         <button type="button" onclick="closeNovModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
       </div>
-      <div class="p-6 space-y-3 text-xs">
+      <div class="p-6 space-y-3.5 text-xs">
         <div>
           <label class="block font-semibold text-slate-600 mb-1">Empleado *</label>
-          <select id="n-emp" required onchange="autoCalcExtra()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+          <select id="n-emp" required onchange="onNovContextChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Tipo *</label>
-            <select id="n-tipo" onchange="onNovTipoChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">
-              <option value="adelanto">Adelanto de Sueldo (Resta)</option>
-              <option value="mercaderia">Retiro de Mercadería (Resta)</option>
-              <option value="bono">Bono / Premio (Suma)</option>
-              <option value="hora_extra">Horas Extras (Suma)</option>
-              <option value="ausencia">Ausencia (Inasistencia)</option>
-              <option value="tardanza">Tardanza (Minutos)</option>
-              <option value="descuento">Descuento / Otros (Resta)</option>
+            <label class="block font-semibold text-slate-600 mb-1">Tipo de Novedad *</label>
+            <select id="n-tipo" onchange="onNovTipoChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="adelanto">Adelanto de Sueldo</option>
+              <option value="mercaderia">Retiro de Mercadería</option>
+              <option value="bono">Bono / Premio</option>
+              <option value="hora_extra">Horas Extras</option>
+              <option value="ausencia">Ausencia / Falta</option>
+              <option value="tardanza">Tardanza</option>
+              <option value="descuento">Descuento / Sanción</option>
             </select>
           </div>
           <div>
@@ -206,28 +213,55 @@
             <input type="date" id="n-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-2">
+
+        <!-- Campos específicos: Horas Extras -->
+        <div id="nf-horas-wrap" class="hidden grid grid-cols-2 gap-3 bg-blue-50/70 border border-blue-200 rounded-xl p-3">
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Cantidad</label>
-            <input type="number" step="0.5" min="0" id="n-cant" value="1" oninput="autoCalcExtra()" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+            <label class="block font-semibold text-blue-900 mb-1">Horas trabajadas *</label>
+            <input type="number" step="0.5" min="0.5" id="n-horas" value="1" oninput="recalcHorasExtras()" class="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-bold" />
           </div>
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Unidad</label>
-            <input type="text" id="n-uni" value="u" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-          </div>
-          <div>
-            <label class="block font-semibold text-slate-600 mb-1">Importe ($)</label>
-            <input type="number" step="0.01" min="0" id="n-monto" value="0" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold" />
+            <label class="block font-semibold text-blue-900 mb-1">Valor por hora ($)</label>
+            <input type="number" step="0.01" min="0" id="n-val-hora" value="0" oninput="recalcHorasExtras()" class="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-bold" />
           </div>
         </div>
+
+        <!-- Campos específicos: Ausencia -->
+        <div id="nf-ausencia-wrap" class="hidden grid grid-cols-2 gap-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
+          <div>
+            <label class="block font-semibold text-amber-900 mb-1">Días de ausencia *</label>
+            <input type="number" step="0.5" min="0.5" id="n-dias" value="1" oninput="recalcAusencia()" class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white font-bold" />
+          </div>
+          <div>
+            <label class="block font-semibold text-amber-900 mb-1">Condición</label>
+            <select id="n-aus-cond" onchange="recalcAusencia()" class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white font-semibold">
+              <option value="injustificada">Injustificada (Descuenta)</option>
+              <option value="justificada">Justificada (Sin desc.)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Campos específicos: Tardanza -->
+        <div id="nf-tardanza-wrap" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <label class="block font-semibold text-slate-700 mb-1">Minutos de tardanza *</label>
+          <input type="number" step="1" min="1" id="n-minutos" value="15" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold" />
+        </div>
+
+        <!-- Importe (siempre claro con etiqueta adaptada al tipo) -->
         <div>
-          <label class="block font-semibold text-slate-600 mb-1">Detalle / Motivo *</label>
-          <input type="text" id="n-desc" required placeholder="Ej: Adelanto quincena / 3 hs extras cámara / Retiro 4 kg asado" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          <label id="n-monto-lbl" class="block font-semibold text-slate-600 mb-1">Importe del Adelanto ($) *</label>
+          <input type="number" step="0.01" min="0" id="n-monto" value="" required placeholder="0.00" class="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold text-sm" />
+          <p id="n-monto-hint" class="text-[11px] text-slate-500 mt-1">Se descontará del neto a pagar del período.</p>
+        </div>
+
+        <div>
+          <label id="n-desc-lbl" class="block font-semibold text-slate-600 mb-1">Motivo / Observación *</label>
+          <input type="text" id="n-desc" required placeholder="Ej: Adelanto de quincena en efectivo" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
         </div>
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
         <button type="button" onclick="closeNovModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
-        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white">Guardar Novedad</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Guardar Novedad</button>
       </div>
     </form>
   </div>
@@ -250,6 +284,7 @@
 
     let empleados = [];
     let novedades = [];
+    let sucursales = [];
 
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -273,6 +308,23 @@
       ]);
       empleados = eR.data || [];
       novedades = nR.data || [];
+      if (window.SuiteMaster) {
+        sucursales = await window.SuiteMaster.getBranches(sb);
+      }
+
+      const sectorNames = Array.from(new Set([
+        ...sucursales.map(s => s.nombre),
+        ...empleados.map(e => e.sector).filter(Boolean),
+        'General'
+      ]));
+
+      const sGlobal = document.getElementById('f-suc-global');
+      const prevSuc = sGlobal.value;
+      sGlobal.innerHTML = '<option value="">Todas las sucursales</option>' + sectorNames.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      sGlobal.value = prevSuc;
+
+      const eSec = document.getElementById('e-sector');
+      eSec.innerHTML = sectorNames.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
 
       const fSel = document.getElementById('f-nov-emp');
       const prev = fSel.value;
@@ -283,8 +335,18 @@
 
     function computeLiquidaciones() {
       const periodo = document.getElementById('periodo-global').value;
+      const sucFilt = document.getElementById('f-suc-global')?.value || '';
+      const q = (document.getElementById('f-emp-search')?.value || '').trim().toLowerCase();
       const novPeriodo = novedades.filter(n => n.periodo === periodo);
-      return empleados.filter(e => e.activo).map(e => {
+      return empleados.filter(e => {
+        if (!e.activo) return false;
+        if (sucFilt && (e.sector || '') !== sucFilt) return false;
+        if (q) {
+          const hay = [e.apellido, e.nombre, e.dni, e.puesto, e.sector].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).map(e => {
         const mine = novPeriodo.filter(n => n.empleado_id === e.id);
         let bonos = 0, extras = 0, adelantos = 0, merc = 0, otrosDesc = 0, aus = 0, tard = 0;
         mine.forEach(n => {
@@ -329,7 +391,7 @@
             <td class="px-4 py-3 text-center text-xs text-slate-600">${l.aus} d · ${l.tard} m</td>
             <td class="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">${fmtMoney(l.neto)}</td>
             <td class="px-4 py-3 text-right">
-              <button onclick="exportReciboPdf(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-violet-700">Recibo PDF</button>
+              <button onclick="exportReciboPdf(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-blue-700">Recibo PDF</button>
             </td>
           </tr>`).join('');
       }
@@ -337,13 +399,33 @@
       // Novedades
       const fEmp = document.getElementById('f-nov-emp').value;
       const fTipo = document.getElementById('f-nov-tipo').value;
+      const sucFilt = document.getElementById('f-suc-global')?.value || '';
+      const q = (document.getElementById('f-emp-search')?.value || '').trim().toLowerCase();
       const empMap = {};
-      empleados.forEach(e => empMap[e.id] = `${e.apellido}, ${e.nombre}`);
-      const filtNov = novedades.filter(n => n.periodo === periodo && (!fEmp || n.empleado_id === fEmp) && (!fTipo || n.tipo === fTipo));
+      const empObjMap = {};
+      empleados.forEach(e => { empMap[e.id] = `${e.apellido}, ${e.nombre}`; empObjMap[e.id] = e; });
+      const filtNov = novedades.filter(n => {
+        if (n.periodo !== periodo) return false;
+        if (fEmp && n.empleado_id !== fEmp) return false;
+        if (fTipo && n.tipo !== fTipo) return false;
+        const empObj = empObjMap[n.empleado_id];
+        if (sucFilt && (!empObj || empObj.sector !== sucFilt)) return false;
+        if (q) {
+          const hay = [empMap[n.empleado_id], n.tipo, n.descripcion, empObj?.sector].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
       const ntb = document.getElementById('nov-tbody');
       if (!filtNov.length) {
         ntb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">Sin novedades registradas para este período.</td></tr>';
       } else {
+        const formatRef = (n) => {
+          if (n.tipo === 'hora_extra') return `${n.cantidad} hs`;
+          if (n.tipo === 'ausencia') return `${n.cantidad} ${Number(n.cantidad) === 1 ? 'día' : 'días'}${n.unidad === 'dias_just' ? ' (Just.)' : ' (Injust.)'}`;
+          if (n.tipo === 'tardanza') return `${n.cantidad} min`;
+          return '—';
+        };
         ntb.innerHTML = filtNov.map(n => {
           const meta = TIPO_META[n.tipo] || { label: n.tipo, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
           return `
@@ -352,16 +434,24 @@
               <td class="px-4 py-3 font-semibold text-slate-900">${esc(empMap[n.empleado_id] || '-')}</td>
               <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.cls}">${meta.label}</span></td>
               <td class="px-4 py-3 text-slate-700">${esc(n.descripcion)}</td>
-              <td class="px-4 py-3 text-right tabular-nums text-slate-600">${n.cantidad} ${esc(n.unidad || '')}</td>
+              <td class="px-4 py-3 text-center tabular-nums text-xs text-slate-600">${formatRef(n)}</td>
               <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtMoney(n.monto)}</td>
-              <td class="px-4 py-3 text-right"><button onclick="anularNov('${n.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700">Anular</button></td>
+              <td class="px-4 py-3 text-right"><button data-edit-only="true" onclick="anularNov('${n.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700">Anular</button></td>
             </tr>`;
         }).join('');
       }
 
       // Nómina
       const mtb = document.getElementById('nomina-tbody');
-      mtb.innerHTML = empleados.map(e => `
+      const filtNom = empleados.filter(e => {
+        if (sucFilt && (e.sector || '') !== sucFilt) return false;
+        if (q) {
+          const hay = [e.apellido, e.nombre, e.dni, e.cuil, e.puesto, e.sector].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      mtb.innerHTML = filtNom.map(e => `
         <tr class="hover:bg-slate-50">
           <td class="px-4 py-3 font-semibold text-slate-900">${esc(e.apellido)}, ${esc(e.nombre)}</td>
           <td class="px-4 py-3 text-slate-600">${esc(e.dni || '-')} ${e.cuil ? '· ' + esc(e.cuil) : ''}</td>
@@ -416,11 +506,16 @@
     }
 
     function openNovModal() {
+      const activos = empleados.filter(e => e.activo);
+      if (!activos.length) { alert('Primero agregue al menos un empleado en Nómina.'); return; }
       const sel = document.getElementById('n-emp');
-      sel.innerHTML = empleados.filter(e => e.activo).map(e => `<option value="${e.id}">${esc(e.apellido)}, ${esc(e.nombre)}</option>`).join('');
+      sel.innerHTML = activos.map(e => `<option value="${e.id}">${esc(e.apellido)}, ${esc(e.nombre)}</option>`).join('');
       document.getElementById('n-fecha').value = todayISO();
       document.getElementById('n-tipo').value = 'adelanto';
-      document.getElementById('n-cant').value = 1;
+      document.getElementById('n-horas').value = 1;
+      document.getElementById('n-dias').value = 1;
+      document.getElementById('n-aus-cond').value = 'injustificada';
+      document.getElementById('n-minutos').value = 15;
       document.getElementById('n-monto').value = '';
       document.getElementById('n-desc').value = '';
       onNovTipoChange();
@@ -428,19 +523,92 @@
     }
     function closeNovModal() { document.getElementById('modal-nov').classList.add('hidden'); }
 
-    function onNovTipoChange() {
+    function onNovContextChange() {
       const t = document.getElementById('n-tipo').value;
-      document.getElementById('n-uni').value = (TIPO_META[t]?.uni) || 'u';
-      autoCalcExtra();
+      const emp = empleados.find(x => x.id === document.getElementById('n-emp').value);
+      if (t === 'hora_extra' && emp) {
+        document.getElementById('n-val-hora').value = Number(emp.valor_hora_extra || 0);
+        recalcHorasExtras();
+      } else if (t === 'ausencia') {
+        recalcAusencia();
+      }
     }
 
-    function autoCalcExtra() {
-      if (document.getElementById('n-tipo').value !== 'hora_extra') return;
-      const empId = document.getElementById('n-emp').value;
-      const emp = empleados.find(x => x.id === empId);
-      const hs = Number(document.getElementById('n-cant').value || 0);
-      if (emp && Number(emp.valor_hora_extra) > 0) {
-        document.getElementById('n-monto').value = (hs * Number(emp.valor_hora_extra)).toFixed(2);
+    function recalcHorasExtras() {
+      const hs = Number(document.getElementById('n-horas').value || 0);
+      const vh = Number(document.getElementById('n-val-hora').value || 0);
+      if (hs > 0 && vh > 0) {
+        document.getElementById('n-monto').value = (hs * vh).toFixed(2);
+      }
+    }
+
+    function recalcAusencia() {
+      const cond = document.getElementById('n-aus-cond').value;
+      if (cond === 'justificada') {
+        document.getElementById('n-monto').value = '0';
+        return;
+      }
+      const emp = empleados.find(x => x.id === document.getElementById('n-emp').value);
+      const dias = Number(document.getElementById('n-dias').value || 1);
+      if (emp && Number(emp.sueldo_base) > 0) {
+        document.getElementById('n-monto').value = ((Number(emp.sueldo_base) / 30) * dias).toFixed(2);
+      }
+    }
+
+    function onNovTipoChange() {
+      const t = document.getElementById('n-tipo').value;
+      document.getElementById('nf-horas-wrap').classList.toggle('hidden', t !== 'hora_extra');
+      document.getElementById('nf-ausencia-wrap').classList.toggle('hidden', t !== 'ausencia');
+      document.getElementById('nf-tardanza-wrap').classList.toggle('hidden', t !== 'tardanza');
+
+      const mLbl = document.getElementById('n-monto-lbl');
+      const mHint = document.getElementById('n-monto-hint');
+      const dLbl = document.getElementById('n-desc-lbl');
+      const dInp = document.getElementById('n-desc');
+      const mInp = document.getElementById('n-monto');
+
+      if (t === 'adelanto') {
+        mLbl.textContent = 'Importe del Adelanto ($) *';
+        mHint.textContent = 'Se descontará automáticamente del neto a pagar del período.';
+        dLbl.textContent = 'Motivo / Referencia *';
+        dInp.placeholder = 'Ej: Adelanto quincena en efectivo';
+        mInp.value = '';
+      } else if (t === 'mercaderia') {
+        mLbl.textContent = 'Importe Total de Mercadería ($) *';
+        mHint.textContent = 'Monto a descontar por mercadería retirada por el empleado.';
+        dLbl.textContent = 'Qué mercadería retiró *';
+        dInp.placeholder = 'Ej: 3 kg asado y 2 kg milanesas';
+        mInp.value = '';
+      } else if (t === 'bono') {
+        mLbl.textContent = 'Importe del Bono / Premio ($) *';
+        mHint.textContent = 'Se sumará al neto a pagar del período.';
+        dLbl.textContent = 'Motivo del Bono *';
+        dInp.placeholder = 'Ej: Presentismo perfecto / Premio mensual';
+        mInp.value = '';
+      } else if (t === 'hora_extra') {
+        mLbl.textContent = 'Total a Pagar por Horas Extras ($) *';
+        mHint.textContent = 'Se calcula automáticamente según horas x valor hora (puede ajustarlo).';
+        dLbl.textContent = 'Detalle / Turno *';
+        dInp.placeholder = 'Ej: Horas extras sábado tarde / descarga cámara';
+        onNovContextChange();
+      } else if (t === 'ausencia') {
+        mLbl.textContent = 'Descuento a Aplicar ($)';
+        mHint.textContent = 'Si es injustificada se sugiere el proporcional diario; si es justificada queda en $0.';
+        dLbl.textContent = 'Motivo de la Ausencia *';
+        dInp.placeholder = 'Ej: Falta sin aviso / Certificado médico';
+        recalcAusencia();
+      } else if (t === 'tardanza') {
+        mLbl.textContent = 'Descuento Opcional ($)';
+        mHint.textContent = 'Deje en 0 si es solo registro informativo de llegada tarde.';
+        dLbl.textContent = 'Observación *';
+        dInp.placeholder = 'Ej: Llegó 08:25 (turno 08:00)';
+        mInp.value = '0';
+      } else {
+        mLbl.textContent = 'Importe a Descontar ($) *';
+        mHint.textContent = 'Se restará del neto a pagar del período.';
+        dLbl.textContent = 'Motivo del Descuento *';
+        dInp.placeholder = 'Ej: Faltante de caja / Rotura / Otro descuento';
+        mInp.value = '';
       }
     }
 
@@ -448,14 +616,28 @@
       e.preventDefault();
       const tipo = document.getElementById('n-tipo').value;
       const fecha = document.getElementById('n-fecha').value;
+
+      let cantidad = 1;
+      let unidad = tipo;
+      if (tipo === 'hora_extra') {
+        cantidad = Number(document.getElementById('n-horas').value || 1);
+        unidad = 'hs';
+      } else if (tipo === 'ausencia') {
+        cantidad = Number(document.getElementById('n-dias').value || 1);
+        unidad = document.getElementById('n-aus-cond').value === 'justificada' ? 'dias_just' : 'dias';
+      } else if (tipo === 'tardanza') {
+        cantidad = Number(document.getElementById('n-minutos').value || 0);
+        unidad = 'min';
+      }
+
       const payload = {
         empleado_id: document.getElementById('n-emp').value,
         fecha,
         periodo: fecha.slice(0, 7),
         tipo,
         signo: TIPO_META[tipo]?.signo || 'informativo',
-        cantidad: Number(document.getElementById('n-cant').value || 1),
-        unidad: document.getElementById('n-uni').value.trim() || 'u',
+        cantidad,
+        unidad,
         monto: Number(document.getElementById('n-monto').value || 0),
         descripcion: document.getElementById('n-desc').value.trim(),
         estado: 'pendiente'
@@ -548,6 +730,7 @@
       XLSX.writeFile(wb, `Planilla_Personal_${periodo}.xlsx`);
     }
 
+    if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('empleados');
     loadAll();
   </script>
 </body>

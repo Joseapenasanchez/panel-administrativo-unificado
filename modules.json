@@ -1,7 +1,7 @@
 {
   "suiteName": "Panel Administrativo",
   "companyName": "Gestión Empresarial",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [
@@ -21,7 +21,7 @@
       "id": "frigorifico-cuentas",
       "name": "Frigorífico",
       "shortName": "Frigorífico",
-      "icon": "box",
+      "icon": "cow",
       "subtitle": "Remitos por balanza, clientes, lista de precios, cobranzas y cheques",
       "accentColor": "#2563eb",
       "port": 48766,
@@ -84,9 +84,21 @@
       "icon": "transfer",
       "subtitle": "Consulta administrativa de movimientos entre sucursales y reportes",
       "accentColor": "#2563eb",
-      "port": 48765,
+      "port": 48772,
       "type": "interpases",
       "webDir": "modules/interpases/web",
+      "enabled": true
+    },
+    {
+      "id": "cierre-mes",
+      "name": "Cierre de Mes",
+      "shortName": "Cierre de Mes",
+      "icon": "balance",
+      "subtitle": "Balance mensual unificado por sucursal: compras, interpases, retiros y gastos",
+      "accentColor": "#2563eb",
+      "port": 48773,
+      "type": "static-web",
+      "webDir": "modules/cierre-mes/web",
       "enabled": true
     },
     {

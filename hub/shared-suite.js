@@ -1,15 +1,54 @@
 // ============================================================================
-// Shared Suite Helper — Usuario Activo, Bitácora de Auditoría y Lectura con IA
+// Shared Suite Helper — Usuario Activo, Permisos Granulares (Ver / Editar),
+// Catálogos Compartidos (Sucursales + Tipos de Egresos), Auditoría e IA
 // Servido desde HubServer (http://127.0.0.1:48760/shared-suite.js) con CORS *
 // ============================================================================
 (function () {
   const HUB_ORIGIN = "http://127.0.0.1:48760";
+  const INTERPASES_ADMIN_URL = "http://127.0.0.1:48772/api/admin/interpases-data";
   const SB_URL = "https://poapdyxqowccorwlenkn.supabase.co";
   const SB_KEY = "sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA";
+
+  const DEFAULT_EXPENSE_TYPES = [
+    { id: "mercaderia_hacienda", label: "Mercadería / Hacienda" },
+    { id: "pago_proveedor", label: "Pago a Proveedor" },
+    { id: "gasto_operativo", label: "Gasto Operativo" },
+    { id: "servicios", label: "Servicios (Luz / Gas / Agua / Internet)" },
+    { id: "alquileres", label: "Alquileres" },
+    { id: "insumos_descartables", label: "Insumos y Descartables" },
+    { id: "mantenimiento", label: "Mantenimiento y Reparaciones" },
+    { id: "combustible_logistica", label: "Combustible y Logística" },
+    { id: "limpieza_higiene", label: "Limpieza e Higiene" },
+    { id: "impuestos_tasas", label: "Impuestos y Tasas" },
+    { id: "adelanto_empleado", label: "Adelanto / Pago a Personal" },
+    { id: "retiro_socios", label: "Retiro de Socios" },
+    { id: "deposito_bancario", label: "Depósito Bancario" },
+    { id: "otro", label: "Otros Egresos" }
+  ];
+
+  function slugify(text) {
+    return String(text || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "otro";
+  }
+
+  function normalizeBranchKey(text) {
+    return String(text || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
 
   window.SuiteContext = {
     user: null,
     readyPromise: null,
+    _guardModule: null,
+    _guardApplied: false,
 
     async init() {
       try {
@@ -23,6 +62,9 @@
           }
         }
       } catch (e) {}
+      if (this._guardModule) {
+        this._syncReadOnlyState(this._guardModule);
+      }
       return this.user;
     },
 
@@ -39,6 +81,245 @@
         return this.user.nombre_completo + (this.user.username ? " (" + this.user.username + ")" : "");
       }
       return "Operador";
+    },
+
+    getModuleAccess(moduleId) {
+      if (!this.user) return "edit"; // fallback si aún no respondió el hub
+      if (String(this.user.rol || "").toLowerCase() === "admin") return "edit";
+      const list = Array.isArray(this.user.modulos_permitidos) ? this.user.modulos_permitidos : [];
+      if (list.includes(moduleId) || list.includes(moduleId + ":edit")) return "edit";
+      if (list.includes(moduleId + ":view")) return "view";
+      return "none";
+    },
+
+    isReadOnly(moduleId) {
+      return this.getModuleAccess(moduleId) === "view";
+    },
+
+    async applyReadOnlyGuard(moduleId) {
+      this._guardModule = moduleId;
+      await this.ensureUser();
+      this._syncReadOnlyState(moduleId);
+    },
+
+    _syncReadOnlyState(moduleId) {
+      const readOnly = this.isReadOnly(moduleId);
+      if (!document.body) return;
+
+      document.body.classList.toggle("suite-readonly", readOnly);
+      let banner = document.getElementById("suite-readonly-banner");
+
+      if (!readOnly) {
+        if (banner) banner.remove();
+        return;
+      }
+
+      if (!banner) {
+        if (!document.getElementById("suite-readonly-style")) {
+          const st = document.createElement("style");
+          st.id = "suite-readonly-style";
+          st.textContent = `
+            body.suite-readonly [data-edit-only="true"],
+            body.suite-readonly .suite-edit-only {
+              display: none !important;
+            }
+          `;
+          document.head.appendChild(st);
+        }
+        banner = document.createElement("div");
+        banner.id = "suite-readonly-banner";
+        banner.className = "no-print";
+        banner.style.cssText =
+          "position:sticky;top:0;z-index:9999;background:#0f172a;color:#e2e8f0;font-family:Inter,Segoe UI,sans-serif;font-size:12px;padding:7px 16px;display:flex;align-items:center;justify-content:center;gap:8px;border-bottom:2px solid #2563eb;";
+        banner.innerHTML =
+          '<span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10px;letter-spacing:.04em;text-transform:uppercase;">Solo Lectura</span>' +
+          "<span>Su usuario tiene permiso de consulta y búsqueda en este módulo. Las acciones de carga y edición están deshabilitadas.</span>";
+        document.body.insertBefore(banner, document.body.firstChild);
+      }
+
+      const hideEditButtons = () => {
+        if (!this.isReadOnly(moduleId)) return;
+        const WRITE_RE = /^(?:\+\s*)?(?:nuevo|nueva|registrar|agregar|crear|guardar|editar|modificar|eliminar|borrar|anular|aprobar|rechazar|cierre de caja|cerrar caja|realizar cierre|confirmar|depositar|cobrar|endosar|rebotar|cargar|administrar sucursales|sincronizar|pago$)/i;
+        const SAFE_RE = /(exportar|pdf|excel|imprimir|planilla|recibo|actualizar|recargar|buscar|ver|detalle|cerrar$|cancelar|volver|todos|historial|salir|panel|clientes|ventas|cheques|pagos y|precios|configuraci|gasto por|facturas|proveedores|liquidaci|novedades|nómina|resumen|control|bitácora|usuarios)/i;
+
+        document.querySelectorAll("button, input[type='submit'], label").forEach((el) => {
+          if (el.closest("#suite-readonly-banner")) return;
+          if (el.getAttribute("data-edit-only") === "true" || el.classList.contains("suite-edit-only")) {
+            el.style.display = "none";
+            return;
+          }
+          if (el.tagName === "LABEL") {
+            const hasFile = el.querySelector("input[type='file']");
+            if (hasFile) el.style.display = "none";
+            return;
+          }
+          if (el.closest("nav") || el.closest("aside")) return;
+          const txt = (el.textContent || el.value || "").replace(/\s+/g, " ").trim();
+          const title = (el.getAttribute("title") || "").trim();
+          if (!txt && !title) return;
+          if (SAFE_RE.test(txt) && !WRITE_RE.test(txt)) return;
+          if (WRITE_RE.test(txt) || /^(editar|eliminar|anular|aprobar|rechazar)/i.test(title)) {
+            el.style.display = "none";
+          }
+        });
+      };
+
+      hideEditButtons();
+      if (!this._guardApplied) {
+        this._guardApplied = true;
+        const mo = new MutationObserver(() => hideEditButtons());
+        mo.observe(document.body, { childList: true, subtree: true });
+
+        const origFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
+          const url = typeof input === "string" ? input : (input && input.url) || "";
+          if (
+            this.isReadOnly(moduleId) &&
+            ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
+            !url.includes("sistema_auditoria_logs") &&
+            !url.includes("/api/suite/") &&
+            !url.includes("/rpc/autenticar")
+          ) {
+            throw new Error("Acción bloqueada: su usuario tiene permiso de solo lectura en este módulo.");
+          }
+          return origFetch(input, init);
+        };
+      }
+    },
+  };
+
+  window.SuiteMaster = {
+    DEFAULT_EXPENSE_TYPES,
+    slugify,
+    normalizeBranchKey,
+
+    async getBranches(sbClient) {
+      try {
+        const { data, error } = await sbClient
+          .from("compras_sucursales")
+          .select("*")
+          .eq("activa", true)
+          .order("nombre");
+        if (!error && Array.isArray(data)) return data;
+      } catch (e) {}
+      return [];
+    },
+
+    async getAllBranches(sbClient) {
+      try {
+        const { data, error } = await sbClient
+          .from("compras_sucursales")
+          .select("*")
+          .order("nombre");
+        if (!error && Array.isArray(data)) return data;
+      } catch (e) {}
+      return [];
+    },
+
+    async addBranch(sbClient, nombre, codigo) {
+      const clean = String(nombre || "").trim();
+      if (!clean) throw new Error("Ingrese el nombre de la sucursal.");
+      const cod = String(codigo || "").trim().toUpperCase() || clean.slice(0, 8).toUpperCase();
+      const { data, error } = await sbClient
+        .from("compras_sucursales")
+        .insert({ nombre: clean, codigo: cod, activa: true })
+        .select()
+        .single();
+      if (error) throw error;
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log("Sistema", "ALTA", "Sucursal " + clean, "Sucursal unificada creada (código " + cod + ")");
+      }
+      return data;
+    },
+
+    async syncBranchesFromInterpases(sbClient) {
+      let extBranches = [];
+      for (const url of [INTERPASES_ADMIN_URL, "http://127.0.0.1:48765/api/admin/interpases-data"]) {
+        try {
+          const r = await fetch(url, { cache: "no-store" });
+          if (r.ok) {
+            const j = await r.json();
+            if (j && Array.isArray(j.sucursales) && j.sucursales.length > 0) {
+              extBranches = j.sucursales;
+              break;
+            }
+          }
+        } catch (e) {}
+      }
+      if (!extBranches.length) return { added: 0, total: 0, branches: await this.getBranches(sbClient) };
+
+      const existing = await this.getAllBranches(sbClient);
+      const existingKeys = new Set(existing.map((b) => normalizeBranchKey(b.nombre)));
+      let added = 0;
+
+      for (const s of extBranches) {
+        const nombre = String(s.nombre || s.name || "").trim();
+        if (!nombre) continue;
+        const key = normalizeBranchKey(nombre);
+        if (!key || existingKeys.has(key)) continue;
+        if (key === "admin" || key === "administrador") continue;
+        const codigo = String(s.id || s.codigo || nombre.slice(0, 8)).trim().toUpperCase();
+        const res = await sbClient
+          .from("compras_sucursales")
+          .insert({ nombre, codigo, activa: true });
+        if (!res.error) {
+          existingKeys.add(key);
+          added++;
+        }
+      }
+
+      return { added, total: extBranches.length, branches: await this.getBranches(sbClient) };
+    },
+
+    async getExpenseTypes(sbClient) {
+      try {
+        const { data, error } = await sbClient
+          .from("sistema_config")
+          .select("valor")
+          .eq("clave", "tipos_egreso_compartidos")
+          .maybeSingle();
+        if (!error && data && data.valor) {
+          const parsed = JSON.parse(data.valor);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return DEFAULT_EXPENSE_TYPES.slice();
+    },
+
+    async saveExpenseTypes(sbClient, list) {
+      const clean = (Array.isArray(list) ? list : [])
+        .map((x) => {
+          const label = String((typeof x === "string" ? x : x.label) || "").trim();
+          const id = (typeof x === "object" && x.id) ? String(x.id).trim() : slugify(label);
+          return label ? { id, label } : null;
+        })
+        .filter(Boolean);
+      const { error } = await sbClient.from("sistema_config").upsert({
+        clave: "tipos_egreso_compartidos",
+        valor: JSON.stringify(clean),
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+      return clean;
+    },
+
+    async addExpenseType(sbClient, label) {
+      const cleanLabel = String(label || "").trim();
+      if (!cleanLabel) throw new Error("Ingrese el nombre del tipo de egreso.");
+      const current = await this.getExpenseTypes(sbClient);
+      const id = slugify(cleanLabel);
+      if (current.some((x) => x.id === id || normalizeBranchKey(x.label) === normalizeBranchKey(cleanLabel))) {
+        return current;
+      }
+      current.push({ id, label: cleanLabel });
+      const saved = await this.saveExpenseTypes(sbClient, current);
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log("Sistema", "ALTA", "Tipo de Egreso", "Nuevo tipo compartido: " + cleanLabel);
+      }
+      return saved;
     },
   };
 

@@ -235,7 +235,7 @@ namespace PanelAdministrativoUnificado
                         string modRoot = Path.Combine(_baseDir, "modules", "interpases");
                         _interpasesService = new InterpasesService(
                             modRoot,
-                            m.port > 0 ? m.port : 48765,
+                            m.port > 0 ? m.port : 48772,
                             ShowBalloon,
                             (hash) =>
                             {

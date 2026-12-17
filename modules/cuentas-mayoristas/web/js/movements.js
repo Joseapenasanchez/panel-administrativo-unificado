@@ -212,10 +212,10 @@ window.MovementsView = {
               </div>
               <div id="pay-transfer-preview-row" class="hidden flex items-center gap-3 pt-1">
                 <img id="pay-transfer-thumb" class="w-14 h-14 object-cover rounded-lg border border-slate-200 cursor-zoom-in hidden" onclick="MovementsView.zoomTransferPreview()" alt="Comprobante">
-                <div id="pay-transfer-pdf-badge" class="hidden px-2.5 py-2 rounded-lg bg-slate-100 text-xs font-bold text-slate-700">📄 PDF</div>
+                <div id="pay-transfer-pdf-badge" class="hidden px-2.5 py-2 rounded-lg bg-slate-100 text-xs font-bold text-slate-700">PDF</div>
                 <div class="flex-1 min-w-0">
                   <div id="pay-transfer-filename" class="text-xs font-semibold text-slate-700 truncate"></div>
-                  <button type="button" id="btn-reread-transfer" onclick="MovementsView.analyzeTransferWithAI()" class="mt-1 text-[11px] font-bold text-blue-600 hover:underline">✨ Volver a leer con IA</button>
+                  <button type="button" id="btn-reread-transfer" onclick="MovementsView.analyzeTransferWithAI()" class="mt-1 text-[11px] font-bold text-blue-600 hover:underline">Volver a leer comprobante</button>
                 </div>
               </div>
               <div id="pay-transfer-ai-status" class="hidden text-xs rounded-lg p-2.5"></div>

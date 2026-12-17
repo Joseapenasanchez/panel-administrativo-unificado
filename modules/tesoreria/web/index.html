@@ -27,18 +27,22 @@
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
       <div>
         <h1 class="text-xl font-bold text-slate-900">Tesorería y Control de Caja</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Gestión de ingresos, egresos, cobros de clientes con aprobación y cierres diarios de caja</p>
+        <p class="text-xs text-slate-500 mt-0.5">Retiros de caja de sucursales, ingresos, cobros de clientes, egresos por tipo y cierres diarios</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <button onclick="openMovModal('ingreso')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+        <button data-edit-only="true" onclick="openMovModal('retiro_caja')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1"/></svg>
+          Retiro de Caja (Sucursal)
+        </button>
+        <button data-edit-only="true" onclick="openMovModal('ingreso')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
           Registrar Ingreso
         </button>
-        <button onclick="openMovModal('egreso')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">
+        <button data-edit-only="true" onclick="openMovModal('egreso')" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>
           Registrar Egreso
         </button>
-        <button onclick="openCierreModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition">
+        <button data-edit-only="true" onclick="openCierreModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
           Cierre de Caja
         </button>
@@ -53,12 +57,12 @@
         <div id="kpi-saldo-ini" class="text-[11px] text-slate-500 mt-1">Saldo inicial: $ 0,00</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Ingresos (Caja Abierta)</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Ingresos (Caja Abierta)</div>
         <div id="kpi-ingresos" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">$ 0,00</div>
-        <div id="kpi-ing-count" class="text-[11px] text-slate-500 mt-1">0 movimientos</div>
+        <div id="kpi-ing-count" class="text-[11px] text-slate-500 mt-1">Retiros: $ 0,00 · Otros: $ 0,00</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Egresos (Caja Abierta)</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Egresos (Caja Abierta)</div>
         <div id="kpi-egresos" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">$ 0,00</div>
         <div id="kpi-egr-count" class="text-[11px] text-slate-500 mt-1">0 movimientos</div>
       </div>
@@ -69,36 +73,118 @@
       </div>
     </section>
 
-    <!-- Tabs -->
+    <!-- Tabs & Buscador -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
         <button id="tab-caja" onclick="switchTab('caja')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Caja Abierta</button>
         <button id="tab-pendientes" onclick="switchTab('pendientes')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Pagos a Cuentas Corrientes</button>
         <button id="tab-cierres" onclick="switchTab('cierres')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Historial de Cierres</button>
       </div>
-      <button onclick="printPlanilla(null)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">
-        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-        Imprimir Planilla Actual
-      </button>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="caja-search" oninput="renderAll()" placeholder="Buscar sucursal, motivo, tipo o responsable..." class="w-64 px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:border-blue-600 outline-none" />
+        <button onclick="printPlanilla(null)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-sm">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+          Imprimir Planilla Actual
+        </button>
+      </div>
     </div>
 
-    <!-- Vista Caja Abierta -->
-    <section id="view-caja" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs sm:text-sm">
-          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
-            <tr>
-              <th class="px-4 py-3 text-left font-semibold">Fecha</th>
-              <th class="px-4 py-3 text-left font-semibold">Tipo</th>
-              <th class="px-4 py-3 text-left font-semibold">Motivo / Cliente</th>
-              <th class="px-4 py-3 text-left font-semibold">Medio</th>
-              <th class="px-4 py-3 text-left font-semibold">Responsable</th>
-              <th class="px-4 py-3 text-right font-semibold">Monto</th>
-              <th class="px-4 py-3 text-right font-semibold">Acciones</th>
-            </tr>
-          </thead>
-          <tbody id="caja-tbody" class="divide-y divide-slate-100"></tbody>
-        </table>
+    <!-- Vista Caja Abierta (Separada en Ingresos [Retiros de Caja + Otros] y Egresos [por Tipo]) -->
+    <section id="view-caja" class="space-y-6">
+      <!-- APARTADO INGRESOS -->
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-700">Apartado de Ingresos</h2>
+          <div class="text-sm font-bold text-emerald-700 tabular-nums">Total Ingresos: <span id="sec-tot-ing">$ 0,00</span></div>
+        </div>
+
+        <!-- Sub-apartado 1: Retiros de Caja de Sucursales -->
+        <div class="bg-white border border-blue-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3 bg-blue-50/70 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
+              <h3 class="text-xs font-bold uppercase tracking-wide text-blue-950">Retiros de Caja de Sucursales</h3>
+              <span id="cnt-retiros" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">0</span>
+            </div>
+            <div class="text-xs font-bold text-blue-900 tabular-nums">Subtotal Retiros: <span id="sub-retiros">$ 0,00</span></div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Sucursal</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Cajero / Quien entrega</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Detalle / Obs.</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Medio</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Importe</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="retiros-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-apartado 2: Otros Ingresos y Cobros de Clientes -->
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+              <h3 class="text-xs font-bold uppercase tracking-wide text-slate-800">Otros Ingresos y Cobros de Clientes</h3>
+              <span id="cnt-otros-ing" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">0</span>
+            </div>
+            <div class="text-xs font-bold text-emerald-700 tabular-nums">Subtotal Otros Ingresos: <span id="sub-otros-ing">$ 0,00</span></div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Concepto</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Motivo / Cliente</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Medio</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Responsable</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Importe</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="otros-ing-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- APARTADO EGRESOS (POR TIPOS COMPARTIDOS) -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-700">Apartado de Egresos por Tipo</h2>
+          <div class="text-sm font-bold text-rose-700 tabular-nums">Total Egresos: <span id="sec-tot-egr">$ 0,00</span></div>
+        </div>
+
+        <!-- Resumen por Tipo de Egreso -->
+        <div id="egr-by-type-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+
+        <!-- Detalle de Egresos -->
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Tipo de Egreso</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Sucursal</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Motivo / Detalle</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Medio</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Responsable</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Importe</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="egr-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -172,21 +258,34 @@
           </div>
         </div>
         <div>
-          <label class="block font-semibold text-slate-600 mb-1">Categoría / Concepto</label>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block font-semibold text-slate-600">Categoría / Tipo</label>
+            <button type="button" id="btn-add-egr-type" onclick="quickAddExpenseType()" class="hidden text-[11px] font-semibold text-blue-600 hover:underline">+ Nuevo tipo compartido</button>
+          </div>
           <select id="m-categoria" onchange="onCategoriaChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
         </div>
+
+        <!-- Selector Sucursal (obligatorio en Retiro de Caja, opcional en Egresos) -->
+        <div id="m-sucursal-wrap" class="hidden bg-blue-50 border border-blue-200 rounded-xl p-3 space-y-1.5">
+          <label id="m-sucursal-lbl" class="block font-bold text-blue-950">Sucursal de Origen *</label>
+          <select id="m-sucursal" onchange="onSucursalSelectChange()" class="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-semibold"></select>
+          <p id="m-sucursal-hint" class="text-[11px] text-blue-800">Este retiro suma a los ingresos de caja y figura en su propio apartado en la planilla y en el Cierre de Mes de la sucursal.</p>
+        </div>
+
+        <!-- Selector Cliente (para pagos a aprobar) -->
         <div id="m-cliente-wrap" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
           <label class="block font-bold text-amber-900">Seleccionar Cliente (se enviará aviso para aprobación)</label>
           <select id="m-cliente-id" class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white"></select>
           <p class="text-[11px] text-amber-800">El pago quedará registrado en Caja y aparecerá como pendiente en el módulo correspondiente hasta que sea aprobado.</p>
         </div>
+
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Importe ($)</label>
             <input type="number" step="0.01" min="0.01" id="m-monto" required placeholder="0.00" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
           </div>
           <div>
-            <label class="block font-semibold text-slate-600 mb-1">Responsable</label>
+            <label id="m-resp-lbl" class="block font-semibold text-slate-600 mb-1">Responsable</label>
             <input type="text" id="m-resp" placeholder="Nombre" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
           </div>
         </div>
@@ -195,8 +294,8 @@
           <input type="text" id="m-motivo" required placeholder="Descripción clara del movimiento" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
         </div>
         <div>
-          <label class="block font-semibold text-slate-600 mb-1">N° Comprobante / Observaciones</label>
-          <input type="text" id="m-obs" placeholder="Opcional" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
+          <input type="text" id="m-obs" placeholder="Opcional (ej: turno mañana, sobre N°...)" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
         </div>
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
@@ -218,8 +317,9 @@
       <div class="p-6 space-y-3 text-xs">
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5">
           <div class="flex justify-between"><span class="text-slate-500">Saldo Inicial:</span><strong id="c-ini" class="tabular-nums">$ 0,00</strong></div>
-          <div class="flex justify-between"><span class="text-slate-500">+ Ingresos Efectivo:</span><strong id="c-ing" class="text-emerald-700 tabular-nums">$ 0,00</strong></div>
-          <div class="flex justify-between"><span class="text-slate-500">- Egresos Efectivo:</span><strong id="c-egr" class="text-rose-700 tabular-nums">$ 0,00</strong></div>
+          <div class="flex justify-between"><span class="text-blue-700">+ Retiros de Caja (Efectivo):</span><strong id="c-retiros" class="text-blue-700 tabular-nums">$ 0,00</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">+ Otros Ingresos (Efectivo):</span><strong id="c-ing" class="text-emerald-700 tabular-nums">$ 0,00</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">- Egresos (Efectivo):</span><strong id="c-egr" class="text-rose-700 tabular-nums">$ 0,00</strong></div>
           <div class="flex justify-between border-t border-slate-200 pt-1.5 text-sm"><span class="font-bold">Saldo Teórico Final:</span><strong id="c-teo" class="tabular-nums">$ 0,00</strong></div>
         </div>
         <div>
@@ -241,7 +341,7 @@
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
         <button type="button" onclick="closeCierreModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700">Cancelar</button>
-        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Cerrar Caja e Imprimir</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Cerrar Caja e Imprimir</button>
       </div>
     </form>
   </div>
@@ -256,13 +356,15 @@
     );
 
     const CATS_ING = [
+      { id: 'retiro_caja', label: 'Retiro de Caja — Sucursal' },
       { id: 'pago_cliente_frigorifico', label: 'Pago de Cliente — Frigorífico' },
       { id: 'pago_cliente_mayoristas', label: 'Pago de Cliente — Cuentas Corrientes' },
       { id: 'venta_contado', label: 'Venta Contado / Mostrador' },
       { id: 'aporte_caja', label: 'Ingreso / Aporte a Caja' },
       { id: 'otro', label: 'Otros Ingresos' }
     ];
-    const CATS_EGR = [
+
+    let sharedExpenseTypes = (window.SuiteMaster && window.SuiteMaster.DEFAULT_EXPENSE_TYPES) || [
       { id: 'gasto_operativo', label: 'Gasto Operativo' },
       { id: 'pago_proveedor', label: 'Pago a Proveedor' },
       { id: 'adelanto_empleado', label: 'Adelanto / Pago a Personal' },
@@ -270,7 +372,7 @@
       { id: 'deposito_bancario', label: 'Depósito Bancario' },
       { id: 'otro', label: 'Otros Egresos' }
     ];
-
+    let sucursales = [];
     let allMovs = [];
     let allCierres = [];
     let allPendientes = [];
@@ -282,6 +384,14 @@
     const todayISO = () => new Date().toISOString().slice(0, 10);
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+    function getCatLabel(tipo, catId) {
+      const list = tipo === 'ingreso' ? CATS_ING : sharedExpenseTypes;
+      const found = list.find(c => c.id === catId || c.label === catId);
+      if (found) return found.label;
+      if (catId === 'retiro_caja') return 'Retiro de Caja — Sucursal';
+      return catId ? String(catId).replace(/_/g, ' ') : (tipo === 'ingreso' ? 'Otros Ingresos' : 'Otros Egresos');
+    }
 
     function switchTab(t) {
       ['caja', 'pendientes', 'cierres'].forEach(k => {
@@ -300,6 +410,10 @@
         sb.from('clients').select('id,name').eq('is_active', true).order('name'),
         sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre')
       ]);
+      if (window.SuiteMaster) {
+        sucursales = await window.SuiteMaster.getBranches(sb);
+        sharedExpenseTypes = await window.SuiteMaster.getExpenseTypes(sb);
+      }
       allMovs = movR.data || [];
       allCierres = cieR.data || [];
       allPendientes = pendR.data || [];
@@ -313,53 +427,132 @@
       return allMovs.filter(m => !m.cierre_id);
     }
 
+    function groupExpensesByType(egrList) {
+      const map = {};
+      egrList.forEach(m => {
+        const lbl = getCatLabel('egreso', m.categoria);
+        if (!map[lbl]) map[lbl] = { label: lbl, count: 0, total: 0 };
+        map[lbl].count++;
+        map[lbl].total += Number(m.monto || 0);
+      });
+      return Object.values(map).sort((a, b) => b.total - a.total);
+    }
+
     function renderAll() {
-      const open = getOpenMovs();
-      let ingEf = 0, egrEf = 0, ingTot = 0, egrTot = 0, ingCnt = 0, egrCnt = 0;
-      open.forEach(m => {
+      const openAll = getOpenMovs();
+      const q = (document.getElementById('caja-search')?.value || '').trim().toLowerCase();
+      const open = q
+        ? openAll.filter(m => {
+            const hay = [m.fecha, m.motivo, m.categoria, getCatLabel(m.tipo, m.categoria), m.cliente_nombre, m.comprobante_ref, m.responsable, m.observaciones].join(' ').toLowerCase();
+            return hay.includes(q);
+          })
+        : openAll;
+
+      let ingEf = 0, egrEf = 0, ingTot = 0, egrTot = 0, retTot = 0, otrosIngTot = 0, egrCnt = 0;
+      openAll.forEach(m => {
         const amt = Number(m.monto || 0);
-        if (m.tipo === 'ingreso') { ingTot += amt; ingCnt++; if (m.medio_pago === 'efectivo') ingEf += amt; }
-        else { egrTot += amt; egrCnt++; if (m.medio_pago === 'efectivo') egrEf += amt; }
+        if (m.tipo === 'ingreso') {
+          ingTot += amt;
+          if (m.categoria === 'retiro_caja') retTot += amt;
+          else otrosIngTot += amt;
+          if (m.medio_pago === 'efectivo') ingEf += amt;
+        } else {
+          egrTot += amt;
+          egrCnt++;
+          if (m.medio_pago === 'efectivo') egrEf += amt;
+        }
       });
       currentTeorico = lastSaldoInicial + ingEf - egrEf;
 
       document.getElementById('kpi-saldo').textContent = fmtMoney(currentTeorico);
       document.getElementById('kpi-saldo-ini').textContent = 'Saldo inicial: ' + fmtMoney(lastSaldoInicial);
       document.getElementById('kpi-ingresos').textContent = fmtMoney(ingTot);
-      document.getElementById('kpi-ing-count').textContent = ingCnt + ' movimientos';
+      document.getElementById('kpi-ing-count').textContent = `Retiros: ${fmtMoney(retTot)} · Otros: ${fmtMoney(otrosIngTot)}`;
       document.getElementById('kpi-egresos').textContent = fmtMoney(egrTot);
-      document.getElementById('kpi-egr-count').textContent = egrCnt + ' movimientos';
+      const allEgrGroups = groupExpensesByType(openAll.filter(m => m.tipo === 'egreso'));
+      document.getElementById('kpi-egr-count').textContent = `${egrCnt} mov. en ${allEgrGroups.length} tipo(s)`;
       document.getElementById('kpi-pend').textContent = allPendientes.filter(p => p.status === 'pendiente').length;
 
-      // Tabla caja abierta
-      const tb = document.getElementById('caja-tbody');
-      if (!open.length) {
-        tb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No hay movimientos registrados en la caja abierta.</td></tr>';
-      } else {
-        tb.innerHTML = open.map(m => `
+      // Separar ingresos visibles
+      const retiros = open.filter(m => m.tipo === 'ingreso' && m.categoria === 'retiro_caja');
+      const otrosIng = open.filter(m => m.tipo === 'ingreso' && m.categoria !== 'retiro_caja');
+      const egresos = open.filter(m => m.tipo === 'egreso');
+
+      const fRetTot = retiros.reduce((a, b) => a + Number(b.monto || 0), 0);
+      const fOtrosTot = otrosIng.reduce((a, b) => a + Number(b.monto || 0), 0);
+      const fEgrTot = egresos.reduce((a, b) => a + Number(b.monto || 0), 0);
+
+      document.getElementById('sec-tot-ing').textContent = fmtMoney(fRetTot + fOtrosTot);
+      document.getElementById('cnt-retiros').textContent = retiros.length;
+      document.getElementById('sub-retiros').textContent = fmtMoney(fRetTot);
+      document.getElementById('cnt-otros-ing').textContent = otrosIng.length;
+      document.getElementById('sub-otros-ing').textContent = fmtMoney(fOtrosTot);
+      document.getElementById('sec-tot-egr').textContent = fmtMoney(fEgrTot);
+
+      // Tabla Retiros de Caja
+      const rtb = document.getElementById('retiros-tbody');
+      rtb.innerHTML = retiros.length
+        ? retiros.map(m => `
+          <tr class="hover:bg-blue-50/40">
+            <td class="px-4 py-2.5 whitespace-nowrap text-slate-600">${esc(m.fecha)}</td>
+            <td class="px-4 py-2.5"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">${esc(m.comprobante_ref || 'Sucursal')}</span></td>
+            <td class="px-4 py-2.5 font-semibold text-slate-800">${esc(m.responsable || '-')}</td>
+            <td class="px-4 py-2.5 text-slate-600">${esc(m.motivo)}${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}</td>
+            <td class="px-4 py-2.5 uppercase text-[11px] font-semibold text-slate-500">${esc(m.medio_pago)}</td>
+            <td class="px-4 py-2.5 text-right font-bold text-blue-700 tabular-nums">+${fmtMoney(m.monto)}</td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap"><button data-edit-only="true" onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Sin retiros de caja registrados en la caja abierta.</td></tr>';
+
+      // Tabla Otros Ingresos
+      const otb = document.getElementById('otros-ing-tbody');
+      otb.innerHTML = otrosIng.length
+        ? otrosIng.map(m => `
           <tr class="hover:bg-slate-50">
-            <td class="px-4 py-3 whitespace-nowrap text-slate-600">${esc(m.fecha)}</td>
-            <td class="px-4 py-3 whitespace-nowrap">
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${m.tipo === 'ingreso' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
-                ${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
-              </span>
-            </td>
-            <td class="px-4 py-3">
+            <td class="px-4 py-2.5 whitespace-nowrap text-slate-600">${esc(m.fecha)}</td>
+            <td class="px-4 py-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">${esc(getCatLabel('ingreso', m.categoria))}</span></td>
+            <td class="px-4 py-2.5">
               <div class="font-semibold text-slate-900">${esc(m.motivo)}</div>
-              ${m.cliente_nombre ? `<div class="text-[11px] text-indigo-700 font-medium">Cliente (${m.cliente_modulo === 'frigorifico' ? 'Frigorífico' : 'Cuentas Corrientes'}): ${esc(m.cliente_nombre)}</div>` : ''}
+              ${m.cliente_nombre ? `<div class="text-[11px] text-blue-700 font-medium">Cliente (${m.cliente_modulo === 'frigorifico' ? 'Frigorífico' : 'Cuentas Corrientes'}): ${esc(m.cliente_nombre)}</div>` : ''}
               ${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}
             </td>
-            <td class="px-4 py-3 uppercase text-[11px] font-semibold text-slate-600">${esc(m.medio_pago)}</td>
-            <td class="px-4 py-3 text-slate-600">${esc(m.responsable || '-')}</td>
-            <td class="px-4 py-3 text-right font-bold tabular-nums ${m.tipo === 'ingreso' ? 'text-emerald-700' : 'text-rose-700'}">
-              ${m.tipo === 'ingreso' ? '+' : '-'}${fmtMoney(m.monto)}
+            <td class="px-4 py-2.5 uppercase text-[11px] font-semibold text-slate-500">${esc(m.medio_pago)}</td>
+            <td class="px-4 py-2.5 text-slate-600">${esc(m.responsable || '-')}</td>
+            <td class="px-4 py-2.5 text-right font-bold text-emerald-700 tabular-nums">+${fmtMoney(m.monto)}</td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap"><button data-edit-only="true" onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Sin otros ingresos registrados en la caja abierta.</td></tr>';
+
+      // Resumen de Egresos por Tipo
+      const egrGroups = groupExpensesByType(egresos);
+      const egGrid = document.getElementById('egr-by-type-grid');
+      egGrid.innerHTML = egrGroups.length
+        ? egrGroups.map(g => `
+          <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+            <div class="text-[11px] font-semibold text-slate-500 truncate" title="${esc(g.label)}">${esc(g.label)}</div>
+            <div class="text-base font-bold text-rose-700 mt-0.5 tabular-nums">${fmtMoney(g.total)}</div>
+            <div class="text-[10px] text-slate-400">${g.count} mov.</div>
+          </div>`).join('')
+        : '';
+
+      // Tabla Egresos
+      const etb = document.getElementById('egr-tbody');
+      etb.innerHTML = egresos.length
+        ? egresos.map(m => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 whitespace-nowrap text-slate-600">${esc(m.fecha)}</td>
+            <td class="px-4 py-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">${esc(getCatLabel('egreso', m.categoria))}</span></td>
+            <td class="px-4 py-2.5 text-xs text-slate-600">${m.comprobante_ref ? `<span class="px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-700">${esc(m.comprobante_ref)}</span>` : '<span class="text-slate-300">—</span>'}</td>
+            <td class="px-4 py-2.5">
+              <div class="font-semibold text-slate-900">${esc(m.motivo)}</div>
+              ${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}
             </td>
-            <td class="px-4 py-3 text-right whitespace-nowrap">
-              <button onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button>
-            </td>
-          </tr>
-        `).join('');
-      }
+            <td class="px-4 py-2.5 uppercase text-[11px] font-semibold text-slate-500">${esc(m.medio_pago)}</td>
+            <td class="px-4 py-2.5 text-slate-600">${esc(m.responsable || '-')}</td>
+            <td class="px-4 py-2.5 text-right font-bold text-rose-700 tabular-nums">-${fmtMoney(m.monto)}</td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap"><button data-edit-only="true" onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Sin egresos registrados en la caja abierta.</td></tr>';
 
       // Tabla pendientes
       const ptb = document.getElementById('pend-tbody');
@@ -403,19 +596,33 @@
       }
     }
 
-    function openMovModal(tipo) {
+    function openMovModal(mode) {
+      const isRetiro = mode === 'retiro_caja';
+      const tipo = isRetiro ? 'ingreso' : mode;
       document.getElementById('m-id').value = '';
       document.getElementById('m-tipo').value = tipo;
       document.getElementById('m-fecha').value = todayISO();
       document.getElementById('m-medio').value = 'efectivo';
       document.getElementById('m-monto').value = '';
+      document.getElementById('m-resp').value = '';
       document.getElementById('m-motivo').value = '';
       document.getElementById('m-obs').value = '';
-      document.getElementById('mov-modal-title').textContent = tipo === 'ingreso' ? 'Registrar Ingreso en Caja' : 'Registrar Egreso de Caja';
+      document.getElementById('mov-modal-title').textContent = isRetiro
+        ? 'Registrar Retiro de Caja (Sucursal)'
+        : (tipo === 'ingreso' ? 'Registrar Ingreso en Caja' : 'Registrar Egreso de Caja');
+
+      document.getElementById('btn-add-egr-type').classList.toggle('hidden', tipo !== 'egreso');
 
       const sel = document.getElementById('m-categoria');
-      const cats = tipo === 'ingreso' ? CATS_ING : CATS_EGR;
-      sel.innerHTML = cats.map(c => `<option value="${c.id}">${c.label}</option>`).join('');
+      const cats = tipo === 'ingreso' ? CATS_ING : sharedExpenseTypes;
+      sel.innerHTML = cats.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
+      if (isRetiro) sel.value = 'retiro_caja';
+      else if (tipo === 'ingreso') sel.value = 'pago_cliente_frigorifico';
+
+      const sucSel = document.getElementById('m-sucursal');
+      sucSel.innerHTML = (tipo === 'egreso' ? '<option value="">General / Sin sucursal específica</option>' : '<option value="">Seleccionar sucursal...</option>')
+        + sucursales.map(s => `<option value="${esc(s.nombre)}">${esc(s.nombre)}</option>`).join('');
+
       onCategoriaChange();
       document.getElementById('modal-mov').classList.remove('hidden');
     }
@@ -424,22 +631,61 @@
       document.getElementById('modal-mov').classList.add('hidden');
     }
 
-    function onCategoriaChange() {
+    async function quickAddExpenseType() {
+      const nombre = window.prompt('Nombre del nuevo tipo de egreso (se compartirá en Tesorería y Compras):');
+      if (!nombre || !nombre.trim()) return;
+      try {
+        sharedExpenseTypes = await window.SuiteMaster.addExpenseType(sb, nombre.trim());
+        const sel = document.getElementById('m-categoria');
+        sel.innerHTML = sharedExpenseTypes.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
+        sel.value = window.SuiteMaster.slugify(nombre.trim());
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+
+    function onSucursalSelectChange() {
       const cat = document.getElementById('m-categoria').value;
-      const wrap = document.getElementById('m-cliente-wrap');
-      const sel = document.getElementById('m-cliente-id');
-      if (cat === 'pago_cliente_frigorifico') {
-        wrap.classList.remove('hidden');
-        sel.innerHTML = '<option value="">Seleccionar cliente de Frigorífico...</option>' +
+      const suc = document.getElementById('m-sucursal').value;
+      if (cat === 'retiro_caja' && suc) {
+        document.getElementById('m-motivo').value = 'Retiro de caja — ' + suc;
+      }
+    }
+
+    function onCategoriaChange() {
+      const tipo = document.getElementById('m-tipo').value;
+      const cat = document.getElementById('m-categoria').value;
+      const cliWrap = document.getElementById('m-cliente-wrap');
+      const cliSel = document.getElementById('m-cliente-id');
+      const sucWrap = document.getElementById('m-sucursal-wrap');
+      const sucLbl = document.getElementById('m-sucursal-lbl');
+      const sucHint = document.getElementById('m-sucursal-hint');
+      const respLbl = document.getElementById('m-resp-lbl');
+
+      cliWrap.classList.add('hidden');
+      sucWrap.classList.add('hidden');
+      respLbl.textContent = 'Responsable';
+
+      if (cat === 'retiro_caja') {
+        sucWrap.classList.remove('hidden');
+        sucLbl.textContent = 'Sucursal de Origen (Retiro de Caja) *';
+        sucHint.textContent = 'Este retiro suma a los ingresos de caja y figura en su propio apartado en la planilla y en el Cierre de Mes.';
+        respLbl.textContent = 'Cajero / Quien entrega';
+        if (!document.getElementById('m-motivo').value) {
+          document.getElementById('m-motivo').value = 'Retiro de caja de sucursal';
+        }
+      } else if (tipo === 'egreso') {
+        sucWrap.classList.remove('hidden');
+        sucLbl.textContent = 'Sucursal Imputada (Opcional)';
+        sucHint.textContent = 'Si corresponde a una sucursal específica, se descontará en su balance del Cierre de Mes.';
+      } else if (cat === 'pago_cliente_frigorifico') {
+        cliWrap.classList.remove('hidden');
+        cliSel.innerHTML = '<option value="">Seleccionar cliente de Frigorífico...</option>' +
           frigoClients.map(c => `<option value="${c.id}" data-name="${esc(c.name)}">${esc(c.name)}</option>`).join('');
         document.getElementById('m-motivo').value = 'Pago cuenta corriente Frigorífico';
       } else if (cat === 'pago_cliente_mayoristas') {
-        wrap.classList.remove('hidden');
-        sel.innerHTML = '<option value="">Seleccionar cliente de Cuentas Corrientes...</option>' +
+        cliWrap.classList.remove('hidden');
+        cliSel.innerHTML = '<option value="">Seleccionar cliente de Cuentas Corrientes...</option>' +
           mayClients.map(c => `<option value="${c.client_id}" data-name="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('');
         document.getElementById('m-motivo').value = 'Pago cuenta corriente Mayoristas';
-      } else {
-        wrap.classList.add('hidden');
       }
     }
 
@@ -454,6 +700,14 @@
       const resp = document.getElementById('m-resp').value.trim() || (window.SuiteContext ? window.SuiteContext.getUserName() : null);
       const obs = document.getElementById('m-obs').value.trim() || null;
 
+      let sucursalRef = null;
+      if (cat === 'retiro_caja') {
+        sucursalRef = document.getElementById('m-sucursal').value;
+        if (!sucursalRef) { alert('Seleccione la sucursal de origen del retiro de caja.'); return; }
+      } else if (tipo === 'egreso') {
+        sucursalRef = document.getElementById('m-sucursal').value || null;
+      }
+
       let clienteModulo = null, clienteId = null, clienteNombre = null;
       if (cat === 'pago_cliente_frigorifico' || cat === 'pago_cliente_mayoristas') {
         const cSel = document.getElementById('m-cliente-id');
@@ -466,6 +720,7 @@
       const { data: mov, error } = await sb.from('tesoreria_movimientos').insert({
         fecha, tipo, categoria: cat, medio_pago: medio, monto, motivo,
         cliente_modulo: clienteModulo, cliente_id: clienteId, cliente_nombre: clienteNombre,
+        comprobante_ref: sucursalRef,
         responsable: resp, observaciones: obs
       }).select().single();
 
@@ -486,7 +741,7 @@
       }
 
       if (window.SuiteAudit) {
-        window.SuiteAudit.log('Tesorería', 'ALTA', `${tipo.toUpperCase()} $${monto}`, `${motivo}${clienteNombre ? ' · Cliente: ' + clienteNombre : ''} (${medio})`);
+        window.SuiteAudit.log('Tesorería', 'ALTA', `${cat === 'retiro_caja' ? 'RETIRO CAJA' : tipo.toUpperCase()} $${monto}`, `${motivo}${sucursalRef ? ' · Suc: ' + sucursalRef : ''}${clienteNombre ? ' · Cliente: ' + clienteNombre : ''} (${medio})`);
       }
       closeMovModal();
       await loadAll();
@@ -501,18 +756,25 @@
 
     function openCierreModal() {
       const open = getOpenMovs();
-      let ingEf = 0, egrEf = 0;
+      let retEf = 0, otrosIngEf = 0, egrEf = 0;
       open.forEach(m => {
         if (m.medio_pago !== 'efectivo') return;
-        if (m.tipo === 'ingreso') ingEf += Number(m.monto); else egrEf += Number(m.monto);
+        const amt = Number(m.monto || 0);
+        if (m.tipo === 'ingreso') {
+          if (m.categoria === 'retiro_caja') retEf += amt;
+          else otrosIngEf += amt;
+        } else {
+          egrEf += amt;
+        }
       });
-      currentTeorico = lastSaldoInicial + ingEf - egrEf;
+      currentTeorico = lastSaldoInicial + retEf + otrosIngEf - egrEf;
       document.getElementById('c-ini').textContent = fmtMoney(lastSaldoInicial);
-      document.getElementById('c-ing').textContent = fmtMoney(ingEf);
+      document.getElementById('c-retiros').textContent = fmtMoney(retEf);
+      document.getElementById('c-ing').textContent = fmtMoney(otrosIngEf);
       document.getElementById('c-egr').textContent = fmtMoney(egrEf);
       document.getElementById('c-teo').textContent = fmtMoney(currentTeorico);
       document.getElementById('c-arqueo').value = currentTeorico.toFixed(2);
-      document.getElementById('c-resp').value = '';
+      document.getElementById('c-resp').value = window.SuiteContext ? window.SuiteContext.getUserName() : '';
       document.getElementById('c-obs').value = '';
       updateCierreDiff();
       document.getElementById('modal-cierre').classList.remove('hidden');
@@ -572,11 +834,15 @@
       let cierre = cierreId ? allCierres.find(c => c.id === cierreId) : null;
       let movs = cierreId ? allMovs.filter(m => m.cierre_id === cierreId) : getOpenMovs();
       let sIni = cierre ? Number(cierre.saldo_inicial) : lastSaldoInicial;
-      let ing = movs.filter(m => m.tipo === 'ingreso');
+      let retiros = movs.filter(m => m.tipo === 'ingreso' && m.categoria === 'retiro_caja');
+      let otrosIng = movs.filter(m => m.tipo === 'ingreso' && m.categoria !== 'retiro_caja');
       let egr = movs.filter(m => m.tipo === 'egreso');
-      let totIng = ing.reduce((a, b) => a + Number(b.monto), 0);
+      let totRet = retiros.reduce((a, b) => a + Number(b.monto), 0);
+      let totOtros = otrosIng.reduce((a, b) => a + Number(b.monto), 0);
+      let totIng = totRet + totOtros;
       let totEgr = egr.reduce((a, b) => a + Number(b.monto), 0);
       let sFin = cierre ? Number(cierre.saldo_teorico) : (sIni + totIng - totEgr);
+      let egrGroups = groupExpensesByType(egr);
 
       const el = document.getElementById('print-area');
       el.innerHTML = `
@@ -592,29 +858,57 @@
             </div>
           </div>
 
-          <div>
-            <h2 class="font-bold uppercase text-slate-700 mb-1.5">Ingresos (${ing.length})</h2>
-            <table class="w-full border-collapse border border-slate-300">
-              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Motivo / Cliente</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
-              <tbody>
-                ${ing.length ? ing.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1">${esc(m.motivo)}${m.cliente_nombre ? ' (' + esc(m.cliente_nombre) + ')' : ''}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="4" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin ingresos</td></tr>'}
-              </tbody>
-            </table>
+          <!-- APARTADO INGRESOS -->
+          <div class="space-y-3">
+            <h2 class="font-bold uppercase text-slate-900 border-b border-slate-300 pb-1">I. INGRESOS — TOTAL: ${fmtMoney(totIng)}</h2>
+
+            <div>
+              <h3 class="font-bold text-slate-700 mb-1">1. Retiros de Caja de Sucursales (${retiros.length}) — Subtotal: ${fmtMoney(totRet)}</h3>
+              <table class="w-full border-collapse border border-slate-300">
+                <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Sucursal</th><th class="border border-slate-300 px-2 py-1 text-left">Cajero / Entrega</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+                <tbody>
+                  ${retiros.length ? retiros.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1 font-semibold">${esc(m.comprobante_ref || '-')}</td><td class="border border-slate-300 px-2 py-1">${esc(m.responsable || '-')}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin retiros de caja</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <h3 class="font-bold text-slate-700 mb-1">2. Otros Ingresos y Cobros de Clientes (${otrosIng.length}) — Subtotal: ${fmtMoney(totOtros)}</h3>
+              <table class="w-full border-collapse border border-slate-300">
+                <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Concepto</th><th class="border border-slate-300 px-2 py-1 text-left">Motivo / Cliente</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+                <tbody>
+                  ${otrosIng.length ? otrosIng.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1">${esc(getCatLabel('ingreso', m.categoria))}</td><td class="border border-slate-300 px-2 py-1">${esc(m.motivo)}${m.cliente_nombre ? ' (' + esc(m.cliente_nombre) + ')' : ''}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin otros ingresos</td></tr>'}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          <div>
-            <h2 class="font-bold uppercase text-slate-700 mb-1.5">Egresos (${egr.length})</h2>
+          <!-- APARTADO EGRESOS -->
+          <div class="space-y-3">
+            <h2 class="font-bold uppercase text-slate-900 border-b border-slate-300 pb-1">II. EGRESOS POR TIPO — TOTAL: ${fmtMoney(totEgr)}</h2>
+
+            ${egrGroups.length ? `
+              <table class="w-full border-collapse border border-slate-300">
+                <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Tipo de Egreso</th><th class="border border-slate-300 px-2 py-1 text-center">Movimientos</th><th class="border border-slate-300 px-2 py-1 text-right">Subtotal</th></tr></thead>
+                <tbody>
+                  ${egrGroups.map(g => `<tr><td class="border border-slate-300 px-2 py-1 font-semibold">${esc(g.label)}</td><td class="border border-slate-300 px-2 py-1 text-center">${g.count}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(g.total)}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            ` : ''}
+
             <table class="w-full border-collapse border border-slate-300">
-              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Motivo / Detalle</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Tipo de Egreso</th><th class="border border-slate-300 px-2 py-1 text-left">Sucursal / Detalle</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
               <tbody>
-                ${egr.length ? egr.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1">${esc(m.motivo)}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="4" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin egresos</td></tr>'}
+                ${egr.length ? egr.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1 font-semibold">${esc(getCatLabel('egreso', m.categoria))}</td><td class="border border-slate-300 px-2 py-1">${m.comprobante_ref ? '[' + esc(m.comprobante_ref) + '] ' : ''}${esc(m.motivo)}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin egresos</td></tr>'}
               </tbody>
             </table>
           </div>
 
           <div class="border-2 border-slate-900 rounded-lg p-4 space-y-1.5 text-sm">
             <div class="flex justify-between"><span>Saldo Inicial:</span><strong>${fmtMoney(sIni)}</strong></div>
-            <div class="flex justify-between"><span>Total Ingresos:</span><strong>+ ${fmtMoney(totIng)}</strong></div>
+            <div class="flex justify-between"><span>+ Retiros de Caja de Sucursales:</span><strong>+ ${fmtMoney(totRet)}</strong></div>
+            <div class="flex justify-between"><span>+ Otros Ingresos y Cobros:</span><strong>+ ${fmtMoney(totOtros)}</strong></div>
+            <div class="flex justify-between border-t border-slate-200 pt-1"><span>Total Ingresos:</span><strong>+ ${fmtMoney(totIng)}</strong></div>
             <div class="flex justify-between"><span>Total Egresos:</span><strong>- ${fmtMoney(totEgr)}</strong></div>
             <div class="flex justify-between border-t border-slate-300 pt-1.5 text-base"><span>SALDO FINAL RESULTANTE:</span><strong>${fmtMoney(sFin)}</strong></div>
             ${cierre ? `<div class="flex justify-between"><span>Arqueo Real Contado:</span><strong>${fmtMoney(cierre.arqueo_real)}</strong></div><div class="flex justify-between"><span>Diferencia:</span><strong>${fmtMoney(cierre.diferencia)}</strong></div>` : ''}
@@ -629,6 +923,7 @@
       window.print();
     }
 
+    if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('tesoreria');
     loadAll();
     setInterval(loadAll, 15000);
   </script>

@@ -8,18 +8,24 @@ window.ClientsView = {
   detailDateFrom: "",
   detailDateTo: "",
 
-  render(opts = {}) {
-    if (opts.filter) this.filterMode = opts.filter;
-    const container = document.getElementById("view-clients");
-    if (this.selectedClientId) {
-      this.renderClientDetail(container, this.selectedClientId);
-      return;
-    }
+  onSearchInput(val) {
+    this.searchQuery = val;
+    this.renderCardsOnly();
+  },
 
+  setFilter(mode) {
+    this.filterMode = mode;
+    document.querySelectorAll("[data-client-filter]").forEach((btn) => {
+      const active = btn.getAttribute("data-client-filter") === mode;
+      btn.className = "px-3 py-1.5 text-xs font-semibold rounded-xl transition " +
+        (active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200");
+    });
+    this.renderCardsOnly();
+  },
+
+  getFilteredClients() {
     const clientes = (window.AppState.clientes || []).filter((c) => c.activo !== false);
-    const sym = window.AppState.config?.simbolo_moneda || "$";
-
-    const filtered = clientes.filter((c) => {
+    return clientes.filter((c) => {
       if (this.filterMode === "excedidos" && !c.excede_limite && !c.en_mora) return false;
       if (this.filterMode === "limite" && !c.excede_limite) return false;
       if (this.filterMode === "mora" && !c.en_mora) return false;
@@ -31,6 +37,106 @@ window.ClientsView = {
       }
       return true;
     });
+  },
+
+  renderCardsHtml(filtered, sym) {
+    if (filtered.length === 0) {
+      return `
+        <div class="bg-white rounded-xl p-10 border border-slate-200 text-center text-slate-500">
+          <p class="font-semibold text-slate-700">No hay clientes para mostrar</p>
+          <p class="text-xs mt-1">${this.searchQuery ? "No se encontraron coincidencias para la búsqueda." : "Agregue su primer cliente para comenzar a registrar comprobantes y pagos."}</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        ${filtered.map((c) => {
+          const saldo = Number(c.saldo_actual) || 0;
+          const limite = Number(c.limite_credito) || 0;
+          const pct = limite > 0 ? Math.min(100, Math.max(0, Math.round((saldo / limite) * 100))) : 0;
+          const barColor = c.excede_limite ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-blue-500";
+          return `
+            <div class="bg-white rounded-2xl border ${c.excede_limite ? "border-rose-300 ring-1 ring-rose-200" : c.en_mora ? "border-amber-300" : "border-slate-200"} shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="font-bold text-slate-900 text-base leading-tight">${window.Utils.escapeHtml(c.nombre)}</h3>
+                    ${c.cuit_dni ? `<div class="text-xs text-slate-500 mt-0.5">CUIT/DNI: ${window.Utils.escapeHtml(c.cuit_dni)}</div>` : ""}
+                  </div>
+                  <div class="flex flex-col items-end gap-1">
+                    ${c.excede_limite ? `<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-100 text-rose-800">EXCEDE LÍMITE</span>` : ""}
+                    ${c.en_mora ? `<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800">MORA ${c.dias_sin_pagar}d</span>` : ""}
+                    ${!c.excede_limite && !c.en_mora && saldo > 0 ? `<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-50 text-blue-700">Al día</span>` : ""}
+                    ${saldo <= 0 ? `<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800">${saldo < 0 ? "A favor" : "Sin deuda"}</span>` : ""}
+                  </div>
+                </div>
+
+                <div class="mt-4">
+                  <div class="text-xs text-slate-500">${saldo < 0 ? "Saldo a Favor del Cliente" : "Saldo Actual"}</div>
+                  <div class="text-2xl font-bold ${saldo > 0 ? (c.excede_limite ? "text-rose-600" : "text-slate-900") : "text-emerald-600"}">
+                    ${saldo < 0 ? `${window.Utils.formatMoney(Math.abs(saldo), sym)} <span class="text-xs font-extrabold uppercase align-middle">a favor</span>` : window.Utils.formatMoney(saldo, sym)}
+                  </div>
+                  ${limite > 0 ? `
+                    <div class="mt-2">
+                      <div class="flex justify-between text-[11px] text-slate-500 mb-1">
+                        <span>Uso del límite (${pct}%)</span>
+                        <span>Límite: ${window.Utils.formatMoney(limite, sym)}</span>
+                      </div>
+                      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-2 ${barColor} rounded-full" style="width:${pct}%"></div>
+                      </div>
+                    </div>
+                  ` : `<div class="text-[11px] text-slate-400 mt-1">Sin límite configurado</div>`}
+                </div>
+
+                <div class="mt-3 pt-3 border-t border-slate-100 flex justify-between text-xs text-slate-500">
+                  <span>Últ. compra: ${window.Utils.formatDate(c.ultima_compra_fecha)}</span>
+                  <span>Últ. pago: ${window.Utils.formatDate(c.ultimo_pago_fecha)}</span>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-2">
+                <button onclick="ClientsView.openDetail(${c.id})" class="flex-1 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white">Ver Cuenta</button>
+                <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white">Pago</button>
+                <button onclick="App.sendWhatsAppReminder(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700" title="Enviar saldo por WhatsApp">WhatsApp</button>
+                <button onclick="ClientsView.openClientModal(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700" title="Editar cliente">Editar</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  },
+
+  renderCardsOnly() {
+    const slot = document.getElementById("clients-cards-slot");
+    if (!slot) return;
+    const sym = window.AppState.config?.simbolo_moneda || "$";
+    slot.innerHTML = this.renderCardsHtml(this.getFilteredClients(), sym);
+  },
+
+  render(opts = {}) {
+    if (opts.filter) this.filterMode = opts.filter;
+    const container = document.getElementById("view-clients");
+    if (this.selectedClientId) {
+      this.renderClientDetail(container, this.selectedClientId);
+      return;
+    }
+
+    const sym = window.AppState.config?.simbolo_moneda || "$";
+    const filtered = this.getFilteredClients();
+
+    if (document.getElementById("clients-search-input") && document.getElementById("clients-cards-slot")) {
+      const inp = document.getElementById("clients-search-input");
+      if (document.activeElement !== inp) inp.value = this.searchQuery;
+      document.querySelectorAll("[data-client-filter]").forEach((btn) => {
+        const active = btn.getAttribute("data-client-filter") === this.filterMode;
+        btn.className = "px-3 py-1.5 text-xs font-semibold rounded-xl transition " +
+          (active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200");
+      });
+      this.renderCardsOnly();
+      return;
+    }
 
     container.innerHTML = `
       <div class="space-y-5">
@@ -46,7 +152,7 @@ window.ClientsView = {
 
         <!-- Buscador y filtros -->
         <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col md:flex-row gap-3 md:items-center justify-between">
-          <input type="text" value="${window.Utils.escapeHtml(this.searchQuery)}" oninput="ClientsView.searchQuery=this.value; ClientsView.render()" placeholder="Buscar por nombre, razón social, CUIT o teléfono..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
+          <input type="text" id="clients-search-input" value="${window.Utils.escapeHtml(this.searchQuery)}" oninput="ClientsView.onSearchInput(this.value)" placeholder="Buscar por nombre, razón social, CUIT o teléfono..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
           <div class="flex flex-wrap gap-1.5">
             ${[
               ["todos", "Todos"],
@@ -55,75 +161,13 @@ window.ClientsView = {
               ["mora", "En mora"],
               ["deudores", "Con saldo"],
             ].map(([k, label]) => `
-              <button onclick="ClientsView.filterMode='${k}'; ClientsView.render()" class="px-3 py-1.5 text-xs font-semibold rounded-xl transition ${this.filterMode === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">${label}</button>
+              <button data-client-filter="${k}" onclick="ClientsView.setFilter('${k}')" class="px-3 py-1.5 text-xs font-semibold rounded-xl transition ${this.filterMode === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">${label}</button>
             `).join("")}
           </div>
         </div>
 
         <!-- Lista de clientes -->
-        ${filtered.length === 0 ? `
-          <div class="bg-white rounded-xl p-10 border border-slate-200 text-center text-slate-500">
-            <p class="font-semibold text-slate-700">No hay clientes para mostrar</p>
-            <p class="text-xs mt-1">Agregue su primer cliente para comenzar a registrar comprobantes y pagos.</p>
-          </div>
-        ` : `
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            ${filtered.map((c) => {
-              const saldo = Number(c.saldo_actual) || 0;
-              const limite = Number(c.limite_credito) || 0;
-              const pct = limite > 0 ? Math.min(100, Math.max(0, Math.round((saldo / limite) * 100))) : 0;
-              const barColor = c.excede_limite ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-blue-500";
-              return `
-                <div class="bg-white rounded-2xl border ${c.excede_limite ? "border-rose-300 ring-1 ring-rose-200" : c.en_mora ? "border-amber-300" : "border-slate-200"} shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition">
-                  <div>
-                    <div class="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 class="font-bold text-slate-900 text-base leading-tight">${window.Utils.escapeHtml(c.nombre)}</h3>
-                        ${c.cuit_dni ? `<div class="text-xs text-slate-500 mt-0.5">CUIT/DNI: ${window.Utils.escapeHtml(c.cuit_dni)}</div>` : ""}
-                      </div>
-                      <div class="flex flex-col items-end gap-1">
-                        ${c.excede_limite ? `<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-100 text-rose-800">EXCEDE LÍMITE</span>` : ""}
-                        ${c.en_mora ? `<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800">MORA ${c.dias_sin_pagar}d</span>` : ""}
-                        ${!c.excede_limite && !c.en_mora && saldo > 0 ? `<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-50 text-blue-700">Al día</span>` : ""}
-                        ${saldo <= 0 ? `<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-100 text-emerald-800">${saldo < 0 ? "A favor" : "Sin deuda"}</span>` : ""}
-                      </div>
-                    </div>
-
-                    <div class="mt-4">
-                      <div class="text-xs text-slate-500">${saldo < 0 ? "Saldo a Favor del Cliente" : "Saldo Actual"}</div>
-                      <div class="text-2xl font-bold ${saldo > 0 ? (c.excede_limite ? "text-rose-600" : "text-slate-900") : "text-emerald-600"}">
-                        ${saldo < 0 ? `${window.Utils.formatMoney(Math.abs(saldo), sym)} <span class="text-xs font-extrabold uppercase align-middle">a favor</span>` : window.Utils.formatMoney(saldo, sym)}
-                      </div>
-                      ${limite > 0 ? `
-                        <div class="mt-2">
-                          <div class="flex justify-between text-[11px] text-slate-500 mb-1">
-                            <span>Uso del límite (${pct}%)</span>
-                            <span>Límite: ${window.Utils.formatMoney(limite, sym)}</span>
-                          </div>
-                          <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-2 ${barColor} rounded-full" style="width:${pct}%"></div>
-                          </div>
-                        </div>
-                      ` : `<div class="text-[11px] text-slate-400 mt-1">Sin límite configurado</div>`}
-                    </div>
-
-                    <div class="mt-3 pt-3 border-t border-slate-100 flex justify-between text-xs text-slate-500">
-                      <span>Últ. compra: ${window.Utils.formatDate(c.ultima_compra_fecha)}</span>
-                      <span>Últ. pago: ${window.Utils.formatDate(c.ultimo_pago_fecha)}</span>
-                    </div>
-                  </div>
-
-                  <div class="flex flex-wrap gap-2">
-                    <button onclick="ClientsView.openDetail(${c.id})" class="flex-1 py-2 text-xs font-semibold rounded-xl bg-slate-900 hover:bg-slate-800 text-white">Ver Cuenta</button>
-                    <button onclick="App.openQuickPayment(${c.id})" class="px-3 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white">Pago</button>
-                    <button onclick="App.sendWhatsAppReminder(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700" title="Enviar saldo por WhatsApp">WhatsApp</button>
-                    <button onclick="ClientsView.openClientModal(${c.id})" class="px-2.5 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700" title="Editar cliente">Editar</button>
-                  </div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        `}
+        <div id="clients-cards-slot">${this.renderCardsHtml(filtered, sym)}</div>
       </div>
     `;
   },

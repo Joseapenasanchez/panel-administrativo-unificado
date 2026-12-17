@@ -31,7 +31,7 @@
           <button id="tab-auditoria" onclick="switchTab('auditoria')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Auditoría Diaria</button>
           <button id="tab-salidas" onclick="switchTab('salidas')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Partes de Salida</button>
         </div>
-        <button onclick="openSalidaModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white shadow-sm">
+        <button onclick="openSalidaModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
           + Cargar Salida del Día
         </button>
       </div>
@@ -58,8 +58,8 @@
       </div>
       <div class="flex items-center gap-2">
         <button onclick="loadAll()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Actualizar</button>
-        <button onclick="exportAuditExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Excel</button>
-        <button onclick="exportAuditPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">PDF Auditoría</button>
+        <button onclick="exportAuditExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Excel</button>
+        <button onclick="exportAuditPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">PDF Auditoría</button>
       </div>
     </section>
 
@@ -520,6 +520,9 @@
       XLSX.writeFile(wb, 'Auditoria_Frigorifico.xlsx');
     }
 
+    if (window.SuiteContext && window.SuiteContext.applyReadOnlyGuard) {
+      window.SuiteContext.applyReadOnlyGuard('auditoria-frigorifico');
+    }
     loadAll();
     setInterval(loadAll, 20000);
   </script>
