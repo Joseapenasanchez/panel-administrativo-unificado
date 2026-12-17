@@ -47,7 +47,7 @@ namespace PanelAdministrativoUnificado
 
             _baseDir = ResolveBaseDir();
             _config = ModuleConfigLoader.Load(_baseDir);
-            _autoUpdater = new AutoUpdater(_config.githubRepo, _config.version);
+            _autoUpdater = new AutoUpdater(_config.githubRepo, _config.version, "Instalador-PanelAdministrativoUnificado.exe");
 
             bool createdNew;
             using (Mutex mutex = new Mutex(true, "Local\\PanelAdministrativoUnificado_v1", out createdNew))

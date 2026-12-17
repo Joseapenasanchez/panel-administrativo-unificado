@@ -827,9 +827,12 @@
     async function syncSucursalesInterpases() {
       try {
         const res = await window.SuiteMaster.syncBranchesFromInterpases(sb);
-        alert(res.added > 0
-          ? `Se importaron ${res.added} sucursal(es) desde Interpases al catálogo unificado.`
-          : 'Todas las sucursales de Interpases ya están en el catálogo.');
+        const parts = [];
+        if (res.added > 0) parts.push(`${res.added} traída(s) desde Interpases`);
+        if (res.pushed > 0) parts.push(`${res.pushed} enviada(s) hacia Interpases`);
+        alert(parts.length
+          ? 'Sincronización completada: ' + parts.join(' · ') + '.'
+          : 'Todas las sucursales ya coinciden entre el Panel e Interpases.');
         await loadAll();
         openSucursalModal();
       } catch (err) { alert('No se pudo sincronizar: ' + err.message); }

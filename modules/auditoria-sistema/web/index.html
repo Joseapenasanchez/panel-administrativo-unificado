@@ -149,8 +149,8 @@
       <!-- VISTA 3: SUCURSALES Y TIPOS DE EGRESOS UNIFICADOS -->
       <section id="view-catalogs" class="hidden space-y-6">
         <div class="pb-4 border-b border-slate-200">
-          <h1 class="text-xl font-bold text-slate-900">Sucursales y Tipos de Egresos Compartidos</h1>
-          <p class="text-xs text-slate-500 mt-0.5">Todo lo que cree o active aquí se refleja automáticamente en Compras, Tesorería, Personal y Cierre de Mes</p>
+          <h1 class="text-xl font-bold text-slate-900">Sucursales de la Empresa y Tipos de Egresos Compartidos</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Alta única centralizada: cada sucursal creada aquí se sincroniza automáticamente con Compras, Tesorería, Personal, Cierre de Mes y las PCs de Interpases</p>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -158,18 +158,27 @@
           <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
             <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 class="text-sm font-bold text-slate-900">Sucursales del Sistema</h2>
-                <p class="text-[11px] text-slate-500">Unificadas para Compras, Retiros de Caja, Personal y Cierre de Mes</p>
+                <h2 class="text-sm font-bold text-slate-900">Sucursales de la Empresa</h2>
+                <p class="text-[11px] text-slate-500">Mismas sucursales para todo el sistema e Interpases</p>
               </div>
               <button data-edit-only="true" onclick="syncBranchesNow()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">
-                Sincronizar de Interpases
+                Sincronizar con Interpases
               </button>
             </div>
             <div class="p-5 space-y-3">
-              <form data-edit-only="true" onsubmit="createUnifiedBranch(event)" class="flex gap-2">
-                <input type="text" id="cat-suc-nombre" required placeholder="Nombre de la sucursal..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300" />
-                <input type="text" id="cat-suc-cod" placeholder="Código" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300 uppercase" />
-                <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Agregar</button>
+              <form data-edit-only="true" onsubmit="createUnifiedBranch(event)" class="space-y-2">
+                <div class="flex gap-2">
+                  <input type="text" id="cat-suc-nombre" required placeholder="Nombre de la sucursal..." class="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300" />
+                  <input type="text" id="cat-suc-cod" placeholder="Código" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300 uppercase" />
+                  <input type="text" id="cat-suc-pin" placeholder="PIN (1234)" maxlength="8" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300" title="PIN de acceso para Interpases en la sucursal" />
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <label class="flex items-center gap-1.5 text-[11px] text-slate-600 font-medium cursor-pointer">
+                    <input type="checkbox" id="cat-suc-prod" class="rounded border-slate-300" />
+                    <span>Es Centro de Producción (Interpases)</span>
+                  </label>
+                  <button type="submit" class="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Dar de alta sucursal</button>
+                </div>
               </form>
               <div id="cat-suc-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl max-h-80 overflow-y-auto text-xs"></div>
             </div>
@@ -521,24 +530,39 @@
       try {
         const nom = document.getElementById('cat-suc-nombre').value.trim();
         const cod = document.getElementById('cat-suc-cod').value.trim();
-        await window.SuiteMaster.addBranch(sb, nom, cod);
+        const pin = document.getElementById('cat-suc-pin').value.trim() || '1234';
+        const esProduccion = document.getElementById('cat-suc-prod').checked;
+        const created = await window.SuiteMaster.addBranch(sb, nom, cod, { pin, esProduccion });
         document.getElementById('cat-suc-nombre').value = '';
         document.getElementById('cat-suc-cod').value = '';
+        document.getElementById('cat-suc-pin').value = '';
+        document.getElementById('cat-suc-prod').checked = false;
         await loadAll();
+        if (created && !created.interpasesSynced) {
+          alert('Sucursal creada en el Panel. No se pudo sincronizar con Interpases en este momento; presione "Sincronizar con Interpases" cuando haya conexión.');
+        }
       } catch (err) { alert('Error: ' + err.message); }
     }
 
     async function toggleUnifiedBranch(id, activa) {
-      await sb.from('compras_sucursales').update({ activa }).eq('id', id);
+      const b = allBranches.find(x => x.id === id);
+      if (b && window.SuiteMaster && window.SuiteMaster.toggleBranch) {
+        await window.SuiteMaster.toggleBranch(sb, b, activa);
+      } else {
+        await sb.from('compras_sucursales').update({ activa }).eq('id', id);
+      }
       await loadAll();
     }
 
     async function syncBranchesNow() {
       try {
         const res = await window.SuiteMaster.syncBranchesFromInterpases(sb);
-        alert(res.added > 0
-          ? `Se importaron ${res.added} sucursal(es) desde Interpases al catálogo unificado.`
-          : 'Todas las sucursales de Interpases ya están sincronizadas.');
+        const parts = [];
+        if (res.added > 0) parts.push(`${res.added} traída(s) desde Interpases al Panel`);
+        if (res.pushed > 0) parts.push(`${res.pushed} enviada(s) del Panel hacia Interpases`);
+        alert(parts.length
+          ? 'Sincronización completada: ' + parts.join(' · ') + '.'
+          : 'Todas las sucursales ya coinciden entre el Panel e Interpases.');
         await loadAll();
       } catch (err) { alert('No se pudo sincronizar: ' + err.message); }
     }

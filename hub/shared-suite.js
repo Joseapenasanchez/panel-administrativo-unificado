@@ -217,7 +217,26 @@
       return [];
     },
 
-    async addBranch(sbClient, nombre, codigo) {
+    async syncBranchToInterpases(branchPayload) {
+      const payload = {
+        nombre: String((branchPayload && branchPayload.nombre) || "").trim(),
+        activa: branchPayload && branchPayload.activa !== undefined ? !!branchPayload.activa : true,
+      };
+      if (branchPayload && branchPayload.pin) payload.pin = String(branchPayload.pin).trim();
+      if (branchPayload && branchPayload.esProduccion !== undefined) payload.esProduccion = !!branchPayload.esProduccion;
+      if (!payload.nombre) return { ok: false };
+      try {
+        const r = await fetch("http://127.0.0.1:48772/api/admin/save-sucursal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (r.ok) return await r.json();
+      } catch (e) {}
+      return { ok: false };
+    },
+
+    async addBranch(sbClient, nombre, codigo, opts) {
       const clean = String(nombre || "").trim();
       if (!clean) throw new Error("Ingrese el nombre de la sucursal.");
       const cod = String(codigo || "").trim().toUpperCase() || clean.slice(0, 8).toUpperCase();
@@ -227,49 +246,90 @@
         .select()
         .single();
       if (error) throw error;
+
+      const syncRes = await this.syncBranchToInterpases({
+        nombre: clean,
+        pin: (opts && opts.pin) ? String(opts.pin).trim() : "1234",
+        esProduccion: !!(opts && opts.esProduccion),
+        activa: true,
+      });
+
       if (window.SuiteAudit) {
-        window.SuiteAudit.log("Sistema", "ALTA", "Sucursal " + clean, "Sucursal unificada creada (código " + cod + ")");
+        window.SuiteAudit.log(
+          "Sistema",
+          "ALTA",
+          "Sucursal " + clean,
+          "Sucursal unificada creada (código " + cod + ")" + (syncRes && syncRes.ok ? " · sincronizada con Interpases" : "")
+        );
       }
-      return data;
+      return Object.assign({}, data, { interpasesSynced: !!(syncRes && syncRes.ok) });
+    },
+
+    async toggleBranch(sbClient, branch, activa) {
+      const { error } = await sbClient
+        .from("compras_sucursales")
+        .update({ activa: !!activa })
+        .eq("id", branch.id);
+      if (error) throw error;
+      await this.syncBranchToInterpases({ nombre: branch.nombre, activa: !!activa });
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log(
+          "Sistema",
+          "EDICIÓN",
+          "Sucursal " + branch.nombre,
+          activa ? "Sucursal activada en toda la empresa" : "Sucursal desactivada en toda la empresa"
+        );
+      }
     },
 
     async syncBranchesFromInterpases(sbClient) {
       let extBranches = [];
-      for (const url of [INTERPASES_ADMIN_URL, "http://127.0.0.1:48765/api/admin/interpases-data"]) {
-        try {
-          const r = await fetch(url, { cache: "no-store" });
-          if (r.ok) {
-            const j = await r.json();
-            if (j && Array.isArray(j.sucursales) && j.sucursales.length > 0) {
-              extBranches = j.sucursales;
-              break;
-            }
+      try {
+        const r = await fetch(INTERPASES_ADMIN_URL + "?refresh=1", { cache: "no-store" });
+        if (r.ok) {
+          const j = await r.json();
+          if (j && Array.isArray(j.sucursales)) {
+            extBranches = j.sucursales;
           }
-        } catch (e) {}
-      }
-      if (!extBranches.length) return { added: 0, total: 0, branches: await this.getBranches(sbClient) };
+        }
+      } catch (e) {}
 
       const existing = await this.getAllBranches(sbClient);
       const existingKeys = new Set(existing.map((b) => normalizeBranchKey(b.nombre)));
+      const extKeys = new Set(extBranches.map((s) => normalizeBranchKey(s.nombre || s.name || "")));
       let added = 0;
+      let pushed = 0;
 
+      // 1. Traer al Panel las sucursales que existan en Interpases
       for (const s of extBranches) {
         const nombre = String(s.nombre || s.name || "").trim();
         if (!nombre) continue;
         const key = normalizeBranchKey(nombre);
         if (!key || existingKeys.has(key)) continue;
         if (key === "admin" || key === "administrador") continue;
+        if (String(s.rol || "").toUpperCase() === "ADMIN") continue;
         const codigo = String(s.id || s.codigo || nombre.slice(0, 8)).trim().toUpperCase();
         const res = await sbClient
           .from("compras_sucursales")
-          .insert({ nombre, codigo, activa: true });
+          .insert({ nombre, codigo, activa: s.activa !== false });
         if (!res.error) {
           existingKeys.add(key);
           added++;
         }
       }
 
-      return { added, total: extBranches.length, branches: await this.getBranches(sbClient) };
+      // 2. Enviar a Interpases las sucursales activas creadas en el Panel que falten allá
+      for (const b of existing) {
+        const key = normalizeBranchKey(b.nombre);
+        if (!key || extKeys.has(key) || !b.activa) continue;
+        const sr = await this.syncBranchToInterpases({ nombre: b.nombre, pin: "1234", activa: true });
+        if (sr && sr.ok) {
+          extKeys.add(key);
+          pushed++;
+        }
+      }
+
+      return { added, pushed, total: extBranches.length, branches: await this.getBranches(sbClient) };
     },
 
     async getExpenseTypes(sbClient) {

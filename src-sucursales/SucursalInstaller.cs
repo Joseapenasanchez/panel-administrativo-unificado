@@ -40,66 +40,74 @@ namespace SucursalInterpasesInstaller
             Controls.Add(head); Controls.Add(_chkAuto); Controls.Add(_chkDesk); Controls.Add(_bar); Controls.Add(_btn);
         }
 
+        public static void ExecuteCoreInstall(bool autoStart, bool createShortcuts, bool launchAfter, Action<int> onProgress)
+        {
+            if (onProgress != null) onProgress(15);
+            StopProcessesRobust(new[] { "InterpasesSucursal", "SistemaInterpases" });
+
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SistemaInterpasesApp");
+            Directory.CreateDirectory(dir);
+            CleanupOldFiles(dir);
+            if (onProgress != null) onProgress(45);
+
+            string tmp = Path.Combine(Path.GetTempPath(), "suc_payload_" + Guid.NewGuid().ToString("N") + ".zip");
+            using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload_sucursal.zip"))
+            using (FileStream fs = File.Create(tmp)) res.CopyTo(fs);
+
+            try
+            {
+                using (ZipArchive za = ZipFile.OpenRead(tmp))
+                {
+                    foreach (var en in za.Entries)
+                    {
+                        string dst = Path.Combine(dir, en.FullName.Replace('/', Path.DirectorySeparatorChar));
+                        if (string.IsNullOrEmpty(en.Name)) Directory.CreateDirectory(dst);
+                        else { Directory.CreateDirectory(Path.GetDirectoryName(dst)); SafeExtractEntry(en, dst); }
+                    }
+                }
+            }
+            finally
+            {
+                try { File.Delete(tmp); } catch { }
+            }
+
+            string exe = Path.Combine(dir, "InterpasesSucursal.exe");
+            string ico = Path.Combine(dir, "assets", "app.ico");
+            if (onProgress != null) onProgress(80);
+
+            if (createShortcuts)
+            {
+                try
+                {
+                    dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                    dynamic sc = sh.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Interpases Sucursal.lnk"));
+                    sc.TargetPath = exe; sc.WorkingDirectory = dir; if (File.Exists(ico)) sc.IconLocation = ico + ",0"; sc.Save();
+                }
+                catch { }
+            }
+
+            using (var rk = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
+            {
+                if (rk != null)
+                {
+                    if (autoStart) rk.SetValue("SistemaInterpasesSucursal", "\"" + exe + "\" --silent");
+                    else rk.DeleteValue("SistemaInterpasesSucursal", false);
+                }
+            }
+
+            if (onProgress != null) onProgress(100);
+            if (launchAfter)
+            {
+                Process.Start(new ProcessStartInfo { FileName = exe, WorkingDirectory = dir, UseShellExecute = true });
+            }
+        }
+
         private void Install()
         {
             _btn.Enabled = false;
             try
             {
-                _bar.Value = 15;
-                StopProcessesRobust(new[] { "InterpasesSucursal", "SistemaInterpases" });
-
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SistemaInterpasesApp");
-                Directory.CreateDirectory(dir);
-                CleanupOldFiles(dir);
-                _bar.Value = 45;
-
-                string tmp = Path.Combine(Path.GetTempPath(), "suc_payload_" + Guid.NewGuid().ToString("N") + ".zip");
-                using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload_sucursal.zip"))
-                using (FileStream fs = File.Create(tmp)) res.CopyTo(fs);
-
-                try
-                {
-                    using (ZipArchive za = ZipFile.OpenRead(tmp))
-                    {
-                        foreach (var en in za.Entries)
-                        {
-                            string dst = Path.Combine(dir, en.FullName.Replace('/', Path.DirectorySeparatorChar));
-                            if (string.IsNullOrEmpty(en.Name)) Directory.CreateDirectory(dst);
-                            else { Directory.CreateDirectory(Path.GetDirectoryName(dst)); SafeExtractEntry(en, dst); }
-                        }
-                    }
-                }
-                finally
-                {
-                    try { File.Delete(tmp); } catch { }
-                }
-
-                string exe = Path.Combine(dir, "InterpasesSucursal.exe");
-                string ico = Path.Combine(dir, "assets", "app.ico");
-                _bar.Value = 80;
-
-                if (_chkDesk.Checked)
-                {
-                    try
-                    {
-                        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                        dynamic sc = sh.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Interpases Sucursal.lnk"));
-                        sc.TargetPath = exe; sc.WorkingDirectory = dir; if (File.Exists(ico)) sc.IconLocation = ico + ",0"; sc.Save();
-                    }
-                    catch { }
-                }
-
-                using (var rk = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
-                {
-                    if (rk != null)
-                    {
-                        if (_chkAuto.Checked) rk.SetValue("SistemaInterpasesSucursal", "\"" + exe + "\" --silent");
-                        else rk.DeleteValue("SistemaInterpasesSucursal", false);
-                    }
-                }
-
-                _bar.Value = 100;
-                Process.Start(new ProcessStartInfo { FileName = exe, WorkingDirectory = dir, UseShellExecute = true });
+                ExecuteCoreInstall(_chkAuto.Checked, _chkDesk.Checked, true, (pct) => { _bar.Value = pct; Application.DoEvents(); });
                 MessageBox.Show("Sistema de Interpases para Sucursal instalado correctamente.", "Instalación completada", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 Close();
             }
@@ -182,10 +190,35 @@ namespace SucursalInterpasesInstaller
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            bool silentUpdate = false;
+            if (args != null)
+            {
+                foreach (string a in args)
+                {
+                    if (a.Equals("--silent-update", StringComparison.OrdinalIgnoreCase))
+                        silentUpdate = true;
+                }
+            }
+
+            if (silentUpdate)
+            {
+                try
+                {
+                    Thread.Sleep(600);
+                    InstallerForm.ExecuteCoreInstall(true, true, true, null);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("No se pudo completar la actualización de Interpases Sucursal:\n" + ex.Message, "Error de actualización", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return;
+            }
+
             Application.Run(new InstallerForm());
         }
     }

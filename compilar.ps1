@@ -155,6 +155,7 @@ New-Item -ItemType Directory -Force -Path $SucStage | Out-Null
 $SucExe = Join-Path $SucStage "InterpasesSucursal.exe"
 $SucSources = @(
     (Join-Path $SrcDir "ModuleConfig.cs"),
+    (Join-Path $SrcDir "AutoUpdater.cs"),
     (Join-Path $SrcDir "InterpasesService.cs"),
     (Join-Path $Root "src-sucursales\SucursalProgram.cs")
 )
@@ -177,6 +178,9 @@ if ($LASTEXITCODE -ne 0) {
 
 Copy-Item "$LibDir\Microsoft.Web.WebView2.Core.dll","$LibDir\Microsoft.Web.WebView2.WinForms.dll","$LibDir\WebView2Loader.dll" $SucStage -Force
 Copy-Item $AssetsDir (Join-Path $SucStage "assets") -Recurse -Force
+$modCfgObj = Get-Content (Join-Path $Root "modules.json") -Raw | ConvertFrom-Json
+$sucCfgJson = (@{ version = $modCfgObj.version; githubRepo = $modCfgObj.githubRepo } | ConvertTo-Json -Compress)
+[System.IO.File]::WriteAllText((Join-Path $SucStage "sucursal-config.json"), $sucCfgJson, (New-Object System.Text.UTF8Encoding($false)))
 $SucIntDir = Join-Path $SucStage "interpases"
 New-Item -ItemType Directory -Force -Path $SucIntDir | Out-Null
 Copy-Item (Join-Path $Root "sucursales-interpases\web") (Join-Path $SucIntDir "web") -Recurse -Force

@@ -31,16 +31,24 @@ namespace PanelAdministrativoUnificado
     {
         private readonly string _githubRepo;
         private readonly string _currentVersion;
+        private readonly string _expectedAssetName;
+        private readonly string _tempFolderName;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 5 * 1024 * 1024 };
         private UpdateCheckResult _lastResult;
         private volatile bool _isUpdating = false;
 
         public UpdateCheckResult LastResult { get { return _lastResult; } }
 
-        public AutoUpdater(string githubRepo, string currentVersion)
+        public AutoUpdater(string githubRepo, string currentVersion, string expectedAssetName = "Instalador-PanelAdministrativoUnificado.exe")
         {
             _githubRepo = (githubRepo ?? "").Trim();
             _currentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "2.0.0" : currentVersion.Trim();
+            _expectedAssetName = string.IsNullOrWhiteSpace(expectedAssetName)
+                ? "Instalador-PanelAdministrativoUnificado.exe"
+                : expectedAssetName.Trim();
+            _tempFolderName = _expectedAssetName.IndexOf("Sucursal", StringComparison.OrdinalIgnoreCase) >= 0
+                ? "InterpasesSucursalUpdate"
+                : "PanelAdminUpdate";
         }
 
         public UpdateCheckResult CheckForUpdates()
@@ -94,9 +102,9 @@ namespace PanelAdministrativoUnificado
                         {
                             var asset = item as Dictionary<string, object>;
                             if (asset == null) continue;
-                            string name = asset.ContainsKey("name") && asset["name"] != null ? Convert.ToString(asset["name"]) : "";
-                            string url = asset.ContainsKey("browser_download_url") && asset["browser_download_url"] != null ? Convert.ToString(asset["browser_download_url"]) : "";
-                            if (!string.IsNullOrEmpty(url) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                            string name = asset.ContainsKey("name") && asset["name"] != null ? Convert.ToString(asset["name"]).Trim() : "";
+                            string url = asset.ContainsKey("browser_download_url") && asset["browser_download_url"] != null ? Convert.ToString(asset["browser_download_url"]).Trim() : "";
+                            if (!string.IsNullOrEmpty(url) && name.Equals(_expectedAssetName, StringComparison.OrdinalIgnoreCase))
                             {
                                 downloadUrl = url;
                                 assetName = name;
@@ -151,9 +159,9 @@ namespace PanelAdministrativoUnificado
             _isUpdating = true;
             try
             {
-                string tempDir = Path.Combine(Path.GetTempPath(), "PanelAdminUpdate");
+                string tempDir = Path.Combine(Path.GetTempPath(), _tempFolderName);
                 Directory.CreateDirectory(tempDir);
-                string fileName = string.IsNullOrWhiteSpace(info.assetName) ? "Instalador-PanelAdministrativoUnificado.exe" : info.assetName;
+                string fileName = string.IsNullOrWhiteSpace(info.assetName) ? _expectedAssetName : info.assetName;
                 string destPath = Path.Combine(tempDir, fileName);
                 if (File.Exists(destPath))
                 {

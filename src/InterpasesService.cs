@@ -653,6 +653,11 @@ namespace PanelAdministrativoUnificado
 
         private async Task RouteRequestAsync(NetworkStream stream, string method, string path, string bodyText)
         {
+            if (method == "OPTIONS")
+            {
+                WriteHttpResponse(stream, 200, "", "text/plain; charset=utf-8");
+                return;
+            }
             if (path == "/" || path == "/index.html")
             {
                 WriteHttpResponse(stream, 200, _uiHtml, "text/html; charset=utf-8");
@@ -715,6 +720,80 @@ namespace PanelAdministrativoUnificado
                     sucursales = src.ContainsKey("sucursales") ? src["sucursales"] : (src.ContainsKey("sucursalesPublicas") ? src["sucursalesPublicas"] : new object[0]),
                     interpases = src.ContainsKey("interpases") ? src["interpases"] : new object[0]
                 });
+                return;
+            }
+            if (path == "/api/admin/save-sucursal" && method == "POST")
+            {
+                var input = string.IsNullOrWhiteSpace(bodyText)
+                    ? new Dictionary<string, object>()
+                    : (_json.Deserialize<Dictionary<string, object>>(bodyText) ?? new Dictionary<string, object>());
+                string nombre = Str(input, "nombre").Trim();
+                if (string.IsNullOrEmpty(nombre))
+                {
+                    WriteHttpJson(stream, 200, new { ok = false, error = "Nombre de sucursal obligatorio." });
+                    return;
+                }
+                string reqId = Str(input, "id").Trim();
+                string reqPin = Str(input, "pin").Trim();
+                bool hasPin = input.ContainsKey("pin") && !string.IsNullOrWhiteSpace(reqPin);
+                bool hasProd = input.ContainsKey("esProduccion");
+                bool reqProd = Bool(input, "esProduccion", false);
+                bool reqActiva = Bool(input, "activa", true);
+
+                Dictionary<string, object> src = null;
+                bool useCloud = !string.IsNullOrWhiteSpace(_settings.appsScriptUrl);
+                if (useCloud)
+                {
+                    var fresh = await ForwardToAppsScriptAsync("refrescarDatos", new object[] { "ADMIN" });
+                    if (fresh != null && Bool(fresh, "ok"))
+                    {
+                        SaveCloudCache(fresh);
+                        src = fresh;
+                    }
+                    else
+                    {
+                        lock (_dbLock) { src = _cloudCache; }
+                    }
+                }
+                else
+                {
+                    lock (_dbLock) { src = _localDb; }
+                }
+
+                var existingList = (src != null && src.ContainsKey("sucursales"))
+                    ? ConvertList(src["sucursales"])
+                    : new List<Dictionary<string, object>>();
+
+                string normTarget = NormalizeNameKey(nombre);
+                var existing = existingList.FirstOrDefault(x =>
+                    (!string.IsNullOrEmpty(reqId) && Str(x, "id").Equals(reqId, StringComparison.OrdinalIgnoreCase)) ||
+                    NormalizeNameKey(Str(x, "nombre")) == normTarget);
+
+                var payload = new Dictionary<string, object>
+                {
+                    { "id", existing != null ? Str(existing, "id") : "" },
+                    { "nombre", nombre },
+                    { "esProduccion", hasProd ? reqProd : (existing != null ? Bool(existing, "esProduccion", false) : false) },
+                    { "rol", existing != null ? Str(existing, "rol", "SUCURSAL") : "SUCURSAL" },
+                    { "pin", hasPin ? reqPin : (existing != null && !string.IsNullOrWhiteSpace(Str(existing, "pin")) ? Str(existing, "pin") : "1234") },
+                    { "activa", reqActiva }
+                };
+
+                bool syncedCloud = false;
+                object rpcRes = null;
+                if (useCloud)
+                {
+                    rpcRes = await ForwardToAppsScriptAsync("guardarSucursal", new object[] { payload });
+                    syncedCloud = true;
+                    var after = await ForwardToAppsScriptAsync("refrescarDatos", new object[] { "ADMIN" });
+                    if (after != null && Bool(after, "ok")) SaveCloudCache(after);
+                }
+                else
+                {
+                    rpcRes = ExecuteLocalRpc("guardarSucursal", new object[] { payload });
+                }
+
+                WriteHttpJson(stream, 200, new { ok = true, syncedCloud = syncedCloud, sucursal = payload, rpc = rpcRes });
                 return;
             }
             if (path == "/api/host/info")
@@ -896,12 +975,27 @@ namespace PanelAdministrativoUnificado
             WriteHttpResponse(stream, code, _json.Serialize(obj), "application/json; charset=utf-8");
         }
 
+        private static string NormalizeNameKey(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            string norm = s.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder();
+            foreach (char ch in norm)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                {
+                    sb.Append(ch);
+                }
+            }
+            return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+        }
+
         private void WriteHttpResponse(NetworkStream stream, int code, string body, string contentType)
         {
             byte[] data = Encoding.UTF8.GetBytes(body ?? "");
             string statusText = code == 200 ? "OK" : "Not Found";
             string headers = string.Format(
-                "HTTP/1.1 {0} {1}\r\nContent-Type: {2}\r\nContent-Length: {3}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 {0} {1}\r\nContent-Type: {2}\r\nContent-Length: {3}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                 code, statusText, contentType, data.Length);
             byte[] hBytes = Encoding.ASCII.GetBytes(headers);
             stream.Write(hBytes, 0, hBytes.Length);

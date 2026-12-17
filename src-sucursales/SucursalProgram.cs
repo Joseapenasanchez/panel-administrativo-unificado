@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -130,6 +133,9 @@ namespace PanelAdministrativoUnificado
         private static InterpasesService _svc;
         private static SucursalMainForm _form;
         private static NotifyIcon _tray;
+        private static AutoUpdater _updater;
+        private static string _appVersion = "2.2.1";
+        private static string _githubRepo = "Joseapenasanchez/panel-administrativo-unificado";
 
         [STAThread]
         static void Main(string[] args)
@@ -149,6 +155,9 @@ namespace PanelAdministrativoUnificado
                 Application.SetCompatibleTextRenderingDefault(false);
 
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+                LoadSucursalAppConfig(baseDir);
+                _updater = new AutoUpdater(_githubRepo, _appVersion, "Instalador-InterpasesSucursales.exe");
+
                 string wvDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SistemaInterpases", "WebView2Data");
                 Directory.CreateDirectory(wvDir);
 
@@ -173,17 +182,109 @@ namespace PanelAdministrativoUnificado
                 var menu = new ContextMenuStrip();
                 menu.Items.Add("Abrir Interpases Sucursal", null, (s, e) => _form.ShowAndFocus());
                 menu.Items.Add("Acción Rápida Lateral", null, (s, e) => _form.ToggleDrawer());
+                menu.Items.Add("Buscar actualizaciones (v" + _appVersion + ")", null, (s, e) => CheckSucursalUpdates(true));
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Salir", null, (s, e) => { _svc.Stop(); if (_tray != null) _tray.Visible = false; _form.ForceExit(); Application.Exit(); });
 
-                _tray = new NotifyIcon { Icon = ico, Text = "Interpases — Sucursal", ContextMenuStrip = menu, Visible = true };
+                _tray = new NotifyIcon { Icon = ico, Text = "Interpases — Sucursal (v" + _appVersion + ")", ContextMenuStrip = menu, Visible = true };
                 _tray.DoubleClick += (s, e) => _form.ShowAndFocus();
+
+                ScheduleSucursalUpdateCheck();
 
                 if (silent) { IntPtr h = _form.Handle; Application.Run(); }
                 else Application.Run(_form);
 
                 _svc.Stop();
             }
+        }
+
+        private static void LoadSucursalAppConfig(string baseDir)
+        {
+            try
+            {
+                string cfgPath = Path.Combine(baseDir, "sucursal-config.json");
+                if (File.Exists(cfgPath))
+                {
+                    var js = new JavaScriptSerializer();
+                    var d = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(cfgPath, Encoding.UTF8));
+                    if (d != null)
+                    {
+                        if (d.ContainsKey("version") && d["version"] != null) _appVersion = Convert.ToString(d["version"]).Trim();
+                        if (d.ContainsKey("githubRepo") && d["githubRepo"] != null) _githubRepo = Convert.ToString(d["githubRepo"]).Trim();
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void ScheduleSucursalUpdateCheck()
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    Thread.Sleep(3500);
+                    CheckSucursalUpdates(false);
+                }
+                catch { }
+            });
+        }
+
+        private static void CheckSucursalUpdates(bool showUpToDateDialog)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    if (_updater == null) return;
+                    var res = _updater.CheckForUpdates();
+                    if (res != null && res.updateAvailable)
+                    {
+                        Action prompt = () =>
+                        {
+                            var dr = MessageBox.Show(
+                                _form != null && _form.Visible ? (IWin32Window)_form : null,
+                                "Hay una nueva actualización disponible de Interpases Sucursal (v" + res.latestVersion + ").\n\n"
+                                + "Versión actual: v" + res.currentVersion + "\n"
+                                + "¿Desea descargar e instalar la actualización de Interpases ahora?",
+                                "Actualización disponible — Interpases Sucursal",
+                                MessageBoxButtons.YesNo,
+                                MessageBoxIcon.Information);
+                            if (dr == DialogResult.Yes)
+                            {
+                                ShowBalloon("Actualizando Interpases", "Descargando v" + res.latestVersion + "...", ToolTipIcon.Info);
+                                ThreadPool.QueueUserWorkItem(__ =>
+                                {
+                                    _updater.DownloadAndInstallUpdate(() =>
+                                    {
+                                        try
+                                        {
+                                            if (_svc != null) _svc.Stop();
+                                            if (_tray != null) _tray.Visible = false;
+                                            if (_form != null) _form.BeginInvoke((Action)(() => { _form.ForceExit(); Application.Exit(); }));
+                                            else Application.Exit();
+                                        }
+                                        catch { Environment.Exit(0); }
+                                    });
+                                });
+                            }
+                        };
+                        if (_form != null && _form.IsHandleCreated) _form.BeginInvoke(prompt);
+                        else prompt();
+                    }
+                    else if (showUpToDateDialog)
+                    {
+                        Action info = () => MessageBox.Show(
+                            res != null ? res.message : "Interpases Sucursal está actualizado.",
+                            "Actualizaciones — Interpases Sucursal",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Information);
+                        if (_form != null && _form.IsHandleCreated) _form.BeginInvoke(info);
+                        else info();
+                    }
+                }
+                catch { }
+            });
         }
 
         private static void ShowBalloon(string t, string msg, ToolTipIcon ic)

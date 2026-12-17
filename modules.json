@@ -1,7 +1,7 @@
 {
   "suiteName": "Panel Administrativo",
   "companyName": "Gestión Empresarial",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [
@@ -103,10 +103,10 @@
     },
     {
       "id": "auditoria-sistema",
-      "name": "Usuarios y Auditoría",
-      "shortName": "Auditoría",
+      "name": "Usuarios, Sucursales y Auditoría",
+      "shortName": "Usuarios y Suc.",
       "icon": "shield",
-      "subtitle": "Usuarios y claves internos, permisos por módulo e historial de acciones",
+      "subtitle": "Usuarios y permisos por módulo, alta única de sucursales, tipos de egreso e historial",
       "accentColor": "#2563eb",
       "port": 48771,
       "type": "static-web",
