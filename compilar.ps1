@@ -67,6 +67,8 @@ if (-not (Test-Path $IcoPath)) {
 }
 
 # 3. Preparar carpeta portable dist\app\
+Get-Process PanelAdministrativoUnificado, InterpasesSucursal -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 400
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 

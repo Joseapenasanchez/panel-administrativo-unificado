@@ -64,13 +64,19 @@ namespace PanelAdministrativoUnificado
                 _appDataDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "PanelAdministrativoUnificado");
+                try
+                {
+                    Directory.CreateDirectory(_appDataDir);
+                }
+                catch
+                {
+                    _appDataDir = Path.Combine(Path.GetTempPath(), "PanelAdministrativoUnificado");
+                    try { Directory.CreateDirectory(_appDataDir); } catch { }
+                }
                 _webViewDataDir = Path.Combine(_appDataDir, "WebView2Data");
-                Directory.CreateDirectory(_webViewDataDir);
+                try { Directory.CreateDirectory(_webViewDataDir); } catch { }
 
                 Icon appIcon = LoadOrCreateAppIcon();
-
-                StopLegacyStandalone("CuentasMayoristas");
-                StopLegacyStandalone("SistemaInterpases");
 
                 StartAllModuleServices();
                 StartHubServer();
@@ -220,60 +226,67 @@ namespace PanelAdministrativoUnificado
             foreach (var m in _config.modules)
             {
                 if (!m.enabled) continue;
-                string type = (m.type ?? "static-web").ToLowerInvariant();
+                try
+                {
+                    string type = (m.type ?? "static-web").ToLowerInvariant();
 
-                if (type == "interpases")
-                {
-                    string modRoot = Path.Combine(_baseDir, "modules", "interpases");
-                    _interpasesService = new InterpasesService(
-                        modRoot,
-                        m.port > 0 ? m.port : 48765,
-                        ShowBalloon,
-                        (hash) =>
-                        {
-                            if (_mainForm != null)
+                    if (type == "interpases")
+                    {
+                        string modRoot = Path.Combine(_baseDir, "modules", "interpases");
+                        _interpasesService = new InterpasesService(
+                            modRoot,
+                            m.port > 0 ? m.port : 48765,
+                            ShowBalloon,
+                            (hash) =>
                             {
-                                _mainForm.ShowAndFocus();
-                                _mainForm.SwitchModule(m.id, hash);
-                            }
-                        },
-                        () => { },
-                        () => { },
-                        ApplyAutoStart
-                    );
-                    _interpasesService.Start();
-                }
-                else if (type == "mayoristas")
-                {
-                    string webDir = Path.Combine(_baseDir, (m.webDir ?? "modules/cuentas-mayoristas/web").Replace('/', Path.DirectorySeparatorChar));
-                    _mayoristasService = new MayoristasService(
-                        webDir,
-                        m.port > 0 ? m.port : 8765,
-                        ShowBalloon,
-                        () =>
-                        {
-                            if (_mainForm != null)
+                                if (_mainForm != null)
+                                {
+                                    _mainForm.ShowAndFocus();
+                                    _mainForm.SwitchModule(m.id, hash);
+                                }
+                            },
+                            () => { },
+                            () => { },
+                            ApplyAutoStart
+                        );
+                        _interpasesService.Start();
+                    }
+                    else if (type == "mayoristas")
+                    {
+                        string webDir = Path.Combine(_baseDir, (m.webDir ?? "modules/cuentas-mayoristas/web").Replace('/', Path.DirectorySeparatorChar));
+                        _mayoristasService = new MayoristasService(
+                            webDir,
+                            m.port > 0 ? m.port : 8765,
+                            ShowBalloon,
+                            () =>
                             {
-                                _mainForm.ShowAndFocus();
-                                _mainForm.SwitchModule(m.id, "");
+                                if (_mainForm != null)
+                                {
+                                    _mainForm.ShowAndFocus();
+                                    _mainForm.SwitchModule(m.id, "");
+                                }
                             }
+                        );
+                        _mayoristasService.Start();
+                    }
+                    else if (type == "static-web")
+                    {
+                        string webDir = Path.Combine(_baseDir, (m.webDir ?? ("modules/" + m.id + "/web")).Replace('/', Path.DirectorySeparatorChar));
+                        if (Directory.Exists(webDir))
+                        {
+                            var srv = new StaticModuleServer(m.id, webDir, m.port);
+                            srv.Start();
+                            _staticServers.Add(srv);
                         }
-                    );
-                    _mayoristasService.Start();
+                        else
+                        {
+                            SuiteLog.Write("Carpeta web no encontrada para módulo " + m.id + ": " + webDir);
+                        }
+                    }
                 }
-                else if (type == "static-web")
+                catch (Exception ex)
                 {
-                    string webDir = Path.Combine(_baseDir, (m.webDir ?? ("modules/" + m.id + "/web")).Replace('/', Path.DirectorySeparatorChar));
-                    if (Directory.Exists(webDir))
-                    {
-                        var srv = new StaticModuleServer(m.id, webDir, m.port);
-                        srv.Start();
-                        _staticServers.Add(srv);
-                    }
-                    else
-                    {
-                        SuiteLog.Write("Carpeta web no encontrada para módulo " + m.id + ": " + webDir);
-                    }
+                    SuiteLog.Write("Error iniciando módulo " + m.id + ": " + ex.Message);
                 }
             }
         }

@@ -55,12 +55,20 @@ namespace PanelAdministrativoUnificado
             _notify = notify;
             _onShowWindow = onShowWindow;
 
-            _backupDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CuentasMayoristas", "Backups");
-            Directory.CreateDirectory(_backupDir);
-
             string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CuentasMayoristas");
-            Directory.CreateDirectory(appDataDir);
+            try { Directory.CreateDirectory(appDataDir); } catch { appDataDir = Path.Combine(Path.GetTempPath(), "CuentasMayoristas"); try { Directory.CreateDirectory(appDataDir); } catch { } }
             _sessionFile = Path.Combine(appDataDir, "session.json");
+
+            _backupDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CuentasMayoristas", "Backups");
+            try
+            {
+                Directory.CreateDirectory(_backupDir);
+            }
+            catch
+            {
+                _backupDir = Path.Combine(appDataDir, "Backups");
+                try { Directory.CreateDirectory(_backupDir); } catch { }
+            }
         }
 
         public void Start()

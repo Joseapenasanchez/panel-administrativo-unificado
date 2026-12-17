@@ -125,7 +125,15 @@ namespace PanelAdministrativoUnificado
             _onSetAutoStart = onSetAutoStart;
 
             _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SistemaInterpases");
-            Directory.CreateDirectory(_dataDir);
+            try
+            {
+                Directory.CreateDirectory(_dataDir);
+            }
+            catch
+            {
+                _dataDir = Path.Combine(Path.GetTempPath(), "SistemaInterpases");
+                try { Directory.CreateDirectory(_dataDir); } catch { }
+            }
 
             _settingsPath = Path.Combine(_dataDir, "pc_settings.json");
             _sessionPath = Path.Combine(_dataDir, "session.json");
