@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Panel Administrativo — Inicio</title>
+  <title>Sistema Gestión — Inicio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,14 +19,20 @@
   <!-- ==================== PANTALLA DE ACCESO INTERNO ==================== -->
   <div id="login-screen" class="hidden min-h-screen flex items-center justify-center p-6 bg-slate-100">
     <div class="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
-      <div class="bg-slate-900 text-white px-7 py-6">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
-            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+      <div class="bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950 text-white px-7 py-6">
+        <div class="flex items-center gap-3.5">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-blue-500/30 shrink-0">
+            <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none">
+              <rect x="4" y="13" width="3.5" height="7" rx="1.2" fill="white" fill-opacity="0.82"/>
+              <rect x="10.25" y="9.5" width="3.5" height="10.5" rx="1.2" fill="white" fill-opacity="0.92"/>
+              <rect x="16.5" y="6" width="3.5" height="14" rx="1.2" fill="white"/>
+              <path d="M5.75 9.5L12 6.5L18.25 3.5" stroke="#A5F3FC" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="18.25" cy="3.5" r="1.5" fill="white"/>
+            </svg>
           </div>
           <div>
-            <h1 class="text-lg font-bold tracking-tight">Panel Administrativo</h1>
-            <p class="text-xs text-slate-400">Acceso interno de personal autorizado</p>
+            <h1 class="text-lg font-extrabold tracking-tight">Sistema Gestión</h1>
+            <p class="text-xs text-slate-300">Acceso interno de personal autorizado</p>
           </div>
         </div>
       </div>
@@ -60,12 +66,23 @@
   <div id="dashboard-screen" class="hidden max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 min-w-0">
     <!-- Encabezado Corporativo -->
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-200">
-      <div>
-        <div class="flex items-center gap-3">
-          <h1 id="suite-name" class="text-2xl font-bold tracking-tight text-slate-900">Panel Administrativo</h1>
-          <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v2.1.0</span>
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-900 via-blue-600 to-cyan-500 flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
+          <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="13" width="3.5" height="7" rx="1.2" fill="white" fill-opacity="0.82"/>
+            <rect x="10.25" y="9.5" width="3.5" height="10.5" rx="1.2" fill="white" fill-opacity="0.92"/>
+            <rect x="16.5" y="6" width="3.5" height="14" rx="1.2" fill="white"/>
+            <path d="M5.75 9.5L12 6.5L18.25 3.5" stroke="#A5F3FC" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="18.25" cy="3.5" r="1.5" fill="white"/>
+          </svg>
         </div>
-        <p id="today-date" class="text-sm text-slate-500 mt-1"></p>
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h1 id="suite-name" class="text-2xl font-extrabold tracking-tight text-slate-900">Sistema Gestión</h1>
+            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v2.4.0</span>
+          </div>
+          <p id="today-date" class="text-sm text-slate-500 mt-0.5"></p>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
         <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs">

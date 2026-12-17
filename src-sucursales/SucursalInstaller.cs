@@ -19,7 +19,7 @@ namespace SucursalInterpasesInstaller
 
         public InstallerForm()
         {
-            Text = "Instalador — Interpases para Sucursales";
+            Text = "Instalador — Sistema Interpases";
             Size = new Size(500, 340);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -27,8 +27,8 @@ namespace SucursalInterpasesInstaller
             BackColor = Color.FromArgb(248, 250, 252);
 
             Panel head = new Panel { Dock = DockStyle.Top, Height = 82, BackColor = Color.FromArgb(15, 23, 42) };
-            head.Controls.Add(new Label { Text = "Sistema de Interpases — Sucursal", ForeColor = Color.White, Font = new Font("Segoe UI", 13.5f, FontStyle.Bold), AutoSize = true, Location = new Point(22, 16) });
-            head.Controls.Add(new Label { Text = "Envío y recepción entre sucursales y producción (sin módulo administrativo)", ForeColor = Color.FromArgb(148, 163, 184), Font = new Font("Segoe UI", 8.5f), AutoSize = true, Location = new Point(22, 46) });
+            head.Controls.Add(new Label { Text = "Sistema Interpases", ForeColor = Color.White, Font = new Font("Segoe UI", 14.5f, FontStyle.Bold), AutoSize = true, Location = new Point(22, 16) });
+            head.Controls.Add(new Label { Text = "Envío y recepción entre sucursales y producción", ForeColor = Color.FromArgb(148, 163, 184), Font = new Font("Segoe UI", 8.8f), AutoSize = true, Location = new Point(22, 46) });
 
             _chkAuto = new CheckBox { Text = "Iniciar automáticamente al encender la PC de la sucursal", Checked = true, Location = new Point(24, 110), Size = new Size(440, 24), Font = new Font("Segoe UI", 9.2f) };
             _chkDesk = new CheckBox { Text = "Crear acceso directo en el Escritorio", Checked = true, Location = new Point(24, 140), Size = new Size(440, 24), Font = new Font("Segoe UI", 9.2f) };
@@ -72,15 +72,19 @@ namespace SucursalInterpasesInstaller
             }
 
             string exe = Path.Combine(dir, "InterpasesSucursal.exe");
-            string ico = Path.Combine(dir, "assets", "app.ico");
+            string ico = Path.Combine(dir, "assets", "interpases.ico");
+            if (!File.Exists(ico)) ico = Path.Combine(dir, "assets", "app.ico");
             if (onProgress != null) onProgress(80);
 
             if (createShortcuts)
             {
                 try
                 {
+                    string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    string oldSc = Path.Combine(desk, "Interpases Sucursal.lnk");
+                    if (File.Exists(oldSc)) { try { File.Delete(oldSc); } catch { } }
                     dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                    dynamic sc = sh.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Interpases Sucursal.lnk"));
+                    dynamic sc = sh.CreateShortcut(Path.Combine(desk, "Sistema Interpases.lnk"));
                     sc.TargetPath = exe; sc.WorkingDirectory = dir; if (File.Exists(ico)) sc.IconLocation = ico + ",0"; sc.Save();
                 }
                 catch { }
@@ -108,7 +112,7 @@ namespace SucursalInterpasesInstaller
             try
             {
                 ExecuteCoreInstall(_chkAuto.Checked, _chkDesk.Checked, true, (pct) => { _bar.Value = pct; Application.DoEvents(); });
-                MessageBox.Show("Sistema de Interpases para Sucursal instalado correctamente.", "Instalación completada", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Sistema Interpases instalado correctamente.", "Instalación completada", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 Close();
             }
             catch (Exception ex)

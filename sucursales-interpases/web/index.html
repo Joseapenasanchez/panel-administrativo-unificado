@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sistema de Interpases</title>
+  <title>Sistema Interpases</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -51,12 +51,20 @@
   <!-- ==================== LOGIN SIMPLE ==================== -->
   <div id="login-screen" class="min-h-screen flex items-center justify-center p-6 bg-slate-900">
     <div class="w-full max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden">
-      <div class="bg-indigo-700 text-white px-7 py-5 flex items-center justify-between">
-        <div>
-          <h1 id="login-empresa" class="text-2xl font-extrabold">Mi Empresa</h1>
-          <p class="text-xs text-indigo-100 mt-0.5">Sistema de Interpases entre Sucursales</p>
+      <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-teal-900 text-white px-7 py-5 flex items-center justify-between">
+        <div class="flex items-center gap-3.5">
+          <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-400 via-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-teal-500/25 shrink-0">
+            <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 7h11l-3-3m3 3l-3 3"/>
+              <path d="M17 17H6l3-3m-3 3l3 3"/>
+            </svg>
+          </div>
+          <div>
+            <h1 id="login-empresa" class="text-xl font-extrabold tracking-tight">Sistema Interpases</h1>
+            <p class="text-xs text-teal-200/90 mt-0.5">Transferencias entre Sucursales y Producción</p>
+          </div>
         </div>
-        <span id="login-sync-badge" class="text-xs font-bold px-3 py-1 rounded-full bg-white/20">Local</span>
+        <span id="login-sync-badge" class="text-xs font-bold px-3 py-1 rounded-full bg-white/15 border border-white/15">En línea</span>
       </div>
 
       <div class="p-7 space-y-5">
@@ -106,12 +114,20 @@
     <!-- SIDEBAR LIMPIO -->
     <aside class="w-full lg:w-60 bg-slate-900 text-slate-100 flex flex-col shrink-0">
       <div class="p-5 border-b border-slate-800">
-        <h2 id="sidebar-empresa" class="text-lg font-extrabold truncate">Mi Empresa</h2>
-        <div class="mt-2 flex items-center gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-400 via-cyan-500 to-indigo-600 flex items-center justify-center shadow-md shrink-0">
+            <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 7h11l-3-3m3 3l-3 3"/>
+              <path d="M17 17H6l3-3m-3 3l3 3"/>
+            </svg>
+          </div>
+          <h2 id="sidebar-empresa" class="text-base font-extrabold truncate tracking-tight">Sistema Interpases</h2>
+        </div>
+        <div class="mt-3 flex items-center gap-2">
           <span class="h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0"></span>
           <span id="sidebar-user-name" class="text-sm font-bold text-white truncate">-</span>
         </div>
-        <p id="sidebar-sync-mode" class="text-[11px] text-slate-400 mt-1">Modo Local</p>
+        <p id="sidebar-sync-mode" class="text-[11px] text-slate-400 mt-1">Sucursal Activa</p>
       </div>
 
       <nav class="p-3 flex-1 space-y-1.5">
@@ -975,8 +991,69 @@
       });
     }
 
+    const SB_OV_URL = 'https://poapdyxqowccorwlenkn.supabase.co';
+    const SB_OV_KEY = 'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA';
+
+    async function fetchInterpasesOverrides() {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4500);
+        const r = await fetch(SB_OV_URL + '/rest/v1/sistema_config?clave=eq.interpases_correcciones&select=valor', {
+          headers: { apikey: SB_OV_KEY, Authorization: 'Bearer ' + SB_OV_KEY },
+          cache: 'no-store',
+          signal: ctrl.signal
+        });
+        clearTimeout(t);
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            const parsed = JSON.parse(rows[0].valor);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return {};
+    }
+
+    function applyOverridesToState(overrides) {
+      if (!overrides || typeof overrides !== 'object' || !Array.isArray(state.interpases)) return;
+      state.interpases = state.interpases.map(raw => {
+        if (!raw || !raw.id) return raw;
+        const ov = overrides[raw.id];
+        if (!ov || typeof ov !== 'object') return raw;
+        const copy = Object.assign({}, raw);
+        if (Array.isArray(ov.itemsEnviados)) copy.itemsEnviados = ov.itemsEnviados;
+        if (Array.isArray(ov.itemsDevueltos)) copy.itemsDevueltos = ov.itemsDevueltos;
+        if (ov.totalEnviado !== undefined) copy.totalEnviado = Number(ov.totalEnviado);
+        if (ov.totalKgEnviado !== undefined) copy.totalKgEnviado = Number(ov.totalKgEnviado);
+        if (ov.totalUnidEnviado !== undefined) copy.totalUnidEnviado = Number(ov.totalUnidEnviado);
+        if (ov.totalDevuelto !== undefined) copy.totalDevuelto = Number(ov.totalDevuelto);
+        if (ov.totalKgDevuelto !== undefined) copy.totalKgDevuelto = Number(ov.totalKgDevuelto);
+        if (ov.totalUnidDevuelto !== undefined) copy.totalUnidDevuelto = Number(ov.totalUnidDevuelto);
+        if (ov.sector !== undefined && ov.sector !== '') copy.sector = ov.sector;
+        if (ov.observaciones !== undefined) copy.observaciones = ov.observaciones;
+        if (ov.estado !== undefined && ov.estado !== '') copy.estado = ov.estado;
+        copy.historialModificaciones = Array.isArray(ov.historial) ? ov.historial : [];
+        return copy;
+      });
+    }
+
+    async function syncAndApplyOverrides() {
+      const ov = await fetchInterpasesOverrides();
+      applyOverridesToState(ov);
+      updatePendientesBadge();
+      if (state.currentView === 'movimientos') renderMovimientos();
+    }
+
     function renderLoginBranches(sucursales) {
-      document.getElementById('login-branches-grid').innerHTML = sucursales.map(s => `
+      const visibles = (sucursales || [])
+        .filter(s => s && s.activa !== false)
+        .sort((a, b) => {
+          if (a.rol === 'ADMIN') return 1;
+          if (b.rol === 'ADMIN') return -1;
+          return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { numeric: true });
+        });
+      document.getElementById('login-branches-grid').innerHTML = visibles.map(s => `
         <button type="button" onclick="selectLoginBranch('${esc(s.id)}', '${esc(s.nombre)}')" id="login-card-${esc(s.id)}"
           class="login-branch-card text-left p-4 rounded-xl border-2 border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/40 transition cursor-pointer flex items-center gap-3">
           <span class="text-2xl">${s.rol === 'ADMIN' ? '👑' : (s.esProduccion ? '🏭' : '🏪')}</span>
@@ -1047,6 +1124,7 @@
       initReportesDefaults();
       updatePendientesBadge();
       switchView('nuevo');
+      syncAndApplyOverrides();
 
       if (state.refreshTimer) clearInterval(state.refreshTimer);
       state.refreshTimer = setInterval(() => refreshAllData(false), 60000);
@@ -1074,6 +1152,8 @@
           state.preciosSucursal = res.preciosSucursal || state.preciosSucursal;
           state.catalogo = res.catalogo;
           state.interpases = res.interpases;
+          const ov = await fetchInterpasesOverrides();
+          applyOverridesToState(ov);
           buildCatalogIndexes();
           updatePendientesBadge();
           if (state.currentView === 'movimientos') renderMovimientos();
@@ -1196,7 +1276,7 @@
     function populateDestinoSelect() {
       const origId = document.getElementById('nuevo-origen').value;
       const list = state.sucursales.filter(s => s.activa && s.rol !== 'ADMIN' && s.id !== origId);
-      list.sort((a, b) => state.tipoInterpase === 'PRODUCCION' ? (b.esProduccion ? 1 : 0) - (a.esProduccion ? 1 : 0) : a.nombre.localeCompare(b.nombre));
+      list.sort((a, b) => state.tipoInterpase === 'PRODUCCION' ? (b.esProduccion ? 1 : 0) - (a.esProduccion ? 1 : 0) : a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
       const sel = document.getElementById('nuevo-destino');
       const prev = sel.value;
       sel.innerHTML = list.map(s =>
@@ -1595,17 +1675,19 @@
           <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-mono text-base font-extrabold">${esc(x.id)}</span>
+                <span class="font-mono text-base font-extrabold ${x.estado==='ANULADO'?'line-through text-slate-400':''}">${esc(x.id)}</span>
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${badge}">${esc(x.estado.replace('_',' '))}</span>
+                ${(Array.isArray(x.historialModificaciones) && x.historialModificaciones.length > 0 && x.estado !== 'ANULADO') ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-200">Modificado</span>' : ''}
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">${esc(x.sector || 'GENERAL')}</span>
                 <span class="text-xs text-slate-400">${esc(x.fechaCreacion)}</span>
               </div>
-              <div class="text-base font-extrabold text-slate-900 mt-1">
+              <div class="text-base font-extrabold ${x.estado==='ANULADO'?'text-slate-400 line-through':'text-slate-900'} mt-1">
                 ${esc(x.origenNombre)} ${x.tipo==='PRODUCCION'?'⇄':'→'} ${esc(x.destinoNombre)}
               </div>
               <div class="text-sm text-slate-600 mt-0.5">
-                <b>${x.itemsEnviados.length} ítems</b> · ${fmtMoney(x.totalEnviado)}
+                <b>${x.itemsEnviados.length} ítems</b> · <span class="${x.estado==='ANULADO'?'line-through text-slate-400':''}">${fmtMoney(x.totalEnviado)}</span>
                 ${x.estado==='COMPLETADO' ? ` · <span class="text-emerald-700 font-bold">Devuelto: ${fmtMoney(x.totalDevuelto)}</span>` : ''}
+                ${x.estado==='ANULADO' ? ' · <span class="text-rose-600 font-bold text-xs">No suma en totales</span>' : ''}
               </div>
             </div>
 
@@ -1650,6 +1732,26 @@
 
       if (it.tipo === 'PRODUCCION' && it.estado === 'COMPLETADO') {
         html += `<div><div class="flex justify-between mb-2"><b class="text-sm text-emerald-800">2. Devuelto ya Producido</b><b class="text-emerald-700">${fmtMoney(it.totalDevuelto)}</b></div>${tbl(it.itemsDevueltos)}</div>`;
+      }
+
+      if (Array.isArray(it.historialModificaciones) && it.historialModificaciones.length > 0) {
+        html += `
+          <div class="border border-amber-300 bg-amber-50/70 rounded-xl overflow-hidden">
+            <div class="px-4 py-2 bg-amber-100/80 border-b border-amber-200 text-xs font-extrabold uppercase text-amber-900">
+              Registro de Modificaciones / Anulación (${it.historialModificaciones.length})
+            </div>
+            <div class="divide-y divide-amber-200/70">
+              ${it.historialModificaciones.map(h => `
+                <div class="px-4 py-2.5 text-xs space-y-1">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-extrabold ${String(h.accion||'').toUpperCase()==='ANULADO'?'text-rose-700':'text-amber-900'}">${esc(h.accion || 'MODIFICADO')} · ${esc(h.usuario || 'Operador')}</span>
+                    <span class="text-slate-500">${esc(h.fecha || '')}</span>
+                  </div>
+                  ${h.motivo ? `<div class="text-slate-700"><b>Motivo:</b> ${esc(h.motivo)}</div>` : ''}
+                  ${h.resumenCambios ? `<div class="text-[11px] font-mono text-slate-600 bg-white/80 rounded px-2 py-1">${esc(h.resumenCambios)}</div>` : ''}
+                </div>`).join('')}
+            </div>
+          </div>`;
       }
 
       if (it.tipo === 'PRODUCCION' && it.estado === 'EN_PRODUCCION') {
@@ -1766,11 +1868,41 @@
     async function anularActual() {
       const motivo = prompt('Motivo de anulación:');
       if (motivo === null) return;
+      const motivoClean = String(motivo || '').trim() || 'Anulado desde sucursal';
       showLoader('Anulando...');
       try {
-        await callRpc('anularInterpase', state.activeDetalleId, motivo, state.usuario.nombre);
-        const it = state.interpases.find(x => x.id === state.activeDetalleId);
-        if (it) it.estado = 'ANULADO';
+        const id = state.activeDetalleId;
+        await callRpc('anularInterpase', id, motivoClean, state.usuario.nombre);
+        const it = state.interpases.find(x => x.id === id);
+        const entry = {
+          fecha: new Date().toLocaleString('es-AR', { hour12: false }),
+          usuario: state.usuario.nombre || 'Sucursal',
+          accion: 'ANULADO',
+          motivo: motivoClean,
+          resumenCambios: 'Anulado desde sucursal — Excluido de totales y reportes'
+        };
+        if (it) {
+          it.estado = 'ANULADO';
+          it.historialModificaciones = [entry].concat(Array.isArray(it.historialModificaciones) ? it.historialModificaciones : []);
+        }
+        // Persistir también el registro de auditoría en el historial compartido
+        try {
+          const cur = await fetchInterpasesOverrides();
+          const prev = cur[id] && typeof cur[id] === 'object' ? cur[id] : {};
+          const hist = Array.isArray(prev.historial) ? prev.historial.slice() : [];
+          hist.unshift(entry);
+          cur[id] = Object.assign({}, prev, { estado: 'ANULADO', historial: hist, updatedAt: new Date().toISOString() });
+          await fetch(SB_OV_URL + '/rest/v1/sistema_config', {
+            method: 'POST',
+            headers: {
+              apikey: SB_OV_KEY,
+              Authorization: 'Bearer ' + SB_OV_KEY,
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates,return=minimal'
+            },
+            body: JSON.stringify({ clave: 'interpases_correcciones', valor: JSON.stringify(cur), updated_at: new Date().toISOString() })
+          });
+        } catch (e) {}
         closeModal('modal-detalle'); updatePendientesBadge(); renderMovimientos();
         toast('Interpase anulado.', 'info');
       } catch (e) { toast(e.message, 'error'); } finally { hideLoader(); }

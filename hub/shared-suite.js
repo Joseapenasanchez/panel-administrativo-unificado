@@ -282,7 +282,7 @@
           const byKey = new Map();
           list.forEach((b) => byKey.set(normalizeBranchKey(b.nombre), b));
 
-          // 1. Incorporar automáticamente sucursales originales de Interpases que aún no estén en el Panel
+          // 1. Incorporar automáticamente sucursales activas originales de Interpases que aún no estén en el Panel
           for (const s of extBranches) {
             const nombre = String(s.nombre || s.name || "").trim();
             if (!nombre) continue;
@@ -290,10 +290,11 @@
             const key = normalizeBranchKey(nombre);
             if (!key || key === "admin" || key === "administrador") continue;
             if (!byKey.has(key)) {
+              if (s.activa === false) continue;
               const codigo = String(s.id || s.codigo || nombre.slice(0, 8)).trim().toUpperCase();
               const ins = await sbClient
                 .from("compras_sucursales")
-                .insert({ nombre, codigo, activa: s.activa !== false })
+                .insert({ nombre, codigo, activa: true })
                 .select()
                 .single();
               if (!ins.error && ins.data) byKey.set(key, ins.data);
@@ -552,6 +553,108 @@
         window.SuiteAudit.log("Sistema", "ALTA", "Tipo de Egreso", "Nuevo tipo compartido: " + cleanLabel);
       }
       return saved;
+    },
+
+    async getInterpasesOverrides(sbClient) {
+      try {
+        if (sbClient && sbClient.from) {
+          const { data, error } = await sbClient
+            .from("sistema_config")
+            .select("valor")
+            .eq("clave", "interpases_correcciones")
+            .maybeSingle();
+          if (!error && data && data.valor) {
+            const parsed = JSON.parse(data.valor);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+          }
+          return {};
+        }
+        const r = await fetch(
+          SB_URL + "/rest/v1/sistema_config?clave=eq.interpases_correcciones&select=valor",
+          { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }, cache: "no-store" }
+        );
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            const parsed = JSON.parse(rows[0].valor);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return {};
+    },
+
+    async saveInterpaseOverride(sbClient, interpaseId, patch, logEntry) {
+      const id = String(interpaseId || "").trim();
+      if (!id) throw new Error("Falta el número de interpase.");
+      const current = await this.getInterpasesOverrides(sbClient);
+      const prev = current[id] && typeof current[id] === "object" ? current[id] : {};
+      const prevHist = Array.isArray(prev.historial) ? prev.historial.slice() : [];
+      if (logEntry) {
+        prevHist.unshift(
+          Object.assign(
+            {
+              fecha: new Date().toLocaleString("es-AR", { hour12: false }),
+              usuario: window.SuiteContext ? window.SuiteContext.getUserName() : "Operador",
+            },
+            logEntry
+          )
+        );
+      }
+      current[id] = Object.assign({}, prev, patch || {}, {
+        historial: prevHist,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const payload = {
+        clave: "interpases_correcciones",
+        valor: JSON.stringify(current),
+        updated_at: new Date().toISOString(),
+      };
+
+      if (sbClient && sbClient.from) {
+        const { error } = await sbClient.from("sistema_config").upsert(payload);
+        if (error) throw error;
+      } else {
+        const r = await fetch(SB_URL + "/rest/v1/sistema_config", {
+          method: "POST",
+          headers: {
+            apikey: SB_KEY,
+            Authorization: "Bearer " + SB_KEY,
+            "Content-Type": "application/json",
+            Prefer: "resolution=merge-duplicates,return=minimal",
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!r.ok) throw new Error("No se pudo guardar la corrección (" + r.status + ")");
+      }
+      return current;
+    },
+
+    applyInterpasesOverrides(list, overrides) {
+      if (!Array.isArray(list)) return [];
+      const map = overrides && typeof overrides === "object" ? overrides : {};
+      return list.map((raw) => {
+        if (!raw || typeof raw !== "object") return raw;
+        const id = String(raw.id || raw.numero || "").trim();
+        const ov = id ? map[id] : null;
+        if (!ov || typeof ov !== "object") return raw;
+        const copy = Object.assign({}, raw);
+        if (Array.isArray(ov.itemsEnviados)) copy.itemsEnviados = ov.itemsEnviados;
+        if (Array.isArray(ov.itemsDevueltos)) copy.itemsDevueltos = ov.itemsDevueltos;
+        if (ov.totalEnviado !== undefined) copy.totalEnviado = Number(ov.totalEnviado);
+        if (ov.totalKgEnviado !== undefined) copy.totalKgEnviado = Number(ov.totalKgEnviado);
+        if (ov.totalUnidEnviado !== undefined) copy.totalUnidEnviado = Number(ov.totalUnidEnviado);
+        if (ov.totalDevuelto !== undefined) copy.totalDevuelto = Number(ov.totalDevuelto);
+        if (ov.totalKgDevuelto !== undefined) copy.totalKgDevuelto = Number(ov.totalKgDevuelto);
+        if (ov.totalUnidDevuelto !== undefined) copy.totalUnidDevuelto = Number(ov.totalUnidDevuelto);
+        if (ov.sector !== undefined && ov.sector !== "") copy.sector = ov.sector;
+        if (ov.observaciones !== undefined) copy.observaciones = ov.observaciones;
+        if (ov.estado !== undefined && ov.estado !== "") copy.estado = ov.estado;
+        copy.historialModificaciones = Array.isArray(ov.historial) ? ov.historial : [];
+        copy._modificado = copy.historialModificaciones.length > 0;
+        return copy;
+      });
     },
   };
 

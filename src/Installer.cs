@@ -21,7 +21,7 @@ namespace PanelAdministrativoInstaller
 
         public InstallerForm()
         {
-            Text = "Instalador — Panel Administrativo";
+            Text = "Instalador — Sistema Gestión";
             Size = new Size(540, 410);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -38,7 +38,7 @@ namespace PanelAdministrativoInstaller
 
             Label title = new Label
             {
-                Text = "Panel Administrativo",
+                Text = "Sistema Gestión",
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI", 15f, FontStyle.Bold),
                 AutoSize = true,
@@ -59,7 +59,7 @@ namespace PanelAdministrativoInstaller
 
             Label info = new Label
             {
-                Text = "Este asistente instalará o actualizará el Panel Administrativo en esta PC.\n"
+                Text = "Este asistente instalará o actualizará Sistema Gestión en esta PC.\n"
                      + "Mantiene todos sus datos, configuraciones y sesiones existentes intactos\n"
                      + "y habilita actualizaciones automáticas para futuras versiones.",
                 ForeColor = Color.FromArgb(51, 65, 85),
@@ -88,7 +88,7 @@ namespace PanelAdministrativoInstaller
 
             _chkLaunch = new CheckBox
             {
-                Text = "Abrir Panel Administrativo al finalizar",
+                Text = "Abrir Sistema Gestión al finalizar",
                 Checked = true,
                 Font = new Font("Segoe UI", 9.2f),
                 Location = new Point(26, 240),
@@ -192,13 +192,20 @@ namespace PanelAdministrativoInstaller
             if (onProgress != null) onProgress(75, "Configurando accesos directos e inicio automático...");
             if (createShortcuts)
             {
-                string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Panel Administrativo.lnk");
-                CreateShortcut(desktopLnk, exePath, installDir, icoPath, "Panel Administrativo");
+                string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                try
+                {
+                    string oldDesk = Path.Combine(desktopDir, "Panel Administrativo.lnk");
+                    if (File.Exists(oldDesk)) File.Delete(oldDesk);
+                }
+                catch { }
+                string desktopLnk = Path.Combine(desktopDir, "Sistema Gestión.lnk");
+                CreateShortcut(desktopLnk, exePath, installDir, icoPath, "Sistema Gestión");
 
-                string startMenuDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Panel Administrativo");
+                string startMenuDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Sistema Gestión");
                 Directory.CreateDirectory(startMenuDir);
-                string startLnk = Path.Combine(startMenuDir, "Panel Administrativo.lnk");
-                CreateShortcut(startLnk, exePath, installDir, icoPath, "Panel Administrativo");
+                string startLnk = Path.Combine(startMenuDir, "Sistema Gestión.lnk");
+                CreateShortcut(startLnk, exePath, installDir, icoPath, "Sistema Gestión");
             }
 
             using (var runKey = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
@@ -236,7 +243,7 @@ namespace PanelAdministrativoInstaller
                 if (!silent)
                 {
                     MessageBox.Show(
-                        "Panel Administrativo se instaló correctamente.",
+                        "Sistema Gestión se instaló correctamente.",
                         "Instalación completada",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);

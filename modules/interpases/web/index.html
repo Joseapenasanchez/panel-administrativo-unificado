@@ -145,24 +145,108 @@
     </section>
   </div>
 
-  <!-- Modal Detalle Interpase -->
-  <div id="modal-detalle" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-        <div>
-          <h3 id="det-title" class="text-base font-bold text-slate-900">Detalle de Interpase</h3>
-          <p id="det-sub" class="text-xs text-slate-500 mt-0.5"></p>
+    <!-- Modal Detalle Interpase -->
+    <div id="modal-detalle" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+          <div class="min-w-0">
+            <h3 id="det-title" class="text-base font-bold text-slate-900">Detalle de Interpase</h3>
+            <p id="det-sub" class="text-xs text-slate-500 mt-0.5"></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-det-edit" data-edit-only="true" onclick="openEditInterpase()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 transition">Corregir</button>
+            <button id="btn-det-anular" data-edit-only="true" onclick="openAnularInterpase()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 transition">Anular / Eliminar</button>
+            <button onclick="exportSinglePdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">Descargar PDF</button>
+            <button onclick="closeDetalle()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <button onclick="exportSinglePdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">Descargar PDF</button>
-          <button onclick="closeDetalle()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition">
+        <div id="det-body" class="p-6 overflow-y-auto space-y-4"></div>
+      </div>
+    </div>
+
+    <!-- Modal Corregir Interpase -->
+    <div id="modal-editar-interpase" class="hidden fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <div>
+            <h3 id="edit-title" class="text-base font-bold text-slate-900">Corregir Interpase</h3>
+            <p class="text-xs text-slate-500 mt-0.5">Las correcciones actualizan todos los reportes y dejan registro permanente dentro del interpase</p>
+          </div>
+          <button onclick="closeEditInterpase()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
+        <div class="p-6 overflow-y-auto space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sector</label>
+              <input id="edit-sector" type="text" class="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Observaciones</label>
+              <input id="edit-obs" type="text" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase text-slate-600">Mercadería Enviada</span>
+              <span id="edit-total-env" class="text-sm font-bold text-blue-700 tabular-nums">$ 0,00</span>
+            </div>
+            <div id="edit-env-container"></div>
+          </div>
+
+          <div id="edit-dev-section" class="hidden">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold uppercase text-emerald-700">Mercadería Devuelta de Producción</span>
+              <span id="edit-total-dev" class="text-sm font-bold text-emerald-700 tabular-nums">$ 0,00</span>
+            </div>
+            <div id="edit-dev-container"></div>
+          </div>
+
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-4">
+            <label class="block text-xs font-bold text-amber-900 mb-1">Motivo de la corrección * <span class="font-normal text-amber-700">(quedará guardado en el historial del interpase)</span></label>
+            <input id="edit-motivo" type="text" placeholder="Ej: Peso cargado incorrectamente (14.020 kg en lugar de 14020 kg)" class="w-full px-3 py-2 text-xs rounded-lg border border-amber-300 bg-white outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div id="edit-error" class="hidden text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+        </div>
+        <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+          <button onclick="closeEditInterpase()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Cancelar</button>
+          <button id="btn-save-edit" onclick="saveEditInterpase()" class="px-5 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">Guardar Corrección</button>
+        </div>
       </div>
-      <div id="det-body" class="p-6 overflow-y-auto space-y-4"></div>
     </div>
-  </div>
+
+    <!-- Modal Anular / Eliminar Interpase -->
+    <div id="modal-anular-interpase" class="hidden fixed inset-0 z-[60] bg-slate-900/60 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 bg-rose-50 flex items-center justify-between">
+          <div>
+            <h3 id="anular-title" class="text-base font-bold text-rose-900">Anular / Eliminar Interpase</h3>
+            <p class="text-xs text-rose-700 mt-0.5">El registro quedará anulado con historial pero NO sumará en reportes ni cierres</p>
+          </div>
+          <button onclick="closeAnularInterpase()" class="p-1.5 rounded-lg text-rose-400 hover:text-rose-700">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="p-6 space-y-4">
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Al anular este interpase, su monto y volumen <strong>dejarán de contarse</strong> en los totales de Interpases, Reportes por Sucursal y Cierre de Mes, conservando el detalle y el motivo de anulación para auditoría.
+          </p>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Motivo de anulación / eliminación *</label>
+            <input id="anular-motivo" type="text" placeholder="Ej: Interpase duplicado / cargado por error de sucursal" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-rose-500" />
+          </div>
+          <div id="anular-error" class="hidden text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+        </div>
+        <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+          <button onclick="closeAnularInterpase()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Cancelar</button>
+          <button id="btn-confirm-anular" onclick="confirmAnularInterpase()" class="px-5 py-2 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white shadow-sm">Confirmar Anulación</button>
+        </div>
+      </div>
+    </div>
 
   <script>
     let allInterpases = [];
@@ -328,18 +412,21 @@
 
     function renderAll() {
       const list = getFiltered();
-      let monto = 0, pend = 0, kg = 0, un = 0;
+      let monto = 0, pend = 0, kg = 0, un = 0, activeCount = 0, anuladosCount = 0;
       list.forEach(it => {
         const st = String(it.estado || '').toUpperCase();
         if (st !== 'ANULADO') {
+          activeCount++;
           monto += getMonto(it);
           const v = getVol(it);
           kg += v.kg; un += v.un;
+        } else {
+          anuladosCount++;
         }
         if (st === 'ENVIADO' || st === 'EN_PRODUCCION' || st === 'PENDIENTE') pend++;
       });
 
-      document.getElementById('kpi-total').textContent = list.length;
+      document.getElementById('kpi-total').innerHTML = activeCount + (anuladosCount > 0 ? `<span class="text-xs font-medium text-rose-500 ml-1.5">(${anuladosCount} anul.)</span>` : '');
       document.getElementById('kpi-pend').textContent = pend;
       document.getElementById('kpi-monto').textContent = fmtMoney(monto);
       document.getElementById('kpi-vol').textContent = `${kg.toFixed(3)} kg · ${Number.isInteger(un) ? un : un.toFixed(1)} un`;
@@ -363,26 +450,34 @@
           const vol = getVol(it);
           const items = getItems(it);
           const m = getMonto(it);
-          const hasDev = it.tipo === 'PRODUCCION' && String(it.estado || '').toUpperCase() === 'COMPLETADO' && getItemsDevueltos(it).length > 0;
+          const st = String(it.estado || '').toUpperCase();
+          const isAnulado = st === 'ANULADO';
+          const isMod = Array.isArray(it.historialModificaciones) && it.historialModificaciones.length > 0 && !isAnulado;
+          const hasDev = it.tipo === 'PRODUCCION' && st === 'COMPLETADO' && getItemsDevueltos(it).length > 0;
           return `
-            <tr class="hover:bg-slate-50 transition">
-              <td class="px-4 py-3 font-mono font-semibold text-slate-900 whitespace-nowrap">${esc(it.id || it.numero || '-')}</td>
+            <tr class="${isAnulado ? 'bg-rose-50/30 text-slate-400' : 'hover:bg-slate-50'} transition">
+              <td class="px-4 py-3 font-mono font-semibold ${isAnulado ? 'line-through text-slate-400' : 'text-slate-900'} whitespace-nowrap">${esc(it.id || it.numero || '-')}</td>
               <td class="px-4 py-3 text-slate-600 whitespace-nowrap text-xs">${esc(it.fechaCreacion || it.fecha || '-')}</td>
               <td class="px-4 py-3">
-                <div class="font-semibold text-slate-900">${esc(it.origenNombre || it.origen || '-')} <span class="text-slate-400">→</span> ${esc(it.destinoNombre || it.destino || '-')}</div>
+                <div class="font-semibold ${isAnulado ? 'text-slate-500 line-through' : 'text-slate-900'}">${esc(it.origenNombre || it.origen || '-')} <span class="text-slate-400">→</span> ${esc(it.destinoNombre || it.destino || '-')}</div>
                 <div class="text-[11px] text-slate-500">${items.length} ítem(s)${it.observaciones ? ' · ' + esc(it.observaciones) : ''}</div>
               </td>
               <td class="px-4 py-3 whitespace-nowrap">
                 <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">${esc(getSector(it))}</span>
                 ${it.tipo === 'PRODUCCION' ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">Prod.</span>' : ''}
               </td>
-              <td class="px-4 py-3 whitespace-nowrap">${estadoBadge(it.estado)}</td>
-              <td class="px-4 py-3 text-right text-slate-600 tabular-nums whitespace-nowrap text-xs">
+              <td class="px-4 py-3 whitespace-nowrap">
+                <div class="flex flex-wrap items-center gap-1">
+                  ${estadoBadge(it.estado)}
+                  ${isMod ? '<span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title="Tiene correcciones registradas">Modificado</span>' : ''}
+                </div>
+              </td>
+              <td class="px-4 py-3 text-right ${isAnulado ? 'line-through text-slate-400' : 'text-slate-600'} tabular-nums whitespace-nowrap text-xs">
                 ${vol.kg > 0 ? vol.kg.toFixed(3) + ' kg' : ''}${vol.kg > 0 && vol.un > 0 ? ' · ' : ''}${vol.un > 0 ? vol.un + ' un' : ''}${vol.kg === 0 && vol.un === 0 ? '—' : ''}
               </td>
               <td class="px-4 py-3 text-right whitespace-nowrap">
-                <div class="font-bold text-slate-900 tabular-nums">${fmtMoney(m)}</div>
-                ${hasDev ? `<div class="text-[11px] font-semibold text-emerald-700 tabular-nums">Dev: ${fmtMoney(getMontoDevuelto(it))}</div>` : ''}
+                <div class="font-bold tabular-nums ${isAnulado ? 'line-through text-slate-400' : 'text-slate-900'}">${fmtMoney(m)}</div>
+                ${isAnulado ? '<div class="text-[10px] font-semibold text-rose-500">No suma</div>' : (hasDev ? `<div class="text-[11px] font-semibold text-emerald-700 tabular-nums">Dev: ${fmtMoney(getMontoDevuelto(it))}</div>` : '')}
               </td>
               <td class="px-4 py-3 text-right whitespace-nowrap">
                 <button onclick="openDetalle(${idx})" class="px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-blue-700 transition">Ver detalle</button>
@@ -509,20 +604,66 @@
         </div>`;
     }
 
+    function renderHistorialBox(it) {
+      const hist = Array.isArray(it.historialModificaciones) ? it.historialModificaciones : [];
+      if (!hist.length) return '';
+      return `
+        <div class="border border-amber-200 bg-amber-50/50 rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-amber-100/70 border-b border-amber-200 flex items-center justify-between">
+            <span class="text-xs font-bold uppercase text-amber-900">Registro de Modificaciones / Anulación (${hist.length})</span>
+            <span class="text-[11px] text-amber-800">Auditoría interna del interpase</span>
+          </div>
+          <div class="divide-y divide-amber-200/70">
+            ${hist.map(h => {
+              const isAn = String(h.accion || '').toUpperCase() === 'ANULADO';
+              return `
+                <div class="px-4 py-3 text-xs space-y-1">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isAn ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-amber-200/80 text-amber-950'}">${esc(h.accion || 'MODIFICADO')}</span>
+                      <span class="font-semibold text-slate-800">${esc(h.usuario || 'Operador')}</span>
+                    </div>
+                    <span class="text-[11px] text-slate-500 tabular-nums">${esc(h.fecha || '')}</span>
+                  </div>
+                  ${h.motivo ? `<div class="text-slate-700"><strong>Motivo:</strong> ${esc(h.motivo)}</div>` : ''}
+                  ${h.resumenCambios ? `<div class="text-[11px] text-slate-600 bg-white/80 border border-amber-200/80 rounded-lg px-2.5 py-1.5 font-mono">${esc(h.resumenCambios)}</div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+
+    function openDetalleById(id) {
+      const idx = (window._filteredList || []).findIndex(x => String(x.id || x.numero || '') === String(id));
+      if (idx >= 0) { openDetalle(idx); return; }
+      const item = allInterpases.find(x => String(x.id || x.numero || '') === String(id));
+      if (item) renderDetalleModal(item);
+    }
+
     function openDetalle(idx) {
       const it = (window._filteredList || [])[idx];
       if (!it) return;
+      renderDetalleModal(it);
+    }
+
+    function renderDetalleModal(it) {
       selectedDetail = it;
       const items = getItems(it);
       const devItems = getItemsDevueltos(it);
+      const isAnulado = String(it.estado || '').toUpperCase() === 'ANULADO';
+      const isRO = window.SuiteContext && window.SuiteContext.isReadOnly && window.SuiteContext.isReadOnly('interpases');
+      document.getElementById('btn-det-edit').classList.toggle('hidden', isRO || isAnulado);
+      document.getElementById('btn-det-anular').classList.toggle('hidden', isRO || isAnulado);
+
       document.getElementById('det-title').textContent = 'Interpase ' + (it.id || it.numero || '');
       document.getElementById('det-sub').textContent = `${it.fechaCreacion || it.fecha || ''} · ${it.origenNombre || it.origen || ''} → ${it.destinoNombre || it.destino || ''}`;
       document.getElementById('det-body').innerHTML = `
+        ${isAnulado ? '<div class="text-xs font-semibold bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-2.5">Este interpase se encuentra <strong>ANULADO</strong> y no se incluye en las sumas de totales, reportes por sucursal ni Cierre de Mes.</div>' : ''}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Origen</div><div class="font-semibold text-slate-900 mt-0.5">${esc(it.origenNombre || it.origen || '-')}</div></div>
           <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Destino</div><div class="font-semibold text-slate-900 mt-0.5">${esc(it.destinoNombre || it.destino || '-')}</div></div>
           <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Estado</div><div class="mt-0.5">${estadoBadge(it.estado)}</div></div>
-          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Total Enviado</div><div class="font-bold text-blue-700 mt-0.5 tabular-nums">${fmtMoney(getMonto(it))}</div></div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-slate-400">Total Enviado</div><div class="font-bold ${isAnulado ? 'line-through text-slate-400' : 'text-blue-700'} mt-0.5 tabular-nums">${fmtMoney(getMonto(it))}</div></div>
         </div>
         ${it.observaciones ? `<div class="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3.5 py-2.5"><strong>Observaciones:</strong> ${esc(it.observaciones)}</div>` : ''}
         <div>
@@ -533,16 +674,273 @@
           <div>
             <div class="flex items-center justify-between mb-2">
               <span class="text-xs font-bold uppercase text-emerald-700">Devuelto de Producción (${devItems.length} ítems)</span>
-              <span class="text-xs font-bold text-emerald-700 tabular-nums">${fmtMoney(getMontoDevuelto(it))}</span>
+              <span class="text-xs font-bold ${isAnulado ? 'line-through text-slate-400' : 'text-emerald-700'} tabular-nums">${fmtMoney(getMontoDevuelto(it))}</span>
             </div>
             ${renderItemsTable(devItems)}
           </div>` : ''}
+        ${renderHistorialBox(it)}
       `;
       document.getElementById('modal-detalle').classList.remove('hidden');
     }
 
     function closeDetalle() {
       document.getElementById('modal-detalle').classList.add('hidden');
+    }
+
+    // ==================== CORREGIR INTERPASE ====================
+    let editState = { env: [], dev: [] };
+
+    function renderEditItemsTable(kind) {
+      const arr = kind === 'env' ? editState.env : editState.dev;
+      const box = document.getElementById(kind === 'env' ? 'edit-env-container' : 'edit-dev-container');
+      if (!arr.length) {
+        box.innerHTML = '<div class="p-3 text-xs text-slate-400 border border-slate-200 rounded-xl">Sin ítems</div>';
+        recalcEditTotals();
+        return;
+      }
+      box.innerHTML = `
+        <div class="border border-slate-200 rounded-xl overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+              <tr>
+                <th class="px-3 py-2 text-left">Producto</th>
+                <th class="px-2 py-2 text-center w-20">Unidad</th>
+                <th class="px-2 py-2 text-right w-32">Cantidad</th>
+                <th class="px-2 py-2 text-right w-36">Precio Unit. ($)</th>
+                <th class="px-3 py-2 text-right w-36">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${arr.map((x, idx) => {
+                const sub = Math.round(parseNum(x.cantidad) * parseNum(x.precioUnitario) * 100) / 100;
+                return `
+                  <tr>
+                    <td class="px-3 py-2 font-semibold text-slate-800">${esc(x.nombre || x.producto || '-')}</td>
+                    <td class="px-2 py-2 text-center">
+                      <select onchange="updateEditItem('${kind}', ${idx}, 'unidad', this.value)" class="px-2 py-1 rounded border border-slate-300 bg-white text-xs font-bold">
+                        <option value="KG" ${String(x.unidad || '').toUpperCase() === 'KG' ? 'selected' : ''}>KG</option>
+                        <option value="UN" ${String(x.unidad || '').toUpperCase() !== 'KG' ? 'selected' : ''}>UN</option>
+                      </select>
+                    </td>
+                    <td class="px-2 py-2">
+                      <input type="number" step="0.001" min="0" value="${parseNum(x.cantidad)}"
+                        oninput="updateEditItem('${kind}', ${idx}, 'cantidad', this.value)"
+                        class="w-full text-right px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold tabular-nums focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </td>
+                    <td class="px-2 py-2">
+                      <input type="number" step="0.01" min="0" value="${parseNum(x.precioUnitario)}"
+                        oninput="updateEditItem('${kind}', ${idx}, 'precioUnitario', this.value)"
+                        class="w-full text-right px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold tabular-nums focus:ring-2 focus:ring-blue-500 outline-none" />
+                    </td>
+                    <td id="edit-sub-${kind}-${idx}" class="px-3 py-2 text-right font-bold text-slate-900 tabular-nums">${fmtMoney(sub)}</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+      recalcEditTotals();
+    }
+
+    function updateEditItem(kind, idx, field, val) {
+      const arr = kind === 'env' ? editState.env : editState.dev;
+      if (!arr[idx]) return;
+      if (field === 'unidad') {
+        arr[idx].unidad = String(val || 'KG').toUpperCase();
+      } else {
+        const num = Math.max(0, parseNum(val));
+        arr[idx][field] = field === 'cantidad' ? Math.round(num * 1000) / 1000 : Math.round(num * 100) / 100;
+      }
+      arr[idx].subtotal = Math.round(parseNum(arr[idx].cantidad) * parseNum(arr[idx].precioUnitario) * 100) / 100;
+      const subEl = document.getElementById(`edit-sub-${kind}-${idx}`);
+      if (subEl) subEl.textContent = fmtMoney(arr[idx].subtotal);
+      recalcEditTotals();
+    }
+
+    function recalcEditTotals() {
+      const calc = (arr) => {
+        let total = 0, kg = 0, un = 0;
+        arr.forEach(x => {
+          const q = parseNum(x.cantidad);
+          const sub = Math.round(q * parseNum(x.precioUnitario) * 100) / 100;
+          x.subtotal = sub;
+          total += sub;
+          if (String(x.unidad || '').toUpperCase().includes('KG')) kg += q; else un += q;
+        });
+        return { total: Math.round(total * 100) / 100, kg: Math.round(kg * 1000) / 1000, un: Math.round(un * 1000) / 1000 };
+      };
+      const e = calc(editState.env);
+      const d = calc(editState.dev);
+      document.getElementById('edit-total-env').textContent = `${fmtMoney(e.total)} (${e.kg.toFixed(3)} kg${e.un > 0 ? ' · ' + e.un + ' un' : ''})`;
+      document.getElementById('edit-total-dev').textContent = `${fmtMoney(d.total)} (${d.kg.toFixed(3)} kg${d.un > 0 ? ' · ' + d.un + ' un' : ''})`;
+      return { env: e, dev: d };
+    }
+
+    function openEditInterpase() {
+      if (!selectedDetail) return;
+      const it = selectedDetail;
+      editState = {
+        env: getItems(it).map(x => Object.assign({}, x, {
+          cantidad: parseNum(x.cantidad),
+          precioUnitario: parseNum(x.precioUnitario),
+          unidad: String(x.unidad || 'KG').toUpperCase()
+        })),
+        dev: getItemsDevueltos(it).map(x => Object.assign({}, x, {
+          cantidad: parseNum(x.cantidad),
+          precioUnitario: parseNum(x.precioUnitario),
+          unidad: String(x.unidad || 'KG').toUpperCase()
+        }))
+      };
+      document.getElementById('edit-title').textContent = 'Corregir Interpase ' + (it.id || it.numero || '');
+      document.getElementById('edit-sector').value = getSector(it);
+      document.getElementById('edit-obs').value = it.observaciones || '';
+      document.getElementById('edit-motivo').value = '';
+      document.getElementById('edit-error').classList.add('hidden');
+      document.getElementById('edit-dev-section').classList.toggle('hidden', editState.dev.length === 0);
+      renderEditItemsTable('env');
+      if (editState.dev.length > 0) renderEditItemsTable('dev');
+      document.getElementById('modal-editar-interpase').classList.remove('hidden');
+    }
+
+    function closeEditInterpase() {
+      document.getElementById('modal-editar-interpase').classList.add('hidden');
+    }
+
+    async function saveEditInterpase() {
+      if (!selectedDetail) return;
+      const errEl = document.getElementById('edit-error');
+      const motivo = document.getElementById('edit-motivo').value.trim();
+      if (!motivo) {
+        errEl.textContent = 'Debe ingresar el motivo de la corrección para el historial de auditoría.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const btn = document.getElementById('btn-save-edit');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        const it = selectedDetail;
+        const id = String(it.id || it.numero || '').trim();
+        const totals = recalcEditTotals();
+        const newSector = document.getElementById('edit-sector').value.trim().toUpperCase() || getSector(it);
+        const newObs = document.getElementById('edit-obs').value.trim();
+
+        const cambios = [];
+        const oldEnv = getItems(it);
+        editState.env.forEach((n, i) => {
+          const o = oldEnv[i] || {};
+          if (parseNum(o.cantidad) !== parseNum(n.cantidad) || parseNum(o.precioUnitario) !== parseNum(n.precioUnitario) || String(o.unidad || '') !== String(n.unidad || '')) {
+            cambios.push(`${n.nombre || 'Ítem'} (Env.): ${parseNum(o.cantidad)} ${o.unidad || ''} (${fmtMoney(o.subtotal || parseNum(o.cantidad)*parseNum(o.precioUnitario))}) -> ${parseNum(n.cantidad)} ${n.unidad || ''} (${fmtMoney(n.subtotal)})`);
+          }
+        });
+        const oldDev = getItemsDevueltos(it);
+        editState.dev.forEach((n, i) => {
+          const o = oldDev[i] || {};
+          if (parseNum(o.cantidad) !== parseNum(n.cantidad) || parseNum(o.precioUnitario) !== parseNum(n.precioUnitario) || String(o.unidad || '') !== String(n.unidad || '')) {
+            cambios.push(`${n.nombre || 'Ítem'} (Dev.): ${parseNum(o.cantidad)} ${o.unidad || ''} (${fmtMoney(o.subtotal || parseNum(o.cantidad)*parseNum(o.precioUnitario))}) -> ${parseNum(n.cantidad)} ${n.unidad || ''} (${fmtMoney(n.subtotal)})`);
+          }
+        });
+        if (newSector !== getSector(it)) cambios.push(`Sector: ${getSector(it)} -> ${newSector}`);
+        if (newObs !== (it.observaciones || '')) cambios.push(`Obs.: "${it.observaciones || ''}" -> "${newObs}"`);
+
+        const patch = {
+          itemsEnviados: editState.env,
+          totalEnviado: totals.env.total,
+          totalKgEnviado: totals.env.kg,
+          totalUnidEnviado: totals.env.un,
+          sector: newSector,
+          observaciones: newObs
+        };
+        if (editState.dev.length > 0) {
+          patch.itemsDevueltos = editState.dev;
+          patch.totalDevuelto = totals.dev.total;
+          patch.totalKgDevuelto = totals.dev.kg;
+          patch.totalUnidDevuelto = totals.dev.un;
+        }
+
+        const resumenCambios = cambios.length ? cambios.join(' | ') : `Total enviado: ${fmtMoney(getMonto(it))} -> ${fmtMoney(totals.env.total)}`;
+        await window.SuiteMaster.saveInterpaseOverride(null, id, patch, {
+          accion: 'MODIFICADO',
+          motivo,
+          resumenCambios,
+          anterior: { totalEnviado: getMonto(it), totalDevuelto: getMontoDevuelto(it) },
+          nuevo: { totalEnviado: totals.env.total, totalDevuelto: totals.dev.total }
+        });
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Interpases', 'EDICIÓN', 'Interpase ' + id, motivo + ' · ' + resumenCambios);
+        }
+        closeEditInterpase();
+        await loadData(false);
+        openDetalleById(id);
+      } catch (e) {
+        errEl.textContent = 'Error al guardar la corrección: ' + (e.message || e);
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Guardar Corrección';
+      }
+    }
+
+    // ==================== ANULAR / ELIMINAR INTERPASE ====================
+    function openAnularInterpase() {
+      if (!selectedDetail) return;
+      document.getElementById('anular-title').textContent = 'Anular Interpase ' + (selectedDetail.id || selectedDetail.numero || '');
+      document.getElementById('anular-motivo').value = '';
+      document.getElementById('anular-error').classList.add('hidden');
+      document.getElementById('modal-anular-interpase').classList.remove('hidden');
+      setTimeout(() => document.getElementById('anular-motivo').focus(), 40);
+    }
+
+    function closeAnularInterpase() {
+      document.getElementById('modal-anular-interpase').classList.add('hidden');
+    }
+
+    async function confirmAnularInterpase() {
+      if (!selectedDetail) return;
+      const errEl = document.getElementById('anular-error');
+      const motivo = document.getElementById('anular-motivo').value.trim();
+      if (!motivo) {
+        errEl.textContent = 'Debe indicar el motivo de la anulación / eliminación.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const btn = document.getElementById('btn-confirm-anular');
+      btn.disabled = true;
+      btn.textContent = 'Anulando...';
+      try {
+        const it = selectedDetail;
+        const id = String(it.id || it.numero || '').trim();
+        const usuario = window.SuiteContext ? window.SuiteContext.getUserName() : 'Administrador';
+
+        // 1. Intentar anular también en la nube de Google Sheets
+        await fetch('/api/admin/anular-interpase', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, motivo, usuario })
+        }).catch(() => {});
+
+        // 2. Guardar estado ANULADO + registro de auditoría dentro del interpase
+        const resumen = `Anulado (${fmtMoney(getMonto(it))}${getMontoDevuelto(it) > 0 ? ' · Dev: ' + fmtMoney(getMontoDevuelto(it)) : ''}) — Excluido de totales y reportes`;
+        await window.SuiteMaster.saveInterpaseOverride(null, id, { estado: 'ANULADO' }, {
+          accion: 'ANULADO',
+          motivo,
+          resumenCambios: resumen
+        });
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Interpases', 'ANULACIÓN', 'Interpase ' + id, motivo + ' · ' + resumen);
+        }
+
+        closeAnularInterpase();
+        await loadData(false);
+        openDetalleById(id);
+      } catch (e) {
+        errEl.textContent = 'Error al anular: ' + (e.message || e);
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Confirmar Anulación';
+      }
     }
 
     function exportExcel() {
@@ -618,14 +1016,54 @@
         ]),
         styles: { fontSize: 9 }
       });
+      const devItems = getItemsDevueltos(it);
+      if (devItems.length) {
+        let y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 80) + 10;
+        doc.setFontSize(11);
+        doc.text('Devuelto de Producción — Total: ' + fmtMoney(getMontoDevuelto(it)), 14, y);
+        doc.autoTable({
+          startY: y + 4,
+          head: [['Producto', 'Cantidad', 'Precio Unit.', 'Subtotal']],
+          body: devItems.map(x => [
+            x.nombre || x.producto || '-',
+            `${parseNum(x.cantidad)} ${x.unidad || ''}`,
+            fmtMoney(x.precioUnitario),
+            fmtMoney(x.subtotal || (parseNum(x.cantidad)*parseNum(x.precioUnitario)))
+          ]),
+          styles: { fontSize: 9 }
+        });
+      }
+      const hist = Array.isArray(it.historialModificaciones) ? it.historialModificaciones : [];
+      if (hist.length) {
+        let y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 120) + 10;
+        doc.setFontSize(11);
+        doc.text('Registro de Modificaciones / Anulación', 14, y);
+        doc.autoTable({
+          startY: y + 4,
+          head: [['Fecha', 'Acción', 'Usuario', 'Motivo y Cambios']],
+          body: hist.map(h => [
+            h.fecha || '-',
+            h.accion || 'MODIFICADO',
+            h.usuario || '-',
+            (h.motivo || '') + (h.resumenCambios ? ' · ' + h.resumenCambios : '')
+          ]),
+          styles: { fontSize: 8 }
+        });
+      }
       doc.save(`Interpase_${it.id || it.numero || 'detalle'}.pdf`);
     }
 
     async function loadData(force) {
       try {
-        const r = await fetch('/api/admin/interpases-data' + (force ? '?refresh=1' : ''));
+        const [r, overrides] = await Promise.all([
+          fetch('/api/admin/interpases-data' + (force ? '?refresh=1' : '')),
+          window.SuiteMaster && window.SuiteMaster.getInterpasesOverrides ? window.SuiteMaster.getInterpasesOverrides() : Promise.resolve({})
+        ]);
         const data = await r.json();
-        allInterpases = Array.isArray(data.interpases) ? data.interpases : [];
+        const rawInterpases = Array.isArray(data.interpases) ? data.interpases : [];
+        allInterpases = (window.SuiteMaster && window.SuiteMaster.applyInterpasesOverrides)
+          ? window.SuiteMaster.applyInterpasesOverrides(rawInterpases, overrides)
+          : rawInterpases;
         allSucursales = Array.isArray(data.sucursales) ? data.sucursales : [];
 
         if (!force && !autoRefreshedEmpty && allInterpases.length === 0) {
@@ -633,15 +1071,20 @@
           return loadData(true);
         }
 
+        const inactiveSet = new Set();
         const names = new Set();
         const sectors = new Set();
-        allSucursales.forEach(s => { if (s && s.nombre && s.rol !== 'ADMIN') names.add(s.nombre); });
+        allSucursales.forEach(s => {
+          if (!s || !s.nombre || s.rol === 'ADMIN') return;
+          if (s.activa === false) inactiveSet.add(s.nombre.trim().toLowerCase());
+          else names.add(s.nombre.trim());
+        });
         allInterpases.forEach(it => {
-          if (it.origenNombre) names.add(it.origenNombre);
-          if (it.destinoNombre) names.add(it.destinoNombre);
+          if (it.origenNombre && !inactiveSet.has(String(it.origenNombre).trim().toLowerCase())) names.add(String(it.origenNombre).trim());
+          if (it.destinoNombre && !inactiveSet.has(String(it.destinoNombre).trim().toLowerCase())) names.add(String(it.destinoNombre).trim());
           sectors.add(getSector(it));
         });
-        const sorted = Array.from(names).sort();
+        const sorted = Array.from(names).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
         const fillSel = (id, arr, emptyLabel) => {
           const sel = document.getElementById(id);
           const prev = sel.value;

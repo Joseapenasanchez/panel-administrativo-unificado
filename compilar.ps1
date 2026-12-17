@@ -20,51 +20,16 @@ if (-not (Test-Path $Csc)) {
     throw "No se encontró csc.exe en $Csc"
 }
 
-# 2. Generar icono assets\app.ico si no existe
+# 2. Asegurar iconos modernos assets\app.ico (Sistema Gestión) y assets\interpases.ico (Sistema Interpases)
 $IcoPath = Join-Path $AssetsDir "app.ico"
-if (-not (Test-Path $IcoPath)) {
-    Add-Type -AssemblyName System.Drawing
-    $bmp = New-Object System.Drawing.Bitmap(64, 64)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.Clear([System.Drawing.Color]::Transparent)
-    $rect = New-Object System.Drawing.Rectangle(2, 2, 60, 60)
-    $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, [System.Drawing.Color]::FromArgb(37, 99, 235), [System.Drawing.Color]::FromArgb(79, 70, 229), 45)
-    $g.FillEllipse($br, $rect)
-    $font = New-Object System.Drawing.Font("Segoe UI", 24, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-    $sf = New-Object System.Drawing.StringFormat
-    $sf.Alignment = [System.Drawing.StringAlignment]::Center
-    $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $g.DrawString("PA", $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(2, 4, 60, 56)), $sf)
-    $g.Dispose()
-
-    # Guardar como ICO PNG-embebido (formato estándar moderno Windows Vista+)
-    $pngMs = New-Object System.IO.MemoryStream
-    $bmp.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png)
-    $pngBytes = $pngMs.ToArray()
-    $pngMs.Dispose()
-    $bmp.Dispose()
-
-    $icoMs = New-Object System.IO.MemoryStream
-    $bw = New-Object System.IO.BinaryWriter($icoMs)
-    $bw.Write([uint16]0)   # Reserved
-    $bw.Write([uint16]1)   # Type 1 = ICO
-    $bw.Write([uint16]1)   # Count = 1 image
-    $bw.Write([byte]64)    # Width
-    $bw.Write([byte]64)    # Height
-    $bw.Write([byte]0)     # ColorCount
-    $bw.Write([byte]0)     # Reserved
-    $bw.Write([uint16]1)   # Planes
-    $bw.Write([uint16]32)  # BitCount
-    $bw.Write([uint32]$pngBytes.Length)
-    $bw.Write([uint32]22)  # Offset (6 header + 16 entry)
-    $bw.Write($pngBytes)
-    $bw.Flush()
-    [System.IO.File]::WriteAllBytes($IcoPath, $icoMs.ToArray())
-    $bw.Close()
-    $icoMs.Dispose()
-    Write-Host "Icono generado: $IcoPath"
+$IntIcoPath = Join-Path $AssetsDir "interpases.ico"
+$IconGen = Join-Path $Root "scripts\generar-iconos.ps1"
+if ((-not (Test-Path $IcoPath)) -or (-not (Test-Path $IntIcoPath))) {
+    if (Test-Path $IconGen) {
+        & $IconGen
+    }
 }
+if (-not (Test-Path $IntIcoPath)) { $IntIcoPath = $IcoPath }
 
 # 3. Preparar carpeta portable dist\app\
 Get-Process PanelAdministrativoUnificado, InterpasesSucursal -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -160,9 +125,9 @@ $SucSources = @(
     (Join-Path $Root "src-sucursales\SucursalProgram.cs")
 )
 
-Write-Host "Compilando InterpasesSucursal.exe (solo Enviar y Recibir)..."
+Write-Host "Compilando InterpasesSucursal.exe (Sistema Interpases)..."
 & $Csc /nologo /target:winexe /platform:x64 /optimize+ `
-    "/win32icon:$IcoPath" `
+    "/win32icon:$IntIcoPath" `
     "/out:$SucExe" `
     /r:System.Windows.Forms.dll `
     /r:System.Drawing.dll `
@@ -191,9 +156,9 @@ if (Test-Path $SucZip) { Remove-Item -Force $SucZip }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($SucStage, $SucZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
 $SucInstallerExe = Join-Path $DistDir "Instalador-InterpasesSucursales.exe"
-Write-Host "Compilando Instalador-InterpasesSucursales.exe..."
+Write-Host "Compilando Instalador-InterpasesSucursales.exe (Sistema Interpases)..."
 & $Csc /nologo /target:winexe /platform:x64 /optimize+ `
-    "/win32icon:$IcoPath" `
+    "/win32icon:$IntIcoPath" `
     "/resource:$SucZip,payload_sucursal.zip" `
     "/out:$SucInstallerExe" `
     /r:System.Windows.Forms.dll `

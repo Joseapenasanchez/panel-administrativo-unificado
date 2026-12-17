@@ -796,6 +796,36 @@ namespace PanelAdministrativoUnificado
                 WriteHttpJson(stream, 200, new { ok = true, syncedCloud = syncedCloud, sucursal = payload, rpc = rpcRes });
                 return;
             }
+            if (path == "/api/admin/anular-interpase" && method == "POST")
+            {
+                var req = string.IsNullOrWhiteSpace(bodyText)
+                    ? new Dictionary<string, object>()
+                    : _json.Deserialize<Dictionary<string, object>>(bodyText);
+                string id = Str(req, "id").Trim();
+                string motivo = Str(req, "motivo").Trim();
+                string usuario = Str(req, "usuario", "Administrador").Trim();
+                if (string.IsNullOrEmpty(id))
+                {
+                    WriteHttpJson(stream, 400, new { ok = false, error = "Falta el número de interpase." });
+                    return;
+                }
+
+                bool useCloud = !string.IsNullOrWhiteSpace(_settings.appsScriptUrl);
+                object rpcRes = null;
+                if (useCloud)
+                {
+                    rpcRes = await ForwardToAppsScriptAsync("anularInterpase", new object[] { id, motivo, usuario });
+                    var after = await ForwardToAppsScriptAsync("refrescarDatos", new object[] { "ADMIN" });
+                    if (after != null && Bool(after, "ok")) SaveCloudCache(after);
+                }
+                else
+                {
+                    rpcRes = ExecuteLocalRpc("anularInterpase", new object[] { id, motivo, usuario });
+                }
+
+                WriteHttpJson(stream, 200, new { ok = true, syncedCloud = useCloud, rpc = rpcRes });
+                return;
+            }
             if (path == "/api/host/info")
             {
                 var printers = new List<string>();

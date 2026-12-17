@@ -398,12 +398,13 @@
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vR, intData] = await Promise.all([
+        const [branchesList, sectorsList, cR, vR, intData, intOverrides] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
           sb.from('sistema_config').select('valor').eq('clave', 'cierre_ventas_' + ym).maybeSingle(),
-          fetchInterpasesData(forceRefresh)
+          fetchInterpasesData(forceRefresh),
+          window.SuiteMaster && window.SuiteMaster.getInterpasesOverrides ? window.SuiteMaster.getInterpasesOverrides(sb) : Promise.resolve({})
         ]);
 
         if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -415,7 +416,11 @@
           if (!ventasData || typeof ventasData !== 'object') ventasData = {};
         } catch { ventasData = {}; }
 
-        rawInterpases = (intData && Array.isArray(intData.interpases) ? intData.interpases : []).filter(it => {
+        const mergedInterpases = (window.SuiteMaster && window.SuiteMaster.applyInterpasesOverrides)
+          ? window.SuiteMaster.applyInterpasesOverrides(intData && Array.isArray(intData.interpases) ? intData.interpases : [], intOverrides)
+          : (intData && Array.isArray(intData.interpases) ? intData.interpases : []);
+
+        rawInterpases = mergedInterpases.filter(it => {
           const st = String(it.estado || '').toUpperCase();
           if (st === 'ANULADO') return false;
           const f = parseDateYmd(it.fechaCreacion || it.fecha).slice(0, 7);

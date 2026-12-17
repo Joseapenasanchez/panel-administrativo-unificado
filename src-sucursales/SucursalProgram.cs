@@ -28,7 +28,7 @@ namespace PanelAdministrativoUnificado
         public SucursalDrawerForm(string url, CoreWebView2Environment env, Icon icon, Action<bool> onVis)
         {
             _url = url; _env = env; _onVis = onVis;
-            Text = "Interpases — Acción Rápida";
+            Text = "Sistema Interpases — Acción Rápida";
             Icon = icon;
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
             MinimumSize = new Size(500, 560);
@@ -75,7 +75,7 @@ namespace PanelAdministrativoUnificado
         public SucursalMainForm(string url, string dataDir, Icon icon, Action<bool> onDrawerState)
         {
             _url = url; _dataDir = dataDir; _onDrawerState = onDrawerState;
-            Text = "Sistema de Interpases — Sucursal";
+            Text = "Sistema Interpases";
             Icon = icon;
             Size = new Size(1240, 820);
             MinimumSize = new Size(920, 620);
@@ -134,7 +134,7 @@ namespace PanelAdministrativoUnificado
         private static SucursalMainForm _form;
         private static NotifyIcon _tray;
         private static AutoUpdater _updater;
-        private static string _appVersion = "2.2.1";
+        private static string _appVersion = "2.4.0";
         private static string _githubRepo = "Joseapenasanchez/panel-administrativo-unificado";
 
         [STAThread]
@@ -162,7 +162,8 @@ namespace PanelAdministrativoUnificado
                 Directory.CreateDirectory(wvDir);
 
                 Icon ico = SystemIcons.Application;
-                string icoPath = Path.Combine(baseDir, "assets", "app.ico");
+                string icoPath = Path.Combine(baseDir, "assets", "interpases.ico");
+                if (!File.Exists(icoPath)) icoPath = Path.Combine(baseDir, "assets", "app.ico");
                 if (File.Exists(icoPath)) { try { ico = new Icon(icoPath); } catch { } }
 
                 _svc = new InterpasesService(
@@ -180,13 +181,13 @@ namespace PanelAdministrativoUnificado
                 _form = new SucursalMainForm(_svc.BaseUrl, wvDir, ico, (open) => _svc.SetQuickTabPanelState(open, SucursalDrawerForm.DRAWER_WIDTH));
 
                 var menu = new ContextMenuStrip();
-                menu.Items.Add("Abrir Interpases Sucursal", null, (s, e) => _form.ShowAndFocus());
+                menu.Items.Add("Abrir Sistema Interpases", null, (s, e) => _form.ShowAndFocus());
                 menu.Items.Add("Acción Rápida Lateral", null, (s, e) => _form.ToggleDrawer());
                 menu.Items.Add("Buscar actualizaciones (v" + _appVersion + ")", null, (s, e) => CheckSucursalUpdates(true));
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("Salir", null, (s, e) => { _svc.Stop(); if (_tray != null) _tray.Visible = false; _form.ForceExit(); Application.Exit(); });
 
-                _tray = new NotifyIcon { Icon = ico, Text = "Interpases — Sucursal (v" + _appVersion + ")", ContextMenuStrip = menu, Visible = true };
+                _tray = new NotifyIcon { Icon = ico, Text = "Sistema Interpases (v" + _appVersion + ")", ContextMenuStrip = menu, Visible = true };
                 _tray.DoubleClick += (s, e) => _form.ShowAndFocus();
 
                 ScheduleSucursalUpdateCheck();
@@ -244,15 +245,15 @@ namespace PanelAdministrativoUnificado
                         {
                             var dr = MessageBox.Show(
                                 _form != null && _form.Visible ? (IWin32Window)_form : null,
-                                "Hay una nueva actualización disponible de Interpases Sucursal (v" + res.latestVersion + ").\n\n"
+                                "Hay una nueva actualización disponible de Sistema Interpases (v" + res.latestVersion + ").\n\n"
                                 + "Versión actual: v" + res.currentVersion + "\n"
-                                + "¿Desea descargar e instalar la actualización de Interpases ahora?",
-                                "Actualización disponible — Interpases Sucursal",
+                                + "¿Desea descargar e instalar la actualización de Sistema Interpases ahora?",
+                                "Actualización disponible — Sistema Interpases",
                                 MessageBoxButtons.YesNo,
                                 MessageBoxIcon.Information);
                             if (dr == DialogResult.Yes)
                             {
-                                ShowBalloon("Actualizando Interpases", "Descargando v" + res.latestVersion + "...", ToolTipIcon.Info);
+                                ShowBalloon("Actualizando Sistema Interpases", "Descargando v" + res.latestVersion + "...", ToolTipIcon.Info);
                                 ThreadPool.QueueUserWorkItem(__ =>
                                 {
                                     _updater.DownloadAndInstallUpdate(() =>
