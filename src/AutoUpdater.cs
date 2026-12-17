@@ -70,10 +70,25 @@ namespace PanelAdministrativoUnificado
 
             try
             {
+                // 1. Método principal sin límite de API (evita HTTP 403 de api.github.com en redes con varias PCs)
+                if (TryCheckViaWebRedirect(res))
+                {
+                    _lastResult = res;
+                    return res;
+                }
+
+                // 2. Respaldo vía CDN raw.githubusercontent.com (sin límite de API)
+                if (TryCheckViaRawConfig(res))
+                {
+                    _lastResult = res;
+                    return res;
+                }
+
+                // 3. Último respaldo vía GitHub API clásica
                 string apiUrl = "https://api.github.com/repos/" + _githubRepo + "/releases/latest";
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(apiUrl);
                 req.Method = "GET";
-                req.UserAgent = "PanelAdministrativoUnificado/" + _currentVersion;
+                req.UserAgent = "SistemaGestion/" + _currentVersion;
                 req.Accept = "application/vnd.github+json";
                 req.Timeout = 10000;
 
@@ -145,6 +160,108 @@ namespace PanelAdministrativoUnificado
 
             _lastResult = res;
             return res;
+        }
+
+        private bool TryCheckViaWebRedirect(UpdateCheckResult res)
+        {
+            try
+            {
+                string latestUrl = "https://github.com/" + _githubRepo + "/releases/latest";
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(latestUrl);
+                req.Method = "HEAD";
+                req.AllowAutoRedirect = false;
+                req.UserAgent = "SistemaGestion/" + _currentVersion;
+                req.Timeout = 10000;
+
+                string targetUrl = null;
+                try
+                {
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        targetUrl = resp.Headers["Location"];
+                        if (string.IsNullOrEmpty(targetUrl) && resp.ResponseUri != null)
+                            targetUrl = resp.ResponseUri.AbsoluteUri;
+                    }
+                }
+                catch (WebException wex)
+                {
+                    var hresp = wex.Response as HttpWebResponse;
+                    if (hresp != null)
+                    {
+                        int code = (int)hresp.StatusCode;
+                        if (code >= 300 && code < 400)
+                        {
+                            targetUrl = hresp.Headers["Location"];
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(targetUrl)) return false;
+                int tagIdx = targetUrl.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+                if (tagIdx < 0) return false;
+
+                string tag = targetUrl.Substring(tagIdx + "/releases/tag/".Length).Trim();
+                int qIdx = tag.IndexOfAny(new[] { '?', '#', '/' });
+                if (qIdx >= 0) tag = tag.Substring(0, qIdx).Trim();
+                if (string.IsNullOrEmpty(tag)) return false;
+
+                string cleanLatest = NormalizeVersionString(tag);
+                if (string.IsNullOrEmpty(cleanLatest)) return false;
+
+                res.ok = true;
+                res.latestVersion = cleanLatest;
+                res.releaseNotes = "";
+                res.assetName = _expectedAssetName;
+                res.htmlUrl = targetUrl;
+                res.downloadUrl = "https://github.com/" + _githubRepo + "/releases/download/" + tag + "/" + _expectedAssetName;
+                res.updateAvailable = IsNewerVersion(res.latestVersion, _currentVersion);
+                res.message = res.updateAvailable
+                    ? ("Nueva versión disponible: v" + res.latestVersion)
+                    : ("El sistema está actualizado (v" + _currentVersion + ").");
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool TryCheckViaRawConfig(UpdateCheckResult res)
+        {
+            try
+            {
+                string rawUrl = "https://raw.githubusercontent.com/" + _githubRepo + "/master/modules.json";
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(rawUrl);
+                req.Method = "GET";
+                req.UserAgent = "SistemaGestion/" + _currentVersion;
+                req.Timeout = 10000;
+
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var data = _json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                    if (data == null || !data.ContainsKey("version") || data["version"] == null) return false;
+                    string ver = NormalizeVersionString(Convert.ToString(data["version"]));
+                    if (string.IsNullOrEmpty(ver)) return false;
+                    string tag = "v" + ver;
+
+                    res.ok = true;
+                    res.latestVersion = ver;
+                    res.releaseNotes = "";
+                    res.assetName = _expectedAssetName;
+                    res.htmlUrl = "https://github.com/" + _githubRepo + "/releases/tag/" + tag;
+                    res.downloadUrl = "https://github.com/" + _githubRepo + "/releases/download/" + tag + "/" + _expectedAssetName;
+                    res.updateAvailable = IsNewerVersion(res.latestVersion, _currentVersion);
+                    res.message = res.updateAvailable
+                        ? ("Nueva versión disponible: v" + res.latestVersion)
+                        : ("El sistema está actualizado (v" + _currentVersion + ").");
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public string DownloadAndInstallUpdate(Action onBeforeExit)
