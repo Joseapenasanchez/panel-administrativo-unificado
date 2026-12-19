@@ -510,6 +510,18 @@
         </div>
         <input type="hidden" id="chq-mode" value="tercero" />
 
+        <!-- Escaneo IA y Adjunto de Cheque -->
+        <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-slate-900">Leer cheque con IA y adjuntar imagen</div>
+            <div id="chq-ai-status" class="text-[11px] text-slate-600">Subí una foto del cheque o pegá con Ctrl+V para autocompletar y dejarlo adjunto</div>
+          </div>
+          <label class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer text-center shrink-0">
+            Subir / Leer Cheque
+            <input type="file" accept="image/*,application/pdf" class="hidden" onchange="scanTesoreriaCheque(this.files[0])" />
+          </label>
+        </div>
+
         <!-- Selector de Cartera (solo Terceros) -->
         <div id="chq-cartera-wrap" class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2">
           <div class="flex items-center justify-between">
@@ -655,6 +667,8 @@
     let frigoClients = [];
     let mayClients = [];
     let carteraChecks = [];
+    let tesoreriaAdjuntosSet = new Set();
+    let pendingChequeFile = null;
     let lastSaldoInicial = 0;
     let currentTeorico = 0;
 
@@ -732,13 +746,15 @@
     }
 
     async function loadAll() {
-      const [movR, cieR, pendR, fcR, mcR] = await Promise.all([
+      const [movR, cieR, pendR, fcR, mcR, attIds] = await Promise.all([
         sb.from('tesoreria_movimientos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
         sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('clients').select('id,name').eq('is_active', true).order('name'),
-        sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre')
+        sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre'),
+        window.SuiteAttachments ? window.SuiteAttachments.listIds('tesoreria') : Promise.resolve([])
       ]);
+      tesoreriaAdjuntosSet = new Set(Array.isArray(attIds) ? attIds : []);
       if (window.SuiteMaster) {
         sucursales = await window.SuiteMaster.getBranches(sb);
         sharedExpenseTypes = await window.SuiteMaster.getExpenseTypes(sb);
@@ -918,7 +934,10 @@
                 ${m.cliente_nombre ? `<div class="text-[11px] text-indigo-700 font-semibold">Cliente / Librador: ${esc(m.cliente_nombre)}</div>` : ''}
               </td>
               <td class="px-4 py-2.5 text-right font-bold text-indigo-700 tabular-nums whitespace-nowrap">${fmtMoney(m.monto)}</td>
-              <td class="px-4 py-2.5 text-right whitespace-nowrap"><button data-edit-only="true" onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button></td>
+              <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                ${tesoreriaAdjuntosSet.has(String(m.id)) ? `<button onclick="window.SuiteAttachments.openViewer('tesoreria','${m.id}','Cheque ${esc((m.comprobante_ref || '').replace(/^CHQ\\s*/i, ''))}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100">Ver adjunto</button>` : ''}
+                <button data-edit-only="true" onclick="anularMov('${m.id}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50">Anular</button>
+              </td>
             </tr>`;
         }).join('')
         : '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Sin salidas de cheques registradas en la caja abierta.</td></tr>';
@@ -1186,7 +1205,10 @@
             <td class="px-3 py-2.5 uppercase text-[11px] font-semibold text-slate-500 whitespace-nowrap">${esc(m.medio_pago || '-')}</td>
             <td class="px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap">${esc(m.responsable || '-')}</td>
             <td class="px-3 py-2.5 whitespace-nowrap">${cajaBadge}</td>
-            <td class="px-4 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${m.anulado ? 'line-through text-slate-400' : meta.amtCls}">${meta.sign}${fmtMoney(m.monto)}</td>
+            <td class="px-4 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${m.anulado ? 'line-through text-slate-400' : meta.amtCls}">
+              ${meta.sign}${fmtMoney(m.monto)}
+              ${tesoreriaAdjuntosSet.has(String(m.id)) ? `<div><button onclick="window.SuiteAttachments.openViewer('tesoreria','${m.id}','${esc(m.comprobante_ref || m.motivo || 'Adjunto')}')" class="mt-0.5 text-[10px] font-semibold text-blue-600 hover:underline">Ver adjunto</button></div>` : ''}
+            </td>
           </tr>`;
       }).join('');
     }
@@ -1252,6 +1274,9 @@
 
     // === MODAL SALIDA DE CHEQUES ===
     async function openChequeSalidaModal() {
+      pendingChequeFile = null;
+      const aiSt = document.getElementById('chq-ai-status');
+      if (aiSt) aiSt.textContent = 'Subí una foto del cheque o pegá con Ctrl+V para autocompletar y dejarlo adjunto';
       document.getElementById('chq-fecha').value = todayISO();
       document.getElementById('chq-vto').value = '';
       document.getElementById('chq-num').value = '';
@@ -1278,8 +1303,45 @@
     }
 
     function closeChequeSalidaModal() {
+      pendingChequeFile = null;
       document.getElementById('modal-cheque-salida').classList.add('hidden');
     }
+
+    async function scanTesoreriaCheque(file) {
+      if (!file) return;
+      pendingChequeFile = file;
+      const st = document.getElementById('chq-ai-status');
+      if (st) st.textContent = 'Leyendo datos del cheque con IA...';
+      try {
+        setChequeFieldsReadOnly(false);
+        if (window.SuiteAI) {
+          const d = await window.SuiteAI.scanCheck(file);
+          if (d.numero_cheque) document.getElementById('chq-num').value = d.numero_cheque;
+          if (d.banco) document.getElementById('chq-banco').value = d.banco;
+          if (Number(d.monto) > 0) document.getElementById('chq-monto').value = Number(d.monto).toFixed(2);
+          if (d.fecha_cobro) document.getElementById('chq-vto').value = d.fecha_cobro;
+          if (d.titular) document.getElementById('chq-emisor').value = d.titular;
+          if (st) st.textContent = `✓ Cheque leído y archivo adjunto listo (${file.name || 'cheque.jpg'}). Verificá y guardá.`;
+        } else if (st) {
+          st.textContent = `Archivo adjunto listo (${file.name || 'cheque.jpg'}).`;
+        }
+      } catch (e) {
+        if (st) st.textContent = `Archivo adjunto listo (no se pudo auto-leer: ${e.message})`;
+      }
+    }
+
+    window.addEventListener('paste', (ev) => {
+      const mod = document.getElementById('modal-cheque-salida');
+      if (!mod || mod.classList.contains('hidden')) return;
+      const items = ev.clipboardData && ev.clipboardData.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.type && it.type.startsWith('image/')) {
+          const f = it.getAsFile();
+          if (f) { scanTesoreriaCheque(f); ev.preventDefault(); break; }
+        }
+      }
+    });
 
     function setChequeMode(mode) {
       document.getElementById('chq-mode').value = mode;
@@ -1355,7 +1417,7 @@
         obsExtra
       ].filter(Boolean);
 
-      const { error } = await sb.from('tesoreria_movimientos').insert({
+      const { data: savedMov, error } = await sb.from('tesoreria_movimientos').insert({
         fecha,
         tipo: 'egreso',
         categoria: isTerc ? 'salida_cheque_tercero' : 'salida_cheque_propio',
@@ -1367,8 +1429,12 @@
         cliente_modulo: picked ? picked.source : null,
         responsable: resp,
         observaciones: obsParts.join(' · ')
-      });
+      }).select('id').single();
       if (error) { alert('Error: ' + error.message); return; }
+      if (pendingChequeFile && savedMov && savedMov.id && window.SuiteAttachments) {
+        try { await window.SuiteAttachments.save('tesoreria', savedMov.id, pendingChequeFile); } catch (e) {}
+      }
+      pendingChequeFile = null;
 
       // Marcar cheque como endosado en su cartera de origen
       if (picked && picked.source === 'frigorifico') {

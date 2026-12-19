@@ -20,7 +20,7 @@ namespace PanelAdministrativoUnificado
         private readonly string _webViewDataDir;
         private readonly Action<string, string, ToolTipIcon> _showBalloon;
         private readonly Action _onCheckAlerts;
-        private readonly Action _onRunBackup;
+        private readonly Action _onLogout;
         private readonly Action _onCheckUpdates;
 
         private Panel _sidebar;
@@ -60,7 +60,7 @@ namespace PanelAdministrativoUnificado
             InternalAuthUser initialUser,
             Action<string, string, ToolTipIcon> showBalloon,
             Action onCheckAlerts,
-            Action onRunBackup,
+            Action onLogout,
             Action onCheckUpdates)
         {
             _config = config;
@@ -68,7 +68,7 @@ namespace PanelAdministrativoUnificado
             _currentUser = initialUser;
             _showBalloon = showBalloon;
             _onCheckAlerts = onCheckAlerts;
-            _onRunBackup = onRunBackup;
+            _onLogout = onLogout;
             _onCheckUpdates = onCheckUpdates;
 
             foreach (var m in _config.modules)
@@ -151,19 +151,31 @@ namespace PanelAdministrativoUnificado
             _sidebarFooter = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 84,
+                Height = 94,
                 BackColor = Color.FromArgb(11, 18, 34),
                 Padding = new Padding(8, 8, 8, 8)
             };
 
-            Button btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 8);
+            Button btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 8, false);
             btnAlerts.Click += (s, e) => { if (_onCheckAlerts != null) _onCheckAlerts(); };
 
-            Button btnBackup = CreateFooterButton("Respaldo de Seguridad", "backup", 44);
-            btnBackup.Click += (s, e) => { if (_onRunBackup != null) _onRunBackup(); };
+            Button btnLogout = CreateFooterButton("Cerrar Sesión", "logout", 46, true);
+            btnLogout.Click += (s, e) =>
+            {
+                var dr = MessageBox.Show(
+                    this,
+                    "¿Desea cerrar la sesión actual y volver a la pantalla de acceso?",
+                    "Cerrar Sesión — " + _config.suiteName,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+                if (dr == DialogResult.Yes && _onLogout != null)
+                {
+                    _onLogout();
+                }
+            };
 
             _sidebarFooter.Controls.Add(btnAlerts);
-            _sidebarFooter.Controls.Add(btnBackup);
+            _sidebarFooter.Controls.Add(btnLogout);
 
             _navList = new FlowLayoutPanel
             {
@@ -344,9 +356,10 @@ namespace PanelAdministrativoUnificado
             _userLabel.Text = loggedIn ? ("Usuario: " + user.nombre_completo) : "Acceso restringido";
             PositionTopBarControls();
 
-            if (!loggedIn && !string.Equals(_activeModuleId, "hub", StringComparison.OrdinalIgnoreCase))
+            if (!loggedIn)
             {
                 SwitchModule("hub", "");
+                ReloadHubView();
             }
             else if (loggedIn && !string.Equals(_activeModuleId, "hub", StringComparison.OrdinalIgnoreCase)
                      && GetModuleAccessMode(user, _activeModuleId) == "none")
@@ -380,31 +393,41 @@ namespace PanelAdministrativoUnificado
             PositionTopBarControls();
         }
 
-        private Button CreateFooterButton(string text, string iconKey, int top)
+        private Button CreateFooterButton(string text, string iconKey, int top, bool isDanger)
         {
             var btn = new Button
             {
                 Text = "      " + text,
                 TextAlign = ContentAlignment.MiddleLeft,
-                ForeColor = Color.FromArgb(203, 213, 225),
-                BackColor = Color.FromArgb(24, 34, 53),
+                ForeColor = isDanger ? Color.White : Color.FromArgb(203, 213, 225),
+                BackColor = isDanger ? Color.FromArgb(190, 18, 60) : Color.FromArgb(24, 34, 53),
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 8.2f, FontStyle.Regular),
-                Size = new Size(SIDEBAR_EXPANDED - 16, 30),
+                Font = new Font("Segoe UI", isDanger ? 9f : 8.2f, isDanger ? FontStyle.Bold : FontStyle.Regular),
+                Size = new Size(SIDEBAR_EXPANDED - 16, isDanger ? 38 : 30),
                 Location = new Point(8, top),
                 Cursor = Cursors.Hand,
                 Padding = new Padding(8, 0, 0, 0),
                 Tag = new string[] { text, iconKey }
             };
-            btn.FlatAppearance.BorderSize = 0;
+            btn.FlatAppearance.BorderSize = isDanger ? 1 : 0;
+            if (isDanger)
+            {
+                btn.FlatAppearance.BorderColor = Color.FromArgb(244, 63, 94);
+                btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(225, 29, 72);
+                btn.FlatAppearance.MouseDownBackColor = Color.FromArgb(159, 18, 57);
+            }
+            else
+            {
+                btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(30, 41, 59);
+            }
             var tip = new ToolTip();
             tip.SetToolTip(btn, text);
             btn.Paint += (s, e) =>
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                int ix = _sidebarCollapsed ? (btn.Width / 2 - 7) : 10;
+                int ix = _sidebarCollapsed ? (btn.Width / 2 - 7) : 11;
                 int iy = btn.Height / 2 - 7;
-                DrawNavIcon(e.Graphics, iconKey, ix, iy, Color.FromArgb(148, 163, 184));
+                DrawNavIcon(e.Graphics, iconKey, ix, iy, isDanger ? Color.White : Color.FromArgb(148, 163, 184));
             };
             return btn;
         }
@@ -526,6 +549,16 @@ namespace PanelAdministrativoUnificado
                     case "shield":
                         g.DrawPolygon(pen, new[] { new Point(x + 8, y + 1), new Point(x + 14, y + 3), new Point(x + 13, y + 10), new Point(x + 8, y + 15), new Point(x + 3, y + 10), new Point(x + 2, y + 3) });
                         g.DrawLines(pen, new[] { new Point(x + 5, y + 8), new Point(x + 7, y + 10), new Point(x + 11, y + 6) });
+                        break;
+                    case "sales":
+                        g.DrawLines(pen, new[] { new Point(x + 2, y + 12), new Point(x + 6, y + 8), new Point(x + 9, y + 10), new Point(x + 14, y + 4) });
+                        g.DrawLines(pen, new[] { new Point(x + 10, y + 4), new Point(x + 14, y + 4), new Point(x + 14, y + 8) });
+                        g.DrawLine(pen, x + 2, y + 14, x + 14, y + 14);
+                        break;
+                    case "logout":
+                        g.DrawLines(pen, new[] { new Point(x + 7, y + 2), new Point(x + 2, y + 2), new Point(x + 2, y + 13), new Point(x + 7, y + 13) });
+                        g.DrawLine(pen, x + 6, y + 7, x + 14, y + 7);
+                        g.DrawLines(pen, new[] { new Point(x + 11, y + 4), new Point(x + 14, y + 7), new Point(x + 11, y + 10) });
                         break;
                     case "alert":
                         g.DrawArc(pen, x + 3, y + 2, 8, 8, 180, 180);
@@ -728,6 +761,15 @@ namespace PanelAdministrativoUnificado
                 kv.Value.ForeColor = active ? Color.White : Color.FromArgb(148, 163, 184);
                 kv.Value.Font = new Font("Segoe UI", 9.2f, active ? FontStyle.Bold : FontStyle.Regular);
                 kv.Value.Invalidate();
+            }
+        }
+
+        private void ReloadHubView()
+        {
+            WebView2 wv;
+            if (_views.TryGetValue("hub", out wv) && wv.CoreWebView2 != null)
+            {
+                try { wv.CoreWebView2.Reload(); } catch { }
             }
         }
 

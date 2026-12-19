@@ -88,7 +88,7 @@ namespace PanelAdministrativoUnificado
                     _hubServer != null ? _hubServer.CurrentUser : null,
                     ShowBalloon,
                     () => ThreadPool.QueueUserWorkItem(_ => { if (_mayoristasService != null) _mayoristasService.CheckAlerts(true); }),
-                    () => ThreadPool.QueueUserWorkItem(_ => { if (_mayoristasService != null) _mayoristasService.RunBackup(true); }),
+                    () => { if (_hubServer != null) _hubServer.Logout(); },
                     () => CheckUpdatesInteractive(true)
                 );
 
@@ -382,8 +382,6 @@ namespace PanelAdministrativoUnificado
             if (_mayoristasService != null)
             {
                 menu.Items.Add("Verificar alertas de vencimientos", null, (s, e) => ThreadPool.QueueUserWorkItem(_ => _mayoristasService.CheckAlerts(true)));
-                menu.Items.Add("Ejecutar respaldo ahora", null, (s, e) => ThreadPool.QueueUserWorkItem(_ => _mayoristasService.RunBackup(true)));
-                menu.Items.Add("Abrir carpeta de respaldos", null, (s, e) => _mayoristasService.OpenBackupFolder());
             }
 
             menu.Items.Add(new ToolStripSeparator());

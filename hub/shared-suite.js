@@ -685,6 +685,9 @@
     },
   };
 
+  const MAY_SB_URL = "https://gdkaavwxjemjcrwgjnaf.supabase.co";
+  const MAY_SB_KEY = "sb_publishable_d9A9N-4Y-O7PjeIVoMNTvg_cUiA854l";
+
   window.SuiteAI = {
     fileToBase64(file) {
       return new Promise((resolve, reject) => {
@@ -695,20 +698,129 @@
       });
     },
 
-    async saveGeminiKeyToConfig(key) {
-      await fetch(SB_URL + "/rest/v1/sistema_config", {
-        method: "POST",
-        headers: {
-          apikey: SB_KEY,
-          "Content-Type": "application/json",
-          Prefer: "resolution=merge-duplicates,return=minimal",
-        },
-        body: JSON.stringify({
-          clave: "gemini_api_key",
-          valor: key.trim(),
-          updated_at: new Date().toISOString(),
-        }),
-      });
+    async _getSharedMayoristasToken(forceRefresh) {
+      try {
+        const r = await fetch(
+          SB_URL + "/rest/v1/sistema_config?clave=eq.mayoristas_shared_session&select=valor",
+          { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }, cache: "no-store" }
+        );
+        if (!r.ok) return null;
+        const rows = await r.json();
+        if (!Array.isArray(rows) || !rows[0] || !rows[0].valor) return null;
+        const sess = JSON.parse(rows[0].valor);
+        if (!sess || !sess.refresh_token) return sess && sess.access_token ? sess.access_token : null;
+
+        // Verificar si el JWT venció o si se pidió refresh forzado
+        let needsRefresh = !!forceRefresh;
+        if (!needsRefresh && sess.access_token) {
+          try {
+            const payload = JSON.parse(atob(sess.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+            if (!payload.exp || payload.exp * 1000 < Date.now() + 60000) needsRefresh = true;
+          } catch (e) {
+            needsRefresh = true;
+          }
+        } else if (!sess.access_token) {
+          needsRefresh = true;
+        }
+
+        if (!needsRefresh) return sess.access_token;
+
+        const refResp = await fetch(MAY_SB_URL + "/auth/v1/token?grant_type=refresh_token", {
+          method: "POST",
+          headers: { apikey: MAY_SB_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: sess.refresh_token }),
+        });
+        if (!refResp.ok) return sess.access_token || null;
+        const refData = await refResp.json();
+        if (refData && refData.access_token) {
+          const updated = {
+            access_token: refData.access_token,
+            refresh_token: refData.refresh_token || sess.refresh_token,
+            user_id: (refData.user && refData.user.id) || sess.user_id || "",
+            email: (refData.user && refData.user.email) || sess.email || "",
+            updated_at: new Date().toISOString(),
+          };
+          fetch(SB_URL + "/rest/v1/sistema_config", {
+            method: "POST",
+            headers: {
+              apikey: SB_KEY,
+              Authorization: "Bearer " + SB_KEY,
+              "Content-Type": "application/json",
+              Prefer: "resolution=merge-duplicates,return=minimal",
+            },
+            body: JSON.stringify({
+              clave: "mayoristas_shared_session",
+              valor: JSON.stringify(updated),
+              updated_at: updated.updated_at,
+            }),
+          }).catch(() => {});
+          return refData.access_token;
+        }
+        return sess.access_token || null;
+      } catch (e) {
+        return null;
+      }
+    },
+
+    async _callFallbackParseTicket(mode, imageBase64, mimeType) {
+      const fnMode = mode === "check" ? "transfer" : "ticket";
+      const invoke = async (token) => {
+        const resp = await fetch(MAY_SB_URL + "/functions/v1/parse-ticket", {
+          method: "POST",
+          headers: {
+            apikey: MAY_SB_KEY,
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ mode: fnMode, imageBase64, mimeType }),
+        });
+        const json = await resp.json().catch(() => ({}));
+        return { ok: resp.ok, status: resp.status, json };
+      };
+
+      let token = await this._getSharedMayoristasToken(false);
+      if (!token) throw new Error("El servicio de lectura automática requiere iniciar sesión en el panel.");
+      let res = await invoke(token);
+      if (!res.ok && (res.status === 401 || res.status === 403)) {
+        token = await this._getSharedMayoristasToken(true);
+        if (token) res = await invoke(token);
+      }
+      if (!res.ok) {
+        throw new Error((res.json && res.json.error) || "No se pudo interpretar la imagen.");
+      }
+
+      const raw = res.json || {};
+      if (mode === "check") {
+        const ref = String(raw.referencia_pago || "");
+        const obs = String(raw.observaciones || "");
+        const cuitMatch = (ref + " " + obs).match(/\b\d{2}-?\d{8}-?\d\b/);
+        const fechaCobroMatch = (obs + " " + ref).match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+        return {
+          numero_cheque: raw.numero_comprobante || "",
+          banco: raw.banco || "",
+          monto: Number(raw.monto || raw.total || 0),
+          fecha_emision: raw.fecha || "",
+          fecha_cobro: (fechaCobroMatch && fechaCobroMatch[1]) || raw.fecha || "",
+          titular: raw.cliente_sugerido || raw.referencia_pago || "",
+          cuit_librador: cuitMatch ? cuitMatch[0] : "",
+          tipo_cheque: /echeq/i.test(obs + " " + ref) ? "echeq" : "diferido",
+          observaciones: obs,
+        };
+      }
+      const items = Array.isArray(raw.items) ? raw.items : [];
+      const detalleAuto = items.length
+        ? items.slice(0, 4).map((x) => x.producto || x.nombre).filter(Boolean).join(", ")
+        : (raw.observaciones || "");
+      return {
+        fecha: raw.fecha || "",
+        fecha_vencimiento: "",
+        numero_comprobante: raw.numero_comprobante || "",
+        tipo_comprobante: "Factura",
+        proveedor_sugerido: raw.cliente_sugerido || "",
+        detalle: detalleAuto,
+        monto_total: Number(raw.total || raw.monto || 0),
+        items,
+      };
     },
 
     async scanDocument(mode, fileOrObj) {
@@ -723,40 +835,24 @@
         mimeType = fileOrObj.mimeType || "image/jpeg";
       }
 
-      const callFn = async (extraKey) => {
+      // 1. Intentar con la Edge Function del Panel (usa clave en servidor Supabase)
+      try {
         const resp = await fetch(SB_URL + "/functions/v1/parse-document", {
           method: "POST",
           headers: {
             apikey: SB_KEY,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            mode,
-            imageBase64,
-            mimeType,
-            geminiApiKey: extraKey || localStorage.getItem("suite_gemini_key") || undefined,
-          }),
+          body: JSON.stringify({ mode, imageBase64, mimeType }),
         });
-        const json = await resp.json();
-        return { ok: resp.ok, status: resp.status, json };
-      };
-
-      let res = await callFn();
-      if (!res.ok && res.json && res.json.code === "MISSING_GEMINI_KEY") {
-        const entered = window.prompt(
-          "Para activar la lectura automática de imágenes en todas las PCs, ingrese por única vez su clave de API de Google Gemini:"
-        );
-        if (entered && entered.trim()) {
-          localStorage.setItem("suite_gemini_key", entered.trim());
-          await this.saveGeminiKeyToConfig(entered.trim());
-          res = await callFn(entered.trim());
+        const json = await resp.json().catch(() => ({}));
+        if (resp.ok && json && json.data) {
+          return json.data;
         }
-      }
+      } catch (e) {}
 
-      if (!res.ok) {
-        throw new Error((res.json && res.json.error) || "No se pudo interpretar la imagen.");
-      }
-      return res.json.data;
+      // 2. Fallback automático y transparente a la Edge Function de Supabase con secreto activo
+      return await this._callFallbackParseTicket(mode, imageBase64, mimeType);
     },
 
     async scanCheck(fileOrObj) {
@@ -765,6 +861,392 @@
 
     async scanInvoice(fileOrObj) {
       return this.scanDocument("invoice", fileOrObj);
+    },
+  };
+
+  window.SuiteAttachments = {
+    async prepareFile(file) {
+      if (!file) return null;
+      if (file.type === "application/pdf") {
+        if (file.size > 750 * 1024) {
+          throw new Error("El archivo PDF supera el límite de 750 KB.");
+        }
+        const conv = await window.SuiteAI.fileToBase64(file);
+        return { dataUrl: conv.base64, mimeType: "application/pdf", filename: file.name || "comprobante.pdf" };
+      }
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => resolve({ dataUrl: String(reader.result || ""), mimeType: file.type || "image/jpeg", filename: file.name || "comprobante.jpg" });
+          img.onload = () => {
+            const maxDim = 1100;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.74);
+            resolve({ dataUrl, mimeType: "image/jpeg", filename: (file.name || "comprobante").replace(/\.[^.]+$/, "") + ".jpg" });
+          };
+          img.src = String(reader.result || "");
+        };
+        reader.readAsDataURL(file);
+      });
+    },
+
+    async save(mod, recordId, fileOrPrepared) {
+      if (!mod || !recordId || !fileOrPrepared) return false;
+      const cleanId = String(recordId).trim();
+      const prep = fileOrPrepared.dataUrl ? fileOrPrepared : await this.prepareFile(fileOrPrepared);
+      if (!prep || !prep.dataUrl) return false;
+      const nowIso = new Date().toISOString();
+      const clave = "adjunto_" + mod + "_" + cleanId;
+      const r = await fetch(SB_URL + "/rest/v1/sistema_config", {
+        method: "POST",
+        headers: {
+          apikey: SB_KEY,
+          Authorization: "Bearer " + SB_KEY,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          clave,
+          valor: JSON.stringify({
+            dataUrl: prep.dataUrl,
+            mimeType: prep.mimeType || "image/jpeg",
+            filename: prep.filename || "adjunto.jpg",
+            savedAt: nowIso,
+          }),
+          updated_at: nowIso,
+        }),
+      });
+      if (!r.ok) return false;
+
+      // Actualizar índice liviano para saber qué registros tienen adjunto
+      try {
+        const idx = await this.listIds(mod);
+        if (!idx.includes(cleanId)) {
+          idx.unshift(cleanId);
+          await fetch(SB_URL + "/rest/v1/sistema_config", {
+            method: "POST",
+            headers: {
+              apikey: SB_KEY,
+              Authorization: "Bearer " + SB_KEY,
+              "Content-Type": "application/json",
+              Prefer: "resolution=merge-duplicates,return=minimal",
+            },
+            body: JSON.stringify({
+              clave: "adjuntos_index_" + mod,
+              valor: JSON.stringify(idx.slice(0, 2000)),
+              updated_at: nowIso,
+            }),
+          });
+        }
+      } catch (e) {}
+      return true;
+    },
+
+    async listIds(mod) {
+      try {
+        const r = await fetch(
+          SB_URL + "/rest/v1/sistema_config?clave=eq.adjuntos_index_" + encodeURIComponent(mod) + "&select=valor",
+          { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }, cache: "no-store" }
+        );
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            const parsed = JSON.parse(rows[0].valor);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return [];
+    },
+
+    async get(mod, recordId) {
+      try {
+        const clave = "adjunto_" + mod + "_" + String(recordId).trim();
+        const r = await fetch(
+          SB_URL + "/rest/v1/sistema_config?clave=eq." + encodeURIComponent(clave) + "&select=valor",
+          { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }, cache: "no-store" }
+        );
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            return JSON.parse(rows[0].valor);
+          }
+        }
+      } catch (e) {}
+      return null;
+    },
+
+    async openViewer(mod, recordId, title) {
+      const existing = document.getElementById("suite-att-modal");
+      if (existing) existing.remove();
+      const overlay = document.createElement("div");
+      overlay.id = "suite-att-modal";
+      overlay.style.cssText =
+        "position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.82);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,Segoe UI,sans-serif;";
+      overlay.innerHTML =
+        '<div style="background:#fff;border-radius:16px;max-width:920px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 25px 50px rgba(0,0,0,0.4);">' +
+        '<div style="padding:14px 20px;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+        '<div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (title || "Comprobante Adjunto").replace(/</g, "&lt;") + "</div>" +
+        '<div style="display:flex;align-items:center;gap:8px;">' +
+        '<a id="suite-att-dl" href="#" download="comprobante.jpg" style="display:none;padding:6px 12px;border-radius:8px;background:#2563eb;color:#fff;font-size:12px;font-weight:700;text-decoration:none;">Descargar</a>' +
+        '<button id="suite-att-close" style="background:transparent;border:none;color:#cbd5e1;font-size:22px;cursor:pointer;padding:0 6px;">&times;</button>' +
+        "</div></div>" +
+        '<div id="suite-att-body" style="padding:20px;overflow:auto;display:flex;align-items:center;justify-content:center;min-height:260px;background:#f8fafc;">' +
+        '<span style="color:#64748b;font-size:13px;">Cargando archivo adjunto...</span>' +
+        "</div></div>";
+      document.body.appendChild(overlay);
+      const closeFn = () => overlay.remove();
+      overlay.addEventListener("click", (ev) => { if (ev.target === overlay) closeFn(); });
+      document.getElementById("suite-att-close").onclick = closeFn;
+
+      const att = await this.get(mod, recordId);
+      const body = document.getElementById("suite-att-body");
+      const dl = document.getElementById("suite-att-dl");
+      if (!att || !att.dataUrl) {
+        body.innerHTML = '<span style="color:#dc2626;font-size:13px;font-weight:600;">No se encontró un archivo adjunto guardado para este registro.</span>';
+        return;
+      }
+      dl.href = att.dataUrl;
+      dl.download = att.filename || "comprobante.jpg";
+      dl.style.display = "inline-block";
+      if (att.mimeType === "application/pdf") {
+        body.innerHTML = '<iframe src="' + att.dataUrl + '" style="width:100%;height:74vh;border:none;border-radius:8px;"></iframe>';
+      } else {
+        body.innerHTML = '<img src="' + att.dataUrl + '" style="max-width:100%;max-height:74vh;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);" />';
+      }
+    },
+  };
+
+  window.SuiteBackup = {
+    TABLES: [
+      { key: "compras_sucursales", label: "Sucursales" },
+      { key: "compras_proveedores", label: "Proveedores" },
+      { key: "compras_comprobantes", label: "Compras y Comprobantes" },
+      { key: "compras_pagos", label: "Pagos a Proveedores" },
+      { key: "tesoreria_cierres", label: "Tesorería — Cierres" },
+      { key: "tesoreria_movimientos", label: "Tesorería — Movimientos" },
+      { key: "tesoreria_pagos_pendientes", label: "Tesorería — Pagos Pendientes" },
+      { key: "rrhh_empleados", label: "Empleados" },
+      { key: "rrhh_novedades", label: "RRHH — Novedades" },
+      { key: "rrhh_liquidaciones", label: "RRHH — Liquidaciones" },
+      { key: "products", label: "Frigorífico — Productos" },
+      { key: "clients", label: "Frigorífico — Clientes" },
+      { key: "sales", label: "Frigorífico — Ventas" },
+      { key: "sale_items", label: "Frigorífico — Detalle Ventas" },
+      { key: "payments", label: "Frigorífico — Cobranzas" },
+      { key: "checks", label: "Frigorífico — Cheques" },
+      { key: "frigo_salidas_diarias", label: "Auditoría Frigorífico — Salidas" },
+      { key: "frigo_salidas_items", label: "Auditoría Frigorífico — Ítems Salidas" },
+    ],
+
+    _todayISO() {
+      const d = new Date();
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    },
+
+    async _fetchTable(table) {
+      const r = await fetch(SB_URL + "/rest/v1/" + table + "?select=*&limit=5000", {
+        headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+        cache: "no-store",
+      });
+      if (!r.ok) return [];
+      const data = await r.json();
+      return Array.isArray(data) ? data : [];
+    },
+
+    async listBackups() {
+      try {
+        const r = await fetch(SB_URL + "/rest/v1/sistema_config?clave=eq.backup_diario_index&select=valor", {
+          headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+          cache: "no-store",
+        });
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            const parsed = JSON.parse(rows[0].valor);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return [];
+    },
+
+    async getBackup(keyName) {
+      const r = await fetch(SB_URL + "/rest/v1/sistema_config?clave=eq." + encodeURIComponent(keyName) + "&select=valor", {
+        headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+        cache: "no-store",
+      });
+      if (!r.ok) return null;
+      const rows = await r.json();
+      if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+        return JSON.parse(rows[0].valor);
+      }
+      return null;
+    },
+
+    async runBackupNow(customSuffix) {
+      const dateStr = this._todayISO();
+      const clave = customSuffix ? ("backup_diario_" + dateStr + "_" + customSuffix) : ("backup_diario_" + dateStr);
+      const data = {};
+      const counts = {};
+      let totalRows = 0;
+
+      for (const t of this.TABLES) {
+        try {
+          const rows = await this._fetchTable(t.key);
+          data[t.key] = rows;
+          counts[t.key] = rows.length;
+          totalRows += rows.length;
+        } catch (e) {
+          data[t.key] = [];
+          counts[t.key] = 0;
+        }
+      }
+
+      // Guardar también configuraciones de negocio (ventas diarias, ARCA, sectores, etc., excluyendo backups y adjuntos pesados)
+      try {
+        const cfgRows = await this._fetchTable("sistema_config");
+        const bizCfg = cfgRows.filter(
+          (r) =>
+            r &&
+            r.clave &&
+            !String(r.clave).startsWith("backup_diario_") &&
+            !String(r.clave).startsWith("adjunto_") &&
+            r.clave !== "mayoristas_shared_session" &&
+            r.clave !== "gemini_api_key"
+        );
+        data.sistema_config_negocio = bizCfg;
+        counts.sistema_config_negocio = bizCfg.length;
+        totalRows += bizCfg.length;
+      } catch (e) {}
+
+      const nowIso = new Date().toISOString();
+      const snapshot = {
+        version: "2.5.0",
+        clave,
+        fecha: dateStr,
+        created_at: nowIso,
+        total_rows: totalRows,
+        counts,
+        tables: data,
+      };
+      const serialized = JSON.stringify(snapshot);
+      const sizeKb = Math.round((serialized.length / 1024) * 10) / 10;
+
+      const saveResp = await fetch(SB_URL + "/rest/v1/sistema_config", {
+        method: "POST",
+        headers: {
+          apikey: SB_KEY,
+          Authorization: "Bearer " + SB_KEY,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({ clave, valor: serialized, updated_at: nowIso }),
+      });
+      if (!saveResp.ok) throw new Error("No se pudo guardar el respaldo en la base de datos.");
+
+      const idx = await this.listBackups();
+      const entry = { clave, fecha: dateStr, created_at: nowIso, total_rows: totalRows, size_kb: sizeKb, counts };
+      const nextIdx = [entry].concat(idx.filter((x) => x && x.clave !== clave)).slice(0, 14);
+
+      // Limpiar respaldos antiguos que salieron de la ventana de 14 días
+      const keepKeys = new Set(nextIdx.map((x) => x.clave));
+      for (const old of idx) {
+        if (old && old.clave && !keepKeys.has(old.clave)) {
+          fetch(SB_URL + "/rest/v1/sistema_config?clave=eq." + encodeURIComponent(old.clave), {
+            method: "DELETE",
+            headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+          }).catch(() => {});
+        }
+      }
+
+      await fetch(SB_URL + "/rest/v1/sistema_config", {
+        method: "POST",
+        headers: {
+          apikey: SB_KEY,
+          Authorization: "Bearer " + SB_KEY,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          clave: "backup_diario_index",
+          valor: JSON.stringify(nextIdx),
+          updated_at: nowIso,
+        }),
+      });
+      return entry;
+    },
+
+    async runDailyIfNeeded() {
+      try {
+        const today = this._todayISO();
+        if (localStorage.getItem("suite_last_daily_backup") === today) return false;
+        const idx = await this.listBackups();
+        if (idx.some((x) => x && x.clave === "backup_diario_" + today)) {
+          localStorage.setItem("suite_last_daily_backup", today);
+          return false;
+        }
+        await this.runBackupNow();
+        localStorage.setItem("suite_last_daily_backup", today);
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log("Sistema", "RESPALDO", "Respaldo Diario Automático", "Copia automática guardada en base de datos (" + today + ")");
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+
+    async restoreBackup(clave, selectedTables) {
+      const snap = await this.getBackup(clave);
+      if (!snap || !snap.tables) throw new Error("No se encontró el respaldo seleccionado.");
+
+      // Respaldo de seguridad previo antes de restaurar
+      try { await this.runBackupNow("pre_restore_" + Date.now()); } catch (e) {}
+
+      const targets = Array.isArray(selectedTables) && selectedTables.length
+        ? selectedTables
+        : Object.keys(snap.tables);
+      const restored = {};
+
+      for (const tbl of targets) {
+        const rows = snap.tables[tbl];
+        if (!Array.isArray(rows) || !rows.length) { restored[tbl] = 0; continue; }
+        const destTable = tbl === "sistema_config_negocio" ? "sistema_config" : tbl;
+        // Upsert en lotes de 100 filas
+        let okCount = 0;
+        for (let i = 0; i < rows.length; i += 100) {
+          const chunk = rows.slice(i, i + 100);
+          const r = await fetch(SB_URL + "/rest/v1/" + destTable, {
+            method: "POST",
+            headers: {
+              apikey: SB_KEY,
+              Authorization: "Bearer " + SB_KEY,
+              "Content-Type": "application/json",
+              Prefer: "resolution=merge-duplicates,return=minimal",
+            },
+            body: JSON.stringify(chunk),
+          });
+          if (r.ok) okCount += chunk.length;
+        }
+        restored[tbl] = okCount;
+      }
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log("Sistema", "RESTAURACIÓN", clave, "Datos restaurados desde respaldo: " + Object.keys(restored).join(", "));
+      }
+      return restored;
     },
   };
 

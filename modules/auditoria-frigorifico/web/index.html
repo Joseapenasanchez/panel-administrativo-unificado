@@ -23,15 +23,16 @@
     <!-- Header -->
     <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
       <div>
-        <h1 class="text-xl font-bold text-slate-900">Salidas de Frigorífico y Auditoría Diaria</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Carga independiente de mercadería salida del frigorífico y control cruzado diario de kilos y unidades contra remitos vendidos</p>
+        <h1 class="text-xl font-bold text-slate-900">Salidas de Frigorífico y Auditoría</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Control de salidas de carne a sucursales y clientes, auditoría contra remitos y conciliación de kilos ARCA</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
           <button id="tab-auditoria" onclick="switchTab('auditoria')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Auditoría Diaria</button>
           <button id="tab-salidas" onclick="switchTab('salidas')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Partes de Salida</button>
+          <button id="tab-arca" onclick="switchTab('arca')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Auditoría ARCA</button>
         </div>
-        <button onclick="openSalidaModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+        <button data-edit-only="true" onclick="openSalidaModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
           + Cargar Salida del Día
         </button>
       </div>
@@ -48,46 +49,79 @@
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Hasta</label>
           <input type="date" id="f-hasta" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-slate-50" />
         </div>
-        <div>
+        <div id="wrap-peso-ref">
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Comparar Kilos Ventas por</label>
           <select id="f-peso-ref" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
             <option value="scale">Peso Balanza (Válido)</option>
             <option value="label">Peso Etiqueta</option>
           </select>
         </div>
+        <div id="wrap-dest-filter">
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Tipo Destino (Salidas)</label>
+          <select id="f-dest-tipo" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+            <option value="">Todos los destinos</option>
+            <option value="sucursal">Solo Sucursales</option>
+            <option value="cliente">Solo Clientes</option>
+            <option value="sin_asignar">Sin asignar / Otros</option>
+          </select>
+        </div>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="exportAuditExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Excel</button>
-        <button onclick="exportAuditPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">PDF Auditoría</button>
+        <button onclick="exportCurrentExcel()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Excel</button>
+        <button onclick="exportCurrentPdf()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">PDF</button>
       </div>
     </section>
 
-    <!-- KPIs Auditoría -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- KPIs Auditoría Diaria / Salidas -->
+    <section id="kpis-general" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Total Salido Frigorífico</div>
         <div id="kpi-sal-kg" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0,00 kg</div>
+        <div id="kpi-sal-split" class="text-[11px] text-slate-500 mt-0.5">Sucursales: 0 kg · Clientes: 0 kg</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Total Vendido (Remitos)</div>
         <div id="kpi-ven-kg" class="text-2xl font-bold text-indigo-700 mt-1 tabular-nums">0,00 kg</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">Remitos activos del período</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Diferencia Neta Período</div>
         <div id="kpi-dif-kg" class="text-2xl font-bold mt-1 tabular-nums">0,00 kg</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">Salidas vs Remitos vendidos</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Días con Diferencia</div>
         <div id="kpi-dias-err" class="text-2xl font-bold mt-1 tabular-nums">0</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">En auditoría diaria</div>
       </div>
     </section>
 
-    <!-- Vista Auditoría Diaria -->
+    <!-- Resumen por Categoría (Impacta en Balance General) -->
+    <section id="kpis-cats" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+        <span class="text-xs font-semibold text-slate-600">Carnes</span>
+        <span id="cat-carnes-kg" class="text-sm font-bold text-slate-900 tabular-nums">0,00 kg</span>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+        <span class="text-xs font-semibold text-slate-600">Achuras</span>
+        <span id="cat-achuras-kg" class="text-sm font-bold text-amber-700 tabular-nums">0,00 kg</span>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+        <span class="text-xs font-semibold text-slate-600">Embutidos</span>
+        <span id="cat-embutidos-kg" class="text-sm font-bold text-rose-700 tabular-nums">0,00 kg</span>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between">
+        <span class="text-xs font-semibold text-slate-600">Otros</span>
+        <span id="cat-otros-kg" class="text-sm font-bold text-slate-700 tabular-nums">0,00 kg</span>
+      </div>
+    </section>
+
+    <!-- Vista 1: Auditoría Diaria -->
     <section id="view-auditoria" class="space-y-4">
       <div id="audit-list" class="space-y-3"></div>
     </section>
 
-    <!-- Vista Partes de Salida -->
+    <!-- Vista 2: Partes de Salida -->
     <section id="view-salidas" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-xs sm:text-sm">
@@ -95,8 +129,9 @@
             <tr>
               <th class="px-4 py-3 text-left font-semibold">Parte N°</th>
               <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+              <th class="px-4 py-3 text-left font-semibold">Destino Asignado</th>
               <th class="px-4 py-3 text-left font-semibold">Responsable / Cámara</th>
-              <th class="px-4 py-3 text-left font-semibold">Detalle de Cortes</th>
+              <th class="px-4 py-3 text-left font-semibold">Detalle de Cortes y Categorías</th>
               <th class="px-4 py-3 text-right font-semibold">Total Kg</th>
               <th class="px-4 py-3 text-right font-semibold">Total Unid.</th>
               <th class="px-4 py-3 text-right font-semibold">Acciones</th>
@@ -106,20 +141,185 @@
         </table>
       </div>
     </section>
+
+    <!-- Vista 3: Auditoría ARCA -->
+    <section id="view-arca" class="hidden space-y-5">
+      <!-- KPIs ARCA -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Salidas a Sucursales</div>
+          <div id="arca-kpi-suc" class="text-xl font-bold text-blue-700 mt-1 tabular-nums">0,00 kg</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Salidas a Clientes</div>
+          <div id="arca-kpi-cli" class="text-xl font-bold text-indigo-700 mt-1 tabular-nums">0,00 kg</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Total Salidas (Todo)</div>
+          <div id="arca-kpi-tot-sal" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">0,00 kg</div>
+          <div id="arca-kpi-otras" class="text-[11px] text-slate-500 mt-0.5">Otras / Sin asignar: 0 kg</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Total Kilos ARCA</div>
+          <div id="arca-kpi-tot-arca" class="text-xl font-bold text-amber-700 mt-1 tabular-nums">0,00 kg</div>
+        </div>
+        <div id="arca-kpi-card-dif" class="bg-white border-2 border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Diferencia (Salidas − ARCA)</div>
+          <div id="arca-kpi-dif" class="text-xl font-bold mt-1 tabular-nums">0,00 kg</div>
+          <div id="arca-kpi-estado" class="text-[11px] font-bold mt-0.5">—</div>
+        </div>
+      </div>
+
+      <!-- Formulario de Carga Rápida ARCA -->
+      <form data-edit-only="true" onsubmit="saveArcaEntry(event)" class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Cargar Kilos Declarados en ARCA</h2>
+            <p class="text-[11px] text-slate-500">Ingresá los kilos informados en ARCA para contrastarlos contra la suma total de salidas a sucursales, clientes y despachos del período.</p>
+          </div>
+          <input type="hidden" id="arca-edit-id" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs">
+          <div class="sm:col-span-3">
+            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
+            <input type="date" id="arca-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block font-semibold text-slate-600 mb-1">Kilos ARCA *</label>
+            <input type="number" step="0.001" min="0" id="arca-kg" required placeholder="Ej: 1540.50" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold tabular-nums" />
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block font-semibold text-slate-600 mb-1">Comprobante / Referencia / Notas</label>
+            <input type="text" id="arca-obs" placeholder="Ej: Remito Electrónico Cárnico / Tropa..." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div class="sm:col-span-2 flex gap-1.5">
+            <button type="submit" id="arca-btn-save" class="flex-1 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold">Guardar</button>
+            <button type="button" id="arca-btn-cancel" onclick="resetArcaForm()" class="hidden px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-600 font-semibold">✕</button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Tabla de Conciliación Diaria ARCA -->
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700">Conciliación Diaria: Salidas Totales vs Kilos ARCA</h3>
+          <span class="text-[11px] text-slate-500">El total de salidas (Sucursales + Clientes + Otras) debe coincidir con los kilos declarados en ARCA</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-3 text-right font-semibold">A Sucursales</th>
+                <th class="px-4 py-3 text-right font-semibold">A Clientes</th>
+                <th class="px-4 py-3 text-right font-semibold">Otras Salidas</th>
+                <th class="px-4 py-3 text-right font-semibold">Total Salido</th>
+                <th class="px-4 py-3 text-right font-semibold">Kilos ARCA</th>
+                <th class="px-4 py-3 text-right font-semibold">Diferencia</th>
+                <th class="px-4 py-3 text-center font-semibold">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="arca-daily-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="arca-daily-tfoot" class="bg-slate-100 border-t-2 border-slate-300 font-bold text-xs sm:text-sm"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Detalle de Registros ARCA Cargados -->
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-200 bg-slate-50">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700">Registros de Kilos ARCA Cargados en el Período</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Kilos ARCA</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Referencia / Observaciones</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Cargado por</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="arca-entries-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </div>
 
   <!-- Modal Cargar / Editar Salida Diaria -->
   <div id="modal-salida" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-    <form onsubmit="saveSalida(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+    <form onsubmit="saveSalida(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <div>
           <h3 id="sal-modal-title" class="text-base font-bold text-slate-900">Cargar Parte Diario de Salida de Frigorífico</h3>
-          <p class="text-[11px] text-slate-500">Este registro es independiente y no modifica los remitos ni saldos de clientes.</p>
+          <p class="text-[11px] text-slate-500">Asigná la salida a una sucursal o a un cliente. Los totales por categoría impactan automáticamente en Balance y Auditoría ARCA.</p>
         </div>
-        <button type="button" onclick="closeSalidaModal()" class="p-1 text-slate-400 hover:text-slate-700">✕</button>
+        <button type="button" onclick="closeSalidaModal()" class="p-1 text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
       </div>
       <div class="p-6 overflow-y-auto space-y-4 text-xs">
         <input type="hidden" id="s-id" />
+
+        <!-- Destino de la Salida (Sucursal / Cliente + Crear Cliente) -->
+        <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase tracking-wide text-blue-900">Destino de la Salida</span>
+            <div class="inline-flex rounded-lg border border-blue-200 bg-white p-0.5">
+              <button type="button" id="dest-btn-sucursal" onclick="setDestTipo('sucursal')" class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white">Sucursal</button>
+              <button type="button" id="dest-btn-cliente" onclick="setDestTipo('cliente')" class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900">Cliente</button>
+              <button type="button" id="dest-btn-ninguno" onclick="setDestTipo('')" class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900">Sin asignar</button>
+            </div>
+          </div>
+
+          <div id="dest-sucursal-wrap">
+            <label class="block font-semibold text-slate-700 mb-1">Sucursal Destino *</label>
+            <select id="s-dest-sucursal" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium"></select>
+          </div>
+
+          <div id="dest-cliente-wrap" class="hidden space-y-2.5">
+            <div class="flex items-end gap-2">
+              <div class="flex-1">
+                <label class="block font-semibold text-slate-700 mb-1">Cliente Destino *</label>
+                <select id="s-dest-cliente" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium"></select>
+              </div>
+              <button type="button" onclick="toggleQuickClientForm()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold whitespace-nowrap">
+                + Nuevo Cliente
+              </button>
+            </div>
+
+            <!-- Mini formulario inline para crear cliente sin salir -->
+            <div id="quick-client-box" class="hidden rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5 shadow-sm">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-900">Alta Rápida de Cliente</span>
+                <button type="button" onclick="toggleQuickClientForm(false)" class="text-slate-400 hover:text-slate-700">✕</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Nombre / Carnicería *</label>
+                  <input type="text" id="qc-name" placeholder="Ej: Carnicería San Martín" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Teléfono</label>
+                  <input type="text" id="qc-phone" placeholder="Ej: 11 5555-1234" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">CUIT</label>
+                  <input type="text" id="qc-cuit" placeholder="20-XXXXXXXX-X" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Dirección</label>
+                  <input type="text" id="qc-address" placeholder="Calle y número" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300" />
+                </div>
+              </div>
+              <div class="flex justify-end gap-2">
+                <button type="button" onclick="toggleQuickClientForm(false)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-600">Cancelar</button>
+                <button type="button" id="qc-save-btn" onclick="createQuickClient()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Crear y Seleccionar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Fecha de Salida *</label>
@@ -137,8 +337,15 @@
 
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <span class="font-bold uppercase text-slate-500">Artículos / Cortes Salidos</span>
+            <span class="font-bold uppercase text-slate-500">Artículos / Cortes Salidos y Categoría</span>
             <button type="button" onclick="addSalidaLine()" class="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold">+ Agregar Renglón</button>
+          </div>
+          <div class="grid grid-cols-12 gap-2 px-2.5 text-[10px] font-bold uppercase text-slate-400">
+            <div class="col-span-4">Producto / Corte</div>
+            <div class="col-span-3">Categoría (Balance)</div>
+            <div class="col-span-2 text-right">Cant. / Piezas</div>
+            <div class="col-span-2 text-right">Kilos</div>
+            <div class="col-span-1"></div>
           </div>
           <div id="s-lines" class="space-y-2"></div>
         </div>
@@ -164,47 +371,129 @@
       'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
     );
 
+    const MEAT_CATEGORIES = ['Carnes', 'Achuras', 'Embutidos', 'Otros'];
+
+    let currentTab = 'auditoria';
     let products = [];
+    let branches = [];
+    let clients = [];
     let salidas = [];
+    let salidasMeta = {};
+    let arcaEntries = [];
     let sales = [];
     let draftLines = [];
+    let currentDestTipo = 'sucursal';
 
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const fmtKg = (n) => Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' kg';
-    const todayISO = () => new Date().toISOString().slice(0, 10);
+    const todayISO = () => {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
+
+    function inferCategory(rawCat, prodName) {
+      const text = String(rawCat || '').toLowerCase();
+      const name = String(prodName || '').toLowerCase();
+      if (text.includes('achur') || /achur|chinchul|mollej|ri[ñn]on|tripa|mondong|h[ií]gad|coraz[oó]n|lengua|seso|choto/.test(name)) return 'Achuras';
+      if (text.includes('embut') || /chori|morcill|salchich|longaniz|salam|butifarr|embut/.test(name)) return 'Embutidos';
+      if (text.includes('carne') || text.includes('novillo') || text.includes('cerdo') || text.includes('vacun') || text.includes('pollo') || /media res|asado|vac[ií]o|matambre|bife|cuadril|nalga|peceto|paleta|roast|bola de lomo|tapa|entra[ñn]a|pechito|bondiola|carr[eé]|costilla|picada|cuarto|mocho|aguja|falda|lomo|pata|muslo|pollo|cerdo|novillo|vaca|ternera/.test(name)) return 'Carnes';
+      return 'Otros';
+    }
+
+    function getItemCategory(it, salidaId, idx) {
+      const meta = salidasMeta[salidaId] || {};
+      if (meta.item_cats) {
+        if (meta.item_cats[idx]) return meta.item_cats[idx];
+        if (meta.item_cats.byProduct && it.product_name && meta.item_cats.byProduct[it.product_name]) {
+          return meta.item_cats.byProduct[it.product_name];
+        }
+      }
+      const p = products.find(x => x.id === it.product_id);
+      return inferCategory(p ? p.category : '', it.product_name || (p ? p.name : ''));
+    }
+
+    function getSalidaDestino(s) {
+      const meta = salidasMeta[s.id];
+      if (meta && meta.destino_tipo && meta.destino_nombre) {
+        return { tipo: meta.destino_tipo, id: meta.destino_id || '', nombre: meta.destino_nombre };
+      }
+      return { tipo: '', id: '', nombre: '' };
+    }
 
     (function initDates() {
       const now = new Date();
       const first = new Date(now.getFullYear(), now.getMonth(), 1);
       document.getElementById('f-desde').value = first.toISOString().slice(0, 10);
-      document.getElementById('f-hasta').value = now.toISOString().slice(0, 10);
+      document.getElementById('f-hasta').value = todayISO();
+      document.getElementById('arca-fecha').value = todayISO();
     })();
 
     function switchTab(t) {
-      ['auditoria', 'salidas'].forEach(k => {
+      currentTab = t;
+      ['auditoria', 'salidas', 'arca'].forEach(k => {
         document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
         document.getElementById('tab-' + k).className = k === t
           ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white'
           : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
       });
+      document.getElementById('kpis-general').classList.toggle('hidden', t === 'arca');
+      document.getElementById('kpis-cats').classList.toggle('hidden', t === 'arca');
+      document.getElementById('wrap-peso-ref').classList.toggle('hidden', t !== 'auditoria');
+      document.getElementById('wrap-dest-filter').classList.toggle('hidden', t !== 'salidas');
+      renderAll();
     }
 
     async function loadAll() {
-      const [pR, salR, venR] = await Promise.all([
-        sb.from('products').select('id,name,unit_type,is_active').order('sort_order').order('name'),
-        sb.from('frigo_salidas_diarias').select('*, frigo_salidas_items(*)').eq('estado', 'activa').order('fecha', { ascending: false }).limit(500),
-        sb.from('sales').select('id,sale_number,sale_date,total_label_weight_kg,total_scale_weight_kg,status,sale_items(product_id,product_name,unit_type,quantity,label_weight_kg,scale_weight_kg)').eq('status', 'active').order('sale_date', { ascending: false }).limit(1000)
+      const [pR, bList, cliR, salR, venR, metaR, arcaR] = await Promise.all([
+        sb.from('products').select('id,name,category,unit_type,is_active').order('sort_order').order('name'),
+        window.SuiteMaster
+          ? window.SuiteMaster.getBranches(sb)
+          : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
+        sb.from('clients').select('id,name,owner_name,phone,cuit,address,is_active').eq('is_active', true).order('name'),
+        sb.from('frigo_salidas_diarias').select('*, frigo_salidas_items(*)').eq('estado', 'activa').order('fecha', { ascending: false }).limit(800),
+        sb.from('sales').select('id,sale_number,sale_date,total_label_weight_kg,total_scale_weight_kg,status,sale_items(product_id,product_name,unit_type,quantity,label_weight_kg,scale_weight_kg)').eq('status', 'active').order('sale_date', { ascending: false }).limit(1000),
+        sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
+        sb.from('sistema_config').select('valor').eq('clave', 'auditoria_arca_registros').maybeSingle()
       ]);
+
       products = pR.data || [];
+      branches = bList || [];
+      clients = cliR.data || [];
       salidas = salR.data || [];
       sales = venR.data || [];
+
+      try {
+        salidasMeta = (metaR.data && metaR.data.valor) ? JSON.parse(metaR.data.valor) : {};
+        if (!salidasMeta || typeof salidasMeta !== 'object') salidasMeta = {};
+      } catch { salidasMeta = {}; }
+
+      try {
+        arcaEntries = (arcaR.data && arcaR.data.valor) ? JSON.parse(arcaR.data.valor) : [];
+        if (!Array.isArray(arcaEntries)) arcaEntries = [];
+      } catch { arcaEntries = []; }
+
+      populateDestinoSelects();
       renderAll();
+    }
+
+    function populateDestinoSelects() {
+      const sSel = document.getElementById('s-dest-sucursal');
+      const prevS = sSel.value;
+      sSel.innerHTML = '<option value="">Seleccionar sucursal...</option>' +
+        branches.map(b => `<option value="${esc(b.id)}" data-name="${esc(b.nombre)}">${esc(b.nombre)}</option>`).join('');
+      if (prevS) sSel.value = prevS;
+
+      const cSel = document.getElementById('s-dest-cliente');
+      const prevC = cSel.value;
+      cSel.innerHTML = '<option value="">Seleccionar cliente...</option>' +
+        clients.map(c => `<option value="${esc(c.id)}" data-name="${esc(c.name)}">${esc(c.name)}${c.cuit ? ' (' + esc(c.cuit) + ')' : ''}</option>`).join('');
+      if (prevC) cSel.value = prevC;
     }
 
     function computeDailyAudit() {
       const desde = document.getElementById('f-desde').value;
       const hasta = document.getElementById('f-hasta').value;
-      const pesoRef = document.getElementById('f-peso-ref').value; // 'scale' | 'label'
+      const pesoRef = document.getElementById('f-peso-ref').value;
 
       const byDate = {};
       const ensureDay = (d) => {
@@ -262,9 +551,79 @@
       });
     }
 
+    function computeArcaModel() {
+      const desde = document.getElementById('f-desde').value;
+      const hasta = document.getElementById('f-hasta').value;
+      const byDate = {};
+      const ensure = (f) => {
+        if (!byDate[f]) byDate[f] = { fecha: f, sucKg: 0, cliKg: 0, otrKg: 0, totSalKg: 0, arcaKg: 0 };
+        return byDate[f];
+      };
+
+      salidas.forEach(s => {
+        if ((desde && s.fecha < desde) || (hasta && s.fecha > hasta)) return;
+        const d = ensure(s.fecha);
+        const dest = getSalidaDestino(s);
+        const kg = Number(s.total_kg || 0);
+        if (dest.tipo === 'sucursal') d.sucKg += kg;
+        else if (dest.tipo === 'cliente') d.cliKg += kg;
+        else d.otrKg += kg;
+        d.totSalKg += kg;
+      });
+
+      const periodArca = arcaEntries.filter(e => (!desde || e.fecha >= desde) && (!hasta || e.fecha <= hasta));
+      periodArca.forEach(e => {
+        const d = ensure(e.fecha);
+        d.arcaKg += Number(e.kg_arca || 0);
+      });
+
+      const rows = Object.values(byDate).sort((a, b) => b.fecha.localeCompare(a.fecha)).map(r => {
+        const dif = Number((r.totSalKg - r.arcaKg).toFixed(3));
+        const ok = Math.abs(dif) <= 0.05;
+        return { ...r, dif, ok };
+      });
+
+      const totSuc = rows.reduce((a, r) => a + r.sucKg, 0);
+      const totCli = rows.reduce((a, r) => a + r.cliKg, 0);
+      const totOtr = rows.reduce((a, r) => a + r.otrKg, 0);
+      const totSal = rows.reduce((a, r) => a + r.totSalKg, 0);
+      const totArca = rows.reduce((a, r) => a + r.arcaKg, 0);
+      const totDif = Number((totSal - totArca).toFixed(3));
+
+      return { rows, periodArca, totSuc, totCli, totOtr, totSal, totArca, totDif, ok: Math.abs(totDif) <= 0.05 };
+    }
+
     function renderAll() {
+      const desde = document.getElementById('f-desde').value;
+      const hasta = document.getElementById('f-hasta').value;
+      const destFilter = document.getElementById('f-dest-tipo').value;
+
       const days = computeDailyAudit();
       window._auditDays = days;
+
+      // Totales por destino y categoría en período
+      const periodSalidas = salidas.filter(s => (!desde || s.fecha >= desde) && (!hasta || s.fecha <= hasta));
+      let sucKg = 0, cliKg = 0;
+      const catKg = { Carnes: 0, Achuras: 0, Embutidos: 0, Otros: 0 };
+      periodSalidas.forEach(s => {
+        const dest = getSalidaDestino(s);
+        if (dest.tipo === 'sucursal') sucKg += Number(s.total_kg || 0);
+        else if (dest.tipo === 'cliente') cliKg += Number(s.total_kg || 0);
+        const items = s.frigo_salidas_items || [];
+        if (items.length) {
+          items.forEach((it, idx) => {
+            const cat = getItemCategory(it, s.id, idx);
+            catKg[cat] = (catKg[cat] || 0) + (it.unit_type === 'kg' ? Number(it.kilos || 0) : 0);
+          });
+        } else {
+          catKg.Carnes += Number(s.total_kg || 0);
+        }
+      });
+
+      document.getElementById('cat-carnes-kg').textContent = fmtKg(catKg.Carnes);
+      document.getElementById('cat-achuras-kg').textContent = fmtKg(catKg.Achuras);
+      document.getElementById('cat-embutidos-kg').textContent = fmtKg(catKg.Embutidos);
+      document.getElementById('cat-otros-kg').textContent = fmtKg(catKg.Otros);
 
       const totSalKg = days.reduce((a, b) => a + b.salKg, 0);
       const totVenKg = days.reduce((a, b) => a + b.venKg, 0);
@@ -272,6 +631,7 @@
       const errDays = days.filter(d => !d.ok).length;
 
       document.getElementById('kpi-sal-kg').textContent = fmtKg(totSalKg);
+      document.getElementById('kpi-sal-split').textContent = `Sucursales: ${fmtKg(sucKg)} · Clientes: ${fmtKg(cliKg)}`;
       document.getElementById('kpi-ven-kg').textContent = fmtKg(totVenKg);
       const difEl = document.getElementById('kpi-dif-kg');
       difEl.textContent = (difTotal > 0 ? '+' : '') + fmtKg(difTotal);
@@ -280,6 +640,7 @@
       errEl.textContent = errDays;
       errEl.className = 'text-2xl font-bold mt-1 tabular-nums ' + (errDays === 0 ? 'text-emerald-700' : 'text-rose-700');
 
+      // Vista 1: Auditoría Diaria
       const auditEl = document.getElementById('audit-list');
       if (!days.length) {
         auditEl.innerHTML = '<div class="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-400">No hay salidas ni remitos registrados en el período seleccionado.</div>';
@@ -335,27 +696,273 @@
         `).join('');
       }
 
-      // Tabla de partes de salida
-      const desde = document.getElementById('f-desde').value;
-      const hasta = document.getElementById('f-hasta').value;
-      const filtSal = salidas.filter(s => (!desde || s.fecha >= desde) && (!hasta || s.fecha <= hasta));
+      // Vista 2: Partes de Salida
+      const filtSal = periodSalidas.filter(s => {
+        if (!destFilter) return true;
+        const d = getSalidaDestino(s);
+        if (destFilter === 'sin_asignar') return !d.tipo;
+        return d.tipo === destFilter;
+      });
       const stb = document.getElementById('salidas-tbody');
       if (!filtSal.length) {
-        stb.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No hay partes diarios de salida en este período.</td></tr>';
+        stb.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay partes diarios de salida con estos filtros.</td></tr>';
       } else {
-        stb.innerHTML = filtSal.map(s => `
-          <tr class="hover:bg-slate-50">
-            <td class="px-4 py-3 font-mono font-bold">#${s.numero_parte}</td>
-            <td class="px-4 py-3 text-slate-600">${esc(s.fecha)}</td>
-            <td class="px-4 py-3 text-slate-700">${esc(s.responsable || '-')}${s.camara_origen ? ' · ' + esc(s.camara_origen) : ''}</td>
-            <td class="px-4 py-3 text-xs text-slate-600">${(s.frigo_salidas_items || []).map(i => `${i.cantidad}× ${i.product_name}${i.unit_type === 'kg' ? ' (' + Number(i.kilos).toFixed(2) + ' kg)' : ''}`).join(', ')}</td>
-            <td class="px-4 py-3 text-right font-bold tabular-nums">${fmtKg(s.total_kg)}</td>
-            <td class="px-4 py-3 text-right tabular-nums">${Number(s.total_unidades || 0)}</td>
-            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-              <button onclick="openSalidaModal('${s.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
-              <button onclick="anularSalida('${s.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Anular</button>
+        stb.innerHTML = filtSal.map(s => {
+          const dest = getSalidaDestino(s);
+          const destBadge = dest.tipo === 'sucursal'
+            ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">Sucursal: ${esc(dest.nombre)}</span>`
+            : dest.tipo === 'cliente'
+            ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Cliente: ${esc(dest.nombre)}</span>`
+            : `<span class="text-xs text-slate-400">Sin asignar</span>`;
+          const itemsDesc = (s.frigo_salidas_items || []).map((i, idx) => {
+            const cat = getItemCategory(i, s.id, idx);
+            return `${i.cantidad}× ${esc(i.product_name)}${i.unit_type === 'kg' ? ' (' + Number(i.kilos).toFixed(2) + ' kg)' : ''} <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${esc(cat)}</span>`;
+          }).join(', ');
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-3 font-mono font-bold">#${s.numero_parte}</td>
+              <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${esc(s.fecha)}</td>
+              <td class="px-4 py-3 whitespace-nowrap">${destBadge}</td>
+              <td class="px-4 py-3 text-slate-700 text-xs">${esc(s.responsable || '-')}${s.camara_origen ? ' · ' + esc(s.camara_origen) : ''}</td>
+              <td class="px-4 py-3 text-xs text-slate-600">${itemsDesc}</td>
+              <td class="px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap">${fmtKg(s.total_kg)}</td>
+              <td class="px-4 py-3 text-right tabular-nums">${Number(s.total_unidades || 0)}</td>
+              <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                <button data-edit-only="true" onclick="openSalidaModal('${s.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+                <button data-edit-only="true" onclick="anularSalida('${s.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Anular</button>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+
+      // Vista 3: Auditoría ARCA
+      renderArca();
+    }
+
+    function renderArca() {
+      const m = computeArcaModel();
+      window._arcaModel = m;
+
+      document.getElementById('arca-kpi-suc').textContent = fmtKg(m.totSuc);
+      document.getElementById('arca-kpi-cli').textContent = fmtKg(m.totCli);
+      document.getElementById('arca-kpi-tot-sal').textContent = fmtKg(m.totSal);
+      document.getElementById('arca-kpi-otras').textContent = `Otras / Sin asignar: ${fmtKg(m.totOtr)}`;
+      document.getElementById('arca-kpi-tot-arca').textContent = fmtKg(m.totArca);
+
+      const difEl = document.getElementById('arca-kpi-dif');
+      const estEl = document.getElementById('arca-kpi-estado');
+      const cardEl = document.getElementById('arca-kpi-card-dif');
+      difEl.textContent = (m.totDif > 0 ? '+' : '') + fmtKg(m.totDif);
+      if (m.ok) {
+        difEl.className = 'text-xl font-bold mt-1 tabular-nums text-emerald-700';
+        estEl.textContent = 'COINCIDE OK CON ARCA';
+        estEl.className = 'text-[11px] font-bold mt-0.5 text-emerald-700';
+        cardEl.className = 'bg-emerald-50/70 border-2 border-emerald-300 rounded-xl p-4 shadow-sm';
+      } else {
+        difEl.className = 'text-xl font-bold mt-1 tabular-nums text-rose-700';
+        estEl.textContent = m.totDif > 0 ? 'SALIDAS SUPERAN A ARCA' : 'ARCA SUPERA A SALIDAS';
+        estEl.className = 'text-[11px] font-bold mt-0.5 text-rose-700';
+        cardEl.className = 'bg-rose-50/70 border-2 border-rose-300 rounded-xl p-4 shadow-sm';
+      }
+
+      const tb = document.getElementById('arca-daily-tbody');
+      const tf = document.getElementById('arca-daily-tfoot');
+      if (!m.rows.length) {
+        tb.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay salidas ni kilos ARCA cargados en el período seleccionado.</td></tr>';
+        tf.innerHTML = '';
+      } else {
+        tb.innerHTML = m.rows.map(r => `
+          <tr class="${r.ok ? 'hover:bg-slate-50' : 'bg-rose-50/30 hover:bg-rose-50/50'}">
+            <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${esc(r.fecha)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-blue-700 font-medium">${fmtKg(r.sucKg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-indigo-700 font-medium">${fmtKg(r.cliKg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-slate-500">${fmtKg(r.otrKg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums font-bold text-slate-900">${fmtKg(r.totSalKg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums font-bold text-amber-700">${fmtKg(r.arcaKg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums font-bold ${r.ok ? 'text-emerald-700' : 'text-rose-700'}">${r.dif > 0 ? '+' : ''}${fmtKg(r.dif)}</td>
+            <td class="px-4 py-3 text-center">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${r.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">
+                ${r.ok ? 'COINCIDE OK' : 'DIFERENCIA'}
+              </span>
             </td>
           </tr>`).join('');
+        tf.innerHTML = `
+          <tr>
+            <td class="px-4 py-3 text-slate-900">TOTAL PERÍODO</td>
+            <td class="px-4 py-3 text-right tabular-nums text-blue-800">${fmtKg(m.totSuc)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-indigo-800">${fmtKg(m.totCli)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-slate-600">${fmtKg(m.totOtr)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-slate-950">${fmtKg(m.totSal)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-amber-800">${fmtKg(m.totArca)}</td>
+            <td class="px-4 py-3 text-right tabular-nums ${m.ok ? 'text-emerald-800' : 'text-rose-800'}">${m.totDif > 0 ? '+' : ''}${fmtKg(m.totDif)}</td>
+            <td class="px-4 py-3 text-center">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${m.ok ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">
+                ${m.ok ? 'COINCIDE' : 'REVISAR'}
+              </span>
+            </td>
+          </tr>`;
+      }
+
+      const etb = document.getElementById('arca-entries-tbody');
+      const sortedEntries = [...m.periodArca].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+      if (!sortedEntries.length) {
+        etb.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Aún no cargaste registros ARCA en este período.</td></tr>';
+      } else {
+        etb.innerHTML = sortedEntries.map(e => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${esc(e.fecha)}</td>
+            <td class="px-4 py-2.5 text-right font-bold text-amber-700 tabular-nums whitespace-nowrap">${fmtKg(e.kg_arca)}</td>
+            <td class="px-4 py-2.5 text-slate-600">${esc(e.observaciones || '—')}</td>
+            <td class="px-4 py-2.5 text-slate-500">${esc(e.usuario || 'Operador')}</td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+              <button data-edit-only="true" onclick="editArcaEntry('${esc(e.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+              <button data-edit-only="true" onclick="deleteArcaEntry('${esc(e.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Eliminar</button>
+            </td>
+          </tr>`).join('');
+      }
+    }
+
+    async function persistArcaEntries() {
+      const { error } = await sb.from('sistema_config').upsert({
+        clave: 'auditoria_arca_registros',
+        valor: JSON.stringify(arcaEntries),
+        updated_at: new Date().toISOString()
+      });
+      if (error) throw error;
+    }
+
+    async function saveArcaEntry(e) {
+      e.preventDefault();
+      const editId = document.getElementById('arca-edit-id').value;
+      const fecha = document.getElementById('arca-fecha').value;
+      const kg = Number(document.getElementById('arca-kg').value || 0);
+      const obs = document.getElementById('arca-obs').value.trim();
+      if (!fecha || kg < 0) return;
+
+      const user = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
+      if (editId) {
+        const idx = arcaEntries.findIndex(x => x.id === editId);
+        if (idx >= 0) {
+          arcaEntries[idx] = { ...arcaEntries[idx], fecha, kg_arca: Number(kg.toFixed(3)), observaciones: obs, updated_at: new Date().toISOString() };
+        }
+      } else {
+        arcaEntries.unshift({
+          id: 'arca_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          fecha,
+          kg_arca: Number(kg.toFixed(3)),
+          observaciones: obs,
+          usuario: user,
+          created_at: new Date().toISOString()
+        });
+      }
+      try {
+        await persistArcaEntries();
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Control Frigorífico', editId ? 'EDICIÓN' : 'ALTA', `Auditoría ARCA ${fecha}`, `Kilos ARCA: ${kg.toFixed(3)} kg${obs ? ' · ' + obs : ''}`);
+        }
+        resetArcaForm();
+        renderArca();
+      } catch (err) {
+        alert('Error guardando registro ARCA: ' + (err.message || err));
+      }
+    }
+
+    function editArcaEntry(id) {
+      const e = arcaEntries.find(x => x.id === id);
+      if (!e) return;
+      document.getElementById('arca-edit-id').value = e.id;
+      document.getElementById('arca-fecha').value = e.fecha;
+      document.getElementById('arca-kg').value = e.kg_arca;
+      document.getElementById('arca-obs').value = e.observaciones || '';
+      document.getElementById('arca-btn-save').textContent = 'Actualizar';
+      document.getElementById('arca-btn-cancel').classList.remove('hidden');
+      document.getElementById('arca-kg').focus();
+    }
+
+    function resetArcaForm() {
+      document.getElementById('arca-edit-id').value = '';
+      document.getElementById('arca-fecha').value = todayISO();
+      document.getElementById('arca-kg').value = '';
+      document.getElementById('arca-obs').value = '';
+      document.getElementById('arca-btn-save').textContent = 'Guardar';
+      document.getElementById('arca-btn-cancel').classList.add('hidden');
+    }
+
+    async function deleteArcaEntry(id) {
+      if (!confirm('¿Eliminar este registro de kilos ARCA?')) return;
+      const entry = arcaEntries.find(x => x.id === id);
+      arcaEntries = arcaEntries.filter(x => x.id !== id);
+      try {
+        await persistArcaEntries();
+        if (window.SuiteAudit && entry) {
+          window.SuiteAudit.log('Control Frigorífico', 'ANULACIÓN', `Auditoría ARCA ${entry.fecha}`, `Eliminado registro de ${entry.kg_arca} kg`);
+        }
+        renderArca();
+      } catch (err) {
+        alert('Error al eliminar: ' + (err.message || err));
+      }
+    }
+
+    // ==================== MODAL SALIDAS + DESTINO + ALTA CLIENTE ====================
+    function setDestTipo(tipo) {
+      currentDestTipo = tipo;
+      const styles = {
+        sucursal: document.getElementById('dest-btn-sucursal'),
+        cliente: document.getElementById('dest-btn-cliente'),
+        '': document.getElementById('dest-btn-ninguno')
+      };
+      Object.entries(styles).forEach(([k, btn]) => {
+        btn.className = k === tipo
+          ? 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white'
+          : 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900';
+      });
+      document.getElementById('dest-sucursal-wrap').classList.toggle('hidden', tipo !== 'sucursal');
+      document.getElementById('dest-cliente-wrap').classList.toggle('hidden', tipo !== 'cliente');
+      if (tipo !== 'cliente') toggleQuickClientForm(false);
+    }
+
+    function toggleQuickClientForm(forceState) {
+      const box = document.getElementById('quick-client-box');
+      const show = typeof forceState === 'boolean' ? forceState : box.classList.contains('hidden');
+      box.classList.toggle('hidden', !show);
+      if (show) {
+        document.getElementById('qc-name').value = '';
+        document.getElementById('qc-phone').value = '';
+        document.getElementById('qc-cuit').value = '';
+        document.getElementById('qc-address').value = '';
+        document.getElementById('qc-name').focus();
+      }
+    }
+
+    async function createQuickClient() {
+      const name = document.getElementById('qc-name').value.trim();
+      if (!name) { alert('Ingresá el nombre del cliente.'); return; }
+      const btn = document.getElementById('qc-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        const { data, error } = await sb.from('clients').insert({
+          name,
+          phone: document.getElementById('qc-phone').value.trim() || null,
+          cuit: document.getElementById('qc-cuit').value.trim() || null,
+          address: document.getElementById('qc-address').value.trim() || null,
+          is_active: true
+        }).select().single();
+        if (error || !data) throw error || new Error('No se pudo crear el cliente.');
+
+        clients.push(data);
+        clients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        populateDestinoSelects();
+        document.getElementById('s-dest-cliente').value = data.id;
+        toggleQuickClientForm(false);
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Frigorífico', 'ALTA', `Cliente ${data.name}`, 'Creado desde Salidas de Frigorífico');
+        }
+      } catch (err) {
+        alert('Error creando cliente: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crear y Seleccionar';
       }
     }
 
@@ -367,56 +974,102 @@
       document.getElementById('s-resp').value = s?.responsable || '';
       document.getElementById('s-camara').value = s?.camara_origen || '';
       document.getElementById('s-obs').value = s?.observaciones || '';
+
+      populateDestinoSelects();
+      if (s) {
+        const dest = getSalidaDestino(s);
+        setDestTipo(dest.tipo || '');
+        if (dest.tipo === 'sucursal') {
+          const matchB = branches.find(b => b.id === dest.id || b.nombre === dest.nombre);
+          document.getElementById('s-dest-sucursal').value = matchB ? matchB.id : '';
+        } else if (dest.tipo === 'cliente') {
+          const matchC = clients.find(c => c.id === dest.id || c.name === dest.nombre);
+          document.getElementById('s-dest-cliente').value = matchC ? matchC.id : '';
+        }
+      } else {
+        setDestTipo('sucursal');
+        document.getElementById('s-dest-sucursal').value = '';
+        document.getElementById('s-dest-cliente').value = '';
+      }
+
       if (s && s.frigo_salidas_items?.length) {
-        draftLines = s.frigo_salidas_items.map(it => ({
+        draftLines = s.frigo_salidas_items.map((it, idx) => ({
           product_id: it.product_id || '',
           product_name: it.product_name,
           unit_type: it.unit_type || 'kg',
+          categoria: getItemCategory(it, s.id, idx),
           cantidad: it.cantidad,
           kilos: it.kilos
         }));
       } else {
         const p0 = products[0];
-        draftLines = [{ product_id: p0?.id || '', product_name: p0?.name || '', unit_type: p0?.unit_type || 'kg', cantidad: 1, kilos: 0 }];
+        draftLines = [{
+          product_id: p0?.id || '',
+          product_name: p0?.name || '',
+          unit_type: p0?.unit_type || 'kg',
+          categoria: inferCategory(p0?.category, p0?.name),
+          cantidad: 1,
+          kilos: 0
+        }];
       }
       renderDraftLines();
       document.getElementById('modal-salida').classList.remove('hidden');
     }
-    function closeSalidaModal() { document.getElementById('modal-salida').classList.add('hidden'); }
+
+    function closeSalidaModal() {
+      toggleQuickClientForm(false);
+      document.getElementById('modal-salida').classList.add('hidden');
+    }
 
     function addSalidaLine() {
       const p0 = products[0];
-      draftLines.push({ product_id: p0?.id || '', product_name: p0?.name || '', unit_type: p0?.unit_type || 'kg', cantidad: 1, kilos: 0 });
+      draftLines.push({
+        product_id: p0?.id || '',
+        product_name: p0?.name || '',
+        unit_type: p0?.unit_type || 'kg',
+        categoria: inferCategory(p0?.category, p0?.name),
+        cantidad: 1,
+        kilos: 0
+      });
       renderDraftLines();
     }
+
     function removeSalidaLine(idx) {
       if (draftLines.length <= 1) return;
       draftLines.splice(idx, 1);
       renderDraftLines();
     }
+
     function onLineProdChange(idx, prodId) {
       const p = products.find(x => x.id === prodId);
       if (p) {
         draftLines[idx].product_id = p.id;
         draftLines[idx].product_name = p.name;
         draftLines[idx].unit_type = p.unit_type;
+        draftLines[idx].categoria = inferCategory(p.category, p.name);
       }
       renderDraftLines();
     }
+
     function renderDraftLines() {
       const el = document.getElementById('s-lines');
       el.innerHTML = draftLines.map((l, idx) => `
         <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 border border-slate-200 rounded-xl p-2.5">
-          <div class="col-span-5">
+          <div class="col-span-4">
             <select onchange="onLineProdChange(${idx}, this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
               ${products.map(p => `<option value="${p.id}" ${p.id === l.product_id ? 'selected' : ''}>${esc(p.name)} (${p.unit_type})</option>`).join('')}
+            </select>
+          </div>
+          <div class="col-span-3">
+            <select onchange="draftLines[${idx}].categoria=this.value" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              ${MEAT_CATEGORIES.map(c => `<option value="${c}" ${c === l.categoria ? 'selected' : ''}>${c}</option>`).join('')}
             </select>
           </div>
           <div class="col-span-2">
             <input type="number" step="0.5" min="0.5" value="${l.cantidad}" oninput="draftLines[${idx}].cantidad=Number(this.value||0); updateDraftPreview()" placeholder="Cant." class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-right bg-white" />
           </div>
-          <div class="col-span-4">
-            <input type="number" step="0.001" min="0" value="${l.kilos}" ${l.unit_type === 'unidad' ? 'disabled' : ''} oninput="draftLines[${idx}].kilos=Number(this.value||0); updateDraftPreview()" placeholder="Kilos totales" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-right font-bold bg-white disabled:bg-slate-100" />
+          <div class="col-span-2">
+            <input type="number" step="0.001" min="0" value="${l.kilos}" ${l.unit_type === 'unidad' ? 'disabled' : ''} oninput="draftLines[${idx}].kilos=Number(this.value||0); updateDraftPreview()" placeholder="Kilos" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-right font-bold bg-white disabled:bg-slate-100" />
           </div>
           <div class="col-span-1 text-right">
             <button type="button" onclick="removeSalidaLine(${idx})" class="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded">✕</button>
@@ -425,6 +1078,7 @@
       `).join('');
       updateDraftPreview();
     }
+
     function updateDraftPreview() {
       const kg = draftLines.reduce((a, b) => a + (b.unit_type === 'kg' ? Number(b.kilos || 0) : 0), 0);
       const un = draftLines.reduce((a, b) => a + Number(b.cantidad || 0), 0);
@@ -433,13 +1087,31 @@
 
     async function saveSalida(e) {
       e.preventDefault();
+      let destId = '';
+      let destNombre = '';
+      if (currentDestTipo === 'sucursal') {
+        const sSel = document.getElementById('s-dest-sucursal');
+        destId = sSel.value;
+        const b = branches.find(x => x.id === destId);
+        if (!b) { alert('Seleccioná una sucursal destino.'); return; }
+        destNombre = b.nombre;
+      } else if (currentDestTipo === 'cliente') {
+        const cSel = document.getElementById('s-dest-cliente');
+        destId = cSel.value;
+        const c = clients.find(x => x.id === destId);
+        if (!c) { alert('Seleccioná un cliente o creá uno nuevo.'); return; }
+        destNombre = c.name;
+      }
+
       const id = document.getElementById('s-id').value;
       const totKg = draftLines.reduce((a, b) => a + (b.unit_type === 'kg' ? Number(b.kilos || 0) : 0), 0);
       const totUn = draftLines.reduce((a, b) => a + Number(b.cantidad || 0), 0);
+      const camaraVal = document.getElementById('s-camara').value.trim();
+
       const header = {
         fecha: document.getElementById('s-fecha').value,
         responsable: document.getElementById('s-resp').value.trim() || null,
-        camara_origen: document.getElementById('s-camara').value.trim() || null,
+        camara_origen: camaraVal || (destNombre ? (currentDestTipo === 'sucursal' ? 'Sucursal: ' + destNombre : 'Cliente: ' + destNombre) : null),
         observaciones: document.getElementById('s-obs').value.trim() || null,
         total_kg: Number(totKg.toFixed(3)),
         total_unidades: Number(totUn.toFixed(2)),
@@ -467,7 +1139,30 @@
       }));
       const { error: iErr } = await sb.from('frigo_salidas_items').insert(items);
       if (iErr) { alert('Error en ítems: ' + iErr.message); return; }
-      if (window.SuiteAudit) window.SuiteAudit.log('Control Frigorífico', id ? 'EDICIÓN' : 'ALTA', `Parte de salida ${header.fecha}`, `Total: ${header.total_kg} kg · ${header.total_unidades} un`);
+
+      // Guardar metadata de destino y categorías por ítem en sistema_config
+      const itemCats = { byProduct: {} };
+      draftLines.forEach((l, idx) => {
+        const cat = l.categoria || inferCategory('', l.product_name);
+        itemCats[idx] = cat;
+        if (l.product_name) itemCats.byProduct[l.product_name] = cat;
+      });
+      salidasMeta[salidaId] = {
+        destino_tipo: currentDestTipo || '',
+        destino_id: destId,
+        destino_nombre: destNombre,
+        item_cats: itemCats
+      };
+      await sb.from('sistema_config').upsert({
+        clave: 'frigo_salidas_meta',
+        valor: JSON.stringify(salidasMeta),
+        updated_at: new Date().toISOString()
+      });
+
+      if (window.SuiteAudit) {
+        const destTxt = destNombre ? ` · Destino: ${currentDestTipo === 'sucursal' ? 'Sucursal' : 'Cliente'} ${destNombre}` : '';
+        window.SuiteAudit.log('Control Frigorífico', id ? 'EDICIÓN' : 'ALTA', `Parte de salida ${header.fecha}`, `Total: ${header.total_kg} kg · ${header.total_unidades} un${destTxt}`);
+      }
       closeSalidaModal();
       await loadAll();
     }
@@ -475,7 +1170,19 @@
     async function anularSalida(id) {
       if (!confirm('¿Anular este parte diario de salida?')) return;
       await sb.from('frigo_salidas_diarias').update({ estado: 'anulada' }).eq('id', id);
+      if (window.SuiteAudit) window.SuiteAudit.log('Control Frigorífico', 'ANULACIÓN', `Parte salida ${id.slice(0, 8)}`, 'Anulación de parte diario de salida');
       await loadAll();
+    }
+
+    // ==================== EXPORTACIONES ====================
+    function exportCurrentPdf() {
+      if (currentTab === 'arca') return exportArcaPdf();
+      return exportAuditPdf();
+    }
+
+    function exportCurrentExcel() {
+      if (currentTab === 'arca') return exportArcaExcel();
+      return exportAuditExcel();
     }
 
     function exportAuditPdf() {
@@ -517,6 +1224,62 @@
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Auditoria');
       XLSX.writeFile(wb, 'Auditoria_Frigorifico.xlsx');
+    }
+
+    function exportArcaPdf() {
+      const m = window._arcaModel || computeArcaModel();
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(14);
+      doc.text('Auditoría ARCA — Conciliación de Kilos Salidos vs ARCA', 14, 16);
+      doc.setFontSize(9);
+      doc.text(`Período: ${document.getElementById('f-desde').value} al ${document.getElementById('f-hasta').value}`, 14, 22);
+      const body = m.rows.map(r => [
+        r.fecha,
+        r.sucKg.toFixed(3),
+        r.cliKg.toFixed(3),
+        r.otrKg.toFixed(3),
+        r.totSalKg.toFixed(3),
+        r.arcaKg.toFixed(3),
+        r.dif.toFixed(3),
+        r.ok ? 'COINCIDE OK' : 'DIFERENCIA'
+      ]);
+      body.push(['TOTAL', m.totSuc.toFixed(3), m.totCli.toFixed(3), m.totOtr.toFixed(3), m.totSal.toFixed(3), m.totArca.toFixed(3), m.totDif.toFixed(3), m.ok ? 'COINCIDE' : 'REVISAR']);
+      doc.autoTable({
+        startY: 27,
+        head: [['Fecha', 'Sucursales (kg)', 'Clientes (kg)', 'Otras (kg)', 'Total Salido (kg)', 'ARCA (kg)', 'Diferencia (kg)', 'Estado']],
+        body,
+        styles: { fontSize: 8.5 }
+      });
+      doc.save('Auditoria_ARCA.pdf');
+    }
+
+    function exportArcaExcel() {
+      const m = window._arcaModel || computeArcaModel();
+      const rows = m.rows.map(r => ({
+        Fecha: r.fecha,
+        SalidasSucursalesKg: r.sucKg,
+        SalidasClientesKg: r.cliKg,
+        OtrasSalidasKg: r.otrKg,
+        TotalSalidoKg: r.totSalKg,
+        KilosArcaKg: r.arcaKg,
+        DiferenciaKg: r.dif,
+        Estado: r.ok ? 'COINCIDE OK' : 'DIFERENCIA'
+      }));
+      rows.push({
+        Fecha: 'TOTAL',
+        SalidasSucursalesKg: m.totSuc,
+        SalidasClientesKg: m.totCli,
+        OtrasSalidasKg: m.totOtr,
+        TotalSalidoKg: m.totSal,
+        KilosArcaKg: m.totArca,
+        DiferenciaKg: m.totDif,
+        Estado: m.ok ? 'COINCIDE OK' : 'DIFERENCIA'
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Auditoria_ARCA');
+      XLSX.writeFile(wb, 'Auditoria_ARCA.xlsx');
     }
 
     if (window.SuiteContext && window.SuiteContext.applyReadOnlyGuard) {

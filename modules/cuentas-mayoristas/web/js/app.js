@@ -34,14 +34,24 @@ window.App = {
       if (!session) {
         session = await window.Api.restoreSessionFromDesktopAgent();
       }
+      if (!session) {
+        session = await window.Api.restoreSessionFromSharedCloud();
+      }
 
       window.Api.client.auth.onAuthStateChange(async (event, newSession) => {
         window.AppState.session = newSession;
         if (newSession && localStorage.getItem("cm_remember_login") !== "false") {
           await window.Api.syncSessionToWindowsAgent(newSession);
+          await window.Api.syncSessionToSharedCloud(newSession);
         }
         if (event === "SIGNED_OUT") {
-          this.showAuthScreen();
+          // Intentar reconectar automáticamente desde la sesión compartida del panel
+          const restored = await window.Api.restoreSessionFromSharedCloud();
+          if (restored) {
+            await this.onLoggedIn(restored);
+          } else {
+            this.showAuthScreen();
+          }
         }
       });
 
@@ -122,6 +132,7 @@ window.App = {
     if (emailEl) emailEl.textContent = session.user?.email || "";
 
     await window.Api.syncSessionToWindowsAgent(session);
+    await window.Api.syncSessionToSharedCloud(session);
     await this.refreshData();
     this.updateAgentBadge();
     this.startPeriodicAlerts();
@@ -385,7 +396,6 @@ window.App = {
   async renderSettings() {
     const container = document.getElementById("view-settings");
     const cfg = window.AppState.config || {};
-    const savedGeminiKey = localStorage.getItem("cm_gemini_api_key") || "";
     const [agent, equipo] = await Promise.all([
       window.Api.getWindowsAgentStatus(),
       window.Api.getEquipoAutorizado().catch(() => []),
@@ -451,18 +461,6 @@ window.App = {
           <div class="flex flex-col sm:flex-row gap-2">
             <input type="email" id="cfg-team-email" placeholder="Agregar correo de otra PC / empleado..." class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl">
             <button onclick="App.addTeamMember()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold">+ Autorizar Correo</button>
-          </div>
-        </div>
-
-        <!-- Clave de Lectura de Comprobantes -->
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
-          <h2 class="font-bold text-slate-800 text-sm">Clave para Lectura Automática de Comprobantes</h2>
-          <p class="text-xs text-slate-600">
-            Configure la clave del servicio de reconocimiento de imágenes para extraer automáticamente datos de comprobantes y cheques.
-          </p>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input type="password" id="cfg-gemini-key" value="${window.Utils.escapeHtml(savedGeminiKey)}" placeholder="Clave de servicio..." class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl">
-            <button onclick="App.saveGeminiKey()" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">Guardar Clave</button>
           </div>
         </div>
 

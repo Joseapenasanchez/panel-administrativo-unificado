@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ventas — Carga Diaria por Sucursal y Sector</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="http://127.0.0.1:48760/shared-suite.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+      <div class="min-w-0">
+        <h1 class="text-lg sm:text-xl font-bold text-slate-900">Ventas — Carga Diaria por Sucursal y Sector</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Cargue las ventas diarias por sucursal y sector. Los montos impactan automáticamente en el Cierre de Mes y Balance.</p>
+      </div>
+      <div class="no-print flex flex-wrap items-center gap-2">
+        <input type="month" id="f-mes" onchange="loadMonth()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
+        <select id="f-periodo" onchange="renderAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
+          <option value="mes">Mes Completo</option>
+          <option value="q1">1ra Quincena (1–15)</option>
+          <option value="q2">2da Quincena (16–fin)</option>
+        </select>
+        <button onclick="exportExcel()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700">Excel</button>
+        <button onclick="exportPdf()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">PDF</button>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <div class="no-print flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
+        <button id="tab-carga" onclick="switchTab('carga')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Cargar Ventas del Día</button>
+        <button id="tab-historial" onclick="switchTab('historial')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Historial Diario</button>
+        <button id="tab-resumen" onclick="switchTab('resumen')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Resumen Sucursal × Sector</button>
+      </div>
+      <span id="periodo-pill" class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"></span>
+    </div>
+
+    <!-- KPIs -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Ventas Período</div>
+        <div id="kpi-total" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums truncate">$ 0,00</div>
+        <div id="kpi-total-sub" class="text-[11px] text-slate-400 mt-0.5">0 registros cargados</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Promedio Diario</div>
+        <div id="kpi-prom" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
+        <div id="kpi-dias" class="text-[11px] text-slate-400 mt-0.5">0 días con ventas</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Sucursal Líder</div>
+        <div id="kpi-top-suc" class="text-lg font-bold text-blue-700 mt-1 truncate">—</div>
+        <div id="kpi-top-suc-val" class="text-[11px] text-slate-400 mt-0.5 tabular-nums">$ 0,00</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Sector Líder</div>
+        <div id="kpi-top-sec" class="text-lg font-bold text-indigo-700 mt-1 truncate">—</div>
+        <div id="kpi-top-sec-val" class="text-[11px] text-slate-400 mt-0.5 tabular-nums">$ 0,00</div>
+      </div>
+    </section>
+
+    <!-- VISTA 1: CARGA DE VENTAS DEL DÍA (PLANILLA RÁPIDA POR SUCURSAL Y SECTOR) -->
+    <section id="view-carga" class="space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-end justify-between gap-3">
+          <div class="flex flex-wrap items-end gap-3">
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Día de Venta *</label>
+              <input type="date" id="carga-fecha" onchange="onCargaDateChange()" class="px-3 py-2 text-xs font-bold rounded-lg border border-slate-300 bg-white focus:border-blue-600 outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Filtrar Sucursal</label>
+              <select id="carga-suc-filter" onchange="renderCargaGrid()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
+                <option value="">Todas las sucursales</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="shiftCargaDay(-1)" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100" title="Día anterior">◀ Día ant.</button>
+              <button type="button" onclick="setCargaToday()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100">Hoy</button>
+              <button type="button" onclick="shiftCargaDay(1)" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100" title="Día siguiente">Día sig. ▶</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="carga-status" class="text-xs font-semibold text-emerald-700"></span>
+            <button id="btn-save-dia" data-edit-only="true" onclick="saveDayGrid(false)" class="px-4 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+              Guardar Ventas del Día
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs min-w-[740px]">
+            <thead id="carga-thead" class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase"></thead>
+            <tbody id="carga-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="carga-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
+          </table>
+        </div>
+        <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>Tip: ingresá los importes de cada sector para el día seleccionado; se guardan automáticamente y se acumulan en el Balance mensual/quincenal.</span>
+          <span id="carga-dia-badge" class="font-bold text-slate-700 tabular-nums"></span>
+        </div>
+      </div>
+
+      <!-- Carga Rápida Individual / Nota -->
+      <div class="no-print bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-xs font-bold uppercase text-slate-700">Agregar / Sumar Registro Puntual de Venta</h2>
+            <p class="text-[11px] text-slate-500">Útil si necesitás cargar una venta puntual o agregar observaciones a un día específico.</p>
+          </div>
+        </div>
+        <form onsubmit="saveSingleEntry(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end text-xs">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
+            <input type="date" id="s-fecha" required class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Sucursal *</label>
+            <select id="s-suc" required class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"></select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Sector *</label>
+            <select id="s-sec" required class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white"></select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Monto ($) *</label>
+            <input type="number" step="0.01" min="0.01" id="s-monto" required placeholder="0.00" class="w-full px-2.5 py-2 rounded-lg border border-slate-300 font-bold text-right bg-white" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
+            <input type="text" id="s-obs" placeholder="Ej: Turno tarde / caja 2" class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div>
+            <button type="submit" data-edit-only="true" class="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">+ Registrar Venta</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- VISTA 2: HISTORIAL DIARIO -->
+    <section id="view-historial" class="hidden space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end gap-3 text-xs">
+        <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sucursal</label>
+          <select id="h-suc" onchange="renderHistorial()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white">
+            <option value="">Todas</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sector</label>
+          <select id="h-sec" onchange="renderHistorial()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Fecha Exacta</label>
+          <input type="date" id="h-fecha" onchange="renderHistorial()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+        </div>
+        <div class="flex-1 min-w-[180px]">
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Buscar</label>
+          <input type="text" id="h-search" oninput="renderHistorial()" placeholder="Sucursal, sector, nota..." class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white outline-none" />
+        </div>
+        <button type="button" onclick="clearHistFilters()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold text-slate-600">Limpiar</button>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm min-w-[680px]">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-3 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
+                <th class="px-4 py-3 text-left font-semibold">Sector</th>
+                <th class="px-4 py-3 text-left font-semibold">Observaciones / Usuario</th>
+                <th class="px-4 py-3 text-right font-semibold">Monto</th>
+                <th class="px-4 py-3 text-right font-semibold no-print">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="hist-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="hist-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA 3: RESUMEN SUCURSAL × SECTOR -->
+    <section id="view-resumen" class="hidden space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Consolidado de Ventas por Sucursal y Sector</h2>
+            <p class="text-[11px] text-slate-500">Acumulado automático del período seleccionado (mensual o quincenal)</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs min-w-[740px]">
+            <thead id="res-thead" class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase"></thead>
+            <tbody id="res-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="res-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+          <h2 class="text-sm font-bold text-slate-900">Totales Diarios del Período</h2>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs min-w-[540px]">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Sucursales Cargadas</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Registros</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Total del Día</th>
+                <th class="px-4 py-2.5 text-right font-semibold no-print">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="res-dias-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal Editar Registro -->
+  <div id="modal-edit" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="saveEditModal(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">Editar Venta Diaria</h3>
+        <button type="button" onclick="closeEditModal()" class="text-slate-400 hover:text-slate-700 text-lg px-1">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <input type="hidden" id="e-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
+            <input type="date" id="e-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Monto ($) *</label>
+            <input type="number" step="0.01" min="0" id="e-monto" required class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-right" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Sucursal *</label>
+          <select id="e-suc" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Sector *</label>
+          <select id="e-sec" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
+          <input type="text" id="e-obs" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeEditModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+        <button type="submit" class="px-4 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Guardar Cambios</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const sb = window.supabase.createClient(
+      'https://poapdyxqowccorwlenkn.supabase.co',
+      'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
+    );
+
+    const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const normKey = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeBranchKey(s) : String(s || '').toLowerCase().trim());
+    const todayISO = () => {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
+    const makeId = () => 'v_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+
+    let SECTORES = ['Carne', 'Fiambre', 'Verduras', 'Panadería', 'Almacén'];
+    let activeBranches = [];
+    let entries = []; // [{ id, fecha, sucursal_key, sucursal_nombre, sector, monto, obs, usuario, updated_at }]
+    let currentYm = todayISO().slice(0, 7);
+    let activeTab = 'carga';
+    let saveTimer = null;
+
+    document.getElementById('f-mes').value = currentYm;
+    document.getElementById('carga-fecha').value = todayISO();
+    document.getElementById('s-fecha').value = todayISO();
+
+    function getPeriodRange() {
+      const ym = document.getElementById('f-mes').value || todayISO().slice(0, 7);
+      const p = document.getElementById('f-periodo').value || 'mes';
+      const [y, m] = ym.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      const pad = (n) => String(n).padStart(2, '0');
+      if (p === 'q1') {
+        return { ym, start: `${y}-${pad(m)}-01`, end: `${y}-${pad(m)}-15`, label: `${ym} · 1ra Quincena (1 al 15)` };
+      }
+      if (p === 'q2') {
+        return { ym, start: `${y}-${pad(m)}-16`, end: `${y}-${pad(m)}-${pad(lastDay)}`, label: `${ym} · 2da Quincena (16 al ${lastDay})` };
+      }
+      return { ym, start: `${y}-${pad(m)}-01`, end: `${y}-${pad(m)}-${pad(lastDay)}`, label: `${ym} · Mes Completo` };
+    }
+
+    function switchTab(t) {
+      activeTab = t;
+      ['carga', 'historial', 'resumen'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
+        document.getElementById('tab-' + k).className = k === t
+          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition'
+          : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+      });
+    }
+
+    function populateSelectors() {
+      const bOpts = activeBranches.map(b => `<option value="${esc(b.key)}" data-name="${esc(b.nombre)}">${esc(b.nombre)}</option>`).join('');
+      const sOpts = SECTORES.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('') + '<option value="General">General</option>';
+
+      ['carga-suc-filter', 'h-suc'].forEach(id => {
+        const el = document.getElementById(id);
+        const prev = el.value;
+        el.innerHTML = '<option value="">Todas las sucursales</option>' + bOpts;
+        el.value = prev;
+      });
+      ['s-suc', 'e-suc'].forEach(id => {
+        const el = document.getElementById(id);
+        const prev = el.value;
+        el.innerHTML = bOpts;
+        if (prev) el.value = prev;
+      });
+      const hSec = document.getElementById('h-sec');
+      const prevHSec = hSec.value;
+      hSec.innerHTML = '<option value="">Todos los sectores</option>' + sOpts;
+      hSec.value = prevHSec;
+
+      ['s-sec', 'e-sec'].forEach(id => {
+        const el = document.getElementById(id);
+        const prev = el.value;
+        el.innerHTML = sOpts;
+        if (prev) el.value = prev;
+      });
+    }
+
+    async function loadMonth() {
+      currentYm = document.getElementById('f-mes').value || todayISO().slice(0, 7);
+      const cargaFechaEl = document.getElementById('carga-fecha');
+      if (!cargaFechaEl.value || cargaFechaEl.value.slice(0, 7) !== currentYm) {
+        const t = todayISO();
+        cargaFechaEl.value = t.slice(0, 7) === currentYm ? t : `${currentYm}-01`;
+        document.getElementById('s-fecha').value = cargaFechaEl.value;
+      }
+
+      const [branchesList, sectorsList, vR] = await Promise.all([
+        window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
+        window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
+        sb.from('sistema_config').select('valor').eq('clave', 'ventas_diarias_' + currentYm).maybeSingle()
+      ]);
+
+      if (sectorsList && sectorsList.length) SECTORES = sectorsList;
+      activeBranches = (branchesList || []).map(b => ({ id: b.id, key: normKey(b.nombre), nombre: b.nombre }));
+
+      try {
+        const parsed = (vR && vR.data && vR.data.valor) ? JSON.parse(vR.data.valor) : [];
+        entries = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        entries = [];
+      }
+
+      populateSelectors();
+      renderAll();
+    }
+
+    async function persistMonth(targetYm, listToSave, silent) {
+      const ym = targetYm || currentYm;
+      const list = listToSave || entries;
+      const st = document.getElementById('carga-status');
+      const { error } = await sb.from('sistema_config').upsert({
+        clave: 'ventas_diarias_' + ym,
+        valor: JSON.stringify(list),
+        updated_at: new Date().toISOString()
+      });
+      if (error) {
+        if (st) st.textContent = 'Error al guardar';
+        throw error;
+      }
+      if (st) st.textContent = 'Guardado ✓';
+      if (!silent && window.SuiteAudit) {
+        window.SuiteAudit.log('Ventas', 'EDICIÓN', `Ventas diarias ${ym}`, `Registros guardados (${list.length} registros en el mes)`);
+      }
+    }
+
+    function getFilteredPeriodEntries() {
+      const { start, end } = getPeriodRange();
+      return entries.filter(e => e && e.fecha >= start && e.fecha <= end && Number(e.monto || 0) > 0);
+    }
+
+    function renderAll() {
+      const range = getPeriodRange();
+      document.getElementById('periodo-pill').textContent = range.label;
+
+      const list = getFilteredPeriodEntries();
+      const total = list.reduce((a, x) => a + Number(x.monto || 0), 0);
+      const uniqueDays = new Set(list.map(x => x.fecha)).size;
+      const prom = uniqueDays > 0 ? total / uniqueDays : 0;
+
+      const bySuc = {};
+      const bySec = {};
+      list.forEach(x => {
+        const sk = x.sucursal_nombre || x.sucursal_key || 'Sin sucursal';
+        const sec = x.sector || 'General';
+        bySuc[sk] = (bySuc[sk] || 0) + Number(x.monto || 0);
+        bySec[sec] = (bySec[sec] || 0) + Number(x.monto || 0);
+      });
+      const topSuc = Object.entries(bySuc).sort((a, b) => b[1] - a[1])[0];
+      const topSec = Object.entries(bySec).sort((a, b) => b[1] - a[1])[0];
+
+      document.getElementById('kpi-total').textContent = fmtMoney(total);
+      document.getElementById('kpi-total-sub').textContent = `${list.length} registro(s) en el período`;
+      document.getElementById('kpi-prom').textContent = fmtMoney(prom);
+      document.getElementById('kpi-dias').textContent = `${uniqueDays} día(s) con ventas`;
+      document.getElementById('kpi-top-suc').textContent = topSuc ? topSuc[0] : '—';
+      document.getElementById('kpi-top-suc-val').textContent = topSuc ? fmtMoney(topSuc[1]) : '$ 0,00';
+      document.getElementById('kpi-top-sec').textContent = topSec ? topSec[0] : '—';
+      document.getElementById('kpi-top-sec-val').textContent = topSec ? fmtMoney(topSec[1]) : '$ 0,00';
+
+      renderCargaGrid();
+      renderHistorial();
+      renderResumen();
+    }
+
+    // === VISTA 1: PLANILLA DIARIA ===
+    async function onCargaDateChange() {
+      const f = document.getElementById('carga-fecha').value;
+      if (!f) return;
+      document.getElementById('s-fecha').value = f;
+      const ym = f.slice(0, 7);
+      if (ym !== currentYm) {
+        document.getElementById('f-mes').value = ym;
+        await loadMonth();
+      } else {
+        renderCargaGrid();
+      }
+    }
+
+    function shiftCargaDay(delta) {
+      const cur = document.getElementById('carga-fecha').value || todayISO();
+      const [y, m, d] = cur.split('-').map(Number);
+      const dt = new Date(y, m - 1, d + delta);
+      const next = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+      document.getElementById('carga-fecha').value = next;
+      onCargaDateChange();
+    }
+
+    function setCargaToday() {
+      document.getElementById('carga-fecha').value = todayISO();
+      onCargaDateChange();
+    }
+
+    function getDayCellTotal(fecha, bKey, sec) {
+      return entries
+        .filter(e => e.fecha === fecha && normKey(e.sucursal_key || e.sucursal_nombre) === bKey && e.sector === sec)
+        .reduce((a, x) => a + Number(x.monto || 0), 0);
+    }
+
+    function renderCargaGrid() {
+      const fecha = document.getElementById('carga-fecha').value || todayISO();
+      const fSuc = document.getElementById('carga-suc-filter').value;
+      const readOnly = window.SuiteContext && window.SuiteContext.isReadOnly && window.SuiteContext.isReadOnly('ventas');
+      const branches = fSuc ? activeBranches.filter(b => b.key === fSuc) : activeBranches;
+
+      document.getElementById('carga-thead').innerHTML = `
+        <tr>
+          <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
+          ${SECTORES.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)}</th>`).join('')}
+          <th class="px-4 py-3 text-right font-semibold text-emerald-700">Total Día</th>
+        </tr>`;
+
+      const tb = document.getElementById('carga-tbody');
+      if (!branches.length) {
+        tb.innerHTML = `<tr><td colspan="${SECTORES.length + 2}" class="px-4 py-8 text-center text-slate-400">No hay sucursales activas.</td></tr>`;
+        return;
+      }
+
+      tb.innerHTML = branches.map(b => {
+        let rowSum = 0;
+        const cells = SECTORES.map(s => {
+          const val = getDayCellTotal(fecha, b.key, s);
+          rowSum += val;
+          return `
+            <td class="px-2 py-2 text-right">
+              <input type="number" step="0.01" min="0"
+                value="${val > 0 ? val : ''}"
+                placeholder="0"
+                ${readOnly ? 'readonly' : ''}
+                data-bkey="${esc(b.key)}"
+                data-bname="${esc(b.nombre)}"
+                data-sec="${esc(s)}"
+                oninput="onGridCellInput(this)"
+                class="w-28 sm:w-32 px-2.5 py-1.5 text-right tabular-nums text-xs font-semibold rounded-lg border border-slate-300 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" />
+            </td>`;
+        }).join('');
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">${esc(b.nombre)}</td>
+            ${cells}
+            <td id="drow-${esc(b.key)}" class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(rowSum)}</td>
+          </tr>`;
+      }).join('');
+
+      updateCargaFoot();
+    }
+
+    function onGridCellInput(el) {
+      const fecha = document.getElementById('carga-fecha').value || todayISO();
+      const bKey = el.dataset.bkey;
+      const bName = el.dataset.bname;
+      const sec = el.dataset.sec;
+      const val = Number(el.value || 0);
+      const user = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
+
+      // Reemplaza los registros de ese (fecha, sucursal, sector) por el valor editado en la grilla
+      entries = entries.filter(e => !(e.fecha === fecha && normKey(e.sucursal_key || e.sucursal_nombre) === bKey && e.sector === sec));
+      if (val > 0) {
+        entries.push({
+          id: makeId(),
+          fecha,
+          sucursal_key: bKey,
+          sucursal_nombre: bName,
+          sector: sec,
+          monto: Number(val.toFixed(2)),
+          obs: '',
+          usuario: user,
+          updated_at: new Date().toISOString()
+        });
+      }
+
+      const rowSum = SECTORES.reduce((a, s) => a + getDayCellTotal(fecha, bKey, s), 0);
+      const cell = document.getElementById('drow-' + bKey);
+      if (cell) cell.textContent = fmtMoney(rowSum);
+      updateCargaFoot();
+
+      const st = document.getElementById('carga-status');
+      if (st) st.textContent = 'Guardando...';
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => saveDayGrid(true), 1000);
+    }
+
+    function updateCargaFoot() {
+      const fecha = document.getElementById('carga-fecha').value || todayISO();
+      const fSuc = document.getElementById('carga-suc-filter').value;
+      const branches = fSuc ? activeBranches.filter(b => b.key === fSuc) : activeBranches;
+      const colSums = SECTORES.map(s => branches.reduce((a, b) => a + getDayCellTotal(fecha, b.key, s), 0));
+      const grand = colSums.reduce((a, x) => a + x, 0);
+      document.getElementById('carga-tfoot').innerHTML = `
+        <tr>
+          <td class="px-4 py-3 uppercase text-xs">Total Día (${esc(fecha)})</td>
+          ${colSums.map(v => `<td class="px-3 py-3 text-right tabular-nums">${fmtMoney(v)}</td>`).join('')}
+          <td class="px-4 py-3 text-right tabular-nums text-emerald-800 text-sm">${fmtMoney(grand)}</td>
+        </tr>`;
+      document.getElementById('carga-dia-badge').textContent = `Total ${fecha}: ${fmtMoney(grand)}`;
+    }
+
+    async function saveDayGrid(silent) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      try {
+        await persistMonth(currentYm, entries, silent);
+        renderAll();
+      } catch (err) {
+        if (!silent) alert('Error al guardar ventas: ' + err.message);
+      }
+    }
+
+    async function saveSingleEntry(e) {
+      e.preventDefault();
+      const fecha = document.getElementById('s-fecha').value;
+      const sucSel = document.getElementById('s-suc');
+      const bKey = sucSel.value;
+      const bName = sucSel.options[sucSel.selectedIndex]?.dataset?.name || sucSel.options[sucSel.selectedIndex]?.text || '';
+      const sec = document.getElementById('s-sec').value;
+      const monto = Number(document.getElementById('s-monto').value || 0);
+      const obs = document.getElementById('s-obs').value.trim();
+      if (!fecha || !bKey || !sec || monto <= 0) return;
+
+      const user = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
+      const targetYm = fecha.slice(0, 7);
+      const newRec = {
+        id: makeId(),
+        fecha,
+        sucursal_key: bKey,
+        sucursal_nombre: bName,
+        sector: sec,
+        monto: Number(monto.toFixed(2)),
+        obs,
+        usuario: user,
+        updated_at: new Date().toISOString()
+      };
+
+      try {
+        if (targetYm === currentYm) {
+          entries.push(newRec);
+          await persistMonth(currentYm, entries, false);
+        } else {
+          const { data } = await sb.from('sistema_config').select('valor').eq('clave', 'ventas_diarias_' + targetYm).maybeSingle();
+          let other = [];
+          try { other = data?.valor ? JSON.parse(data.valor) : []; } catch { other = []; }
+          if (!Array.isArray(other)) other = [];
+          other.push(newRec);
+          await persistMonth(targetYm, other, false);
+        }
+        document.getElementById('s-monto').value = '';
+        document.getElementById('s-obs').value = '';
+        renderAll();
+      } catch (err) {
+        alert('Error guardando venta: ' + err.message);
+      }
+    }
+
+    // === VISTA 2: HISTORIAL ===
+    function clearHistFilters() {
+      document.getElementById('h-suc').value = '';
+      document.getElementById('h-sec').value = '';
+      document.getElementById('h-fecha').value = '';
+      document.getElementById('h-search').value = '';
+      renderHistorial();
+    }
+
+    function renderHistorial() {
+      const fSuc = document.getElementById('h-suc').value;
+      const fSec = document.getElementById('h-sec').value;
+      const fFecha = document.getElementById('h-fecha').value;
+      const q = document.getElementById('h-search').value.trim().toLowerCase();
+
+      const list = getFilteredPeriodEntries()
+        .filter(x => {
+          if (fSuc && normKey(x.sucursal_key || x.sucursal_nombre) !== fSuc) return false;
+          if (fSec && x.sector !== fSec) return false;
+          if (fFecha && x.fecha !== fFecha) return false;
+          if (q) {
+            const hay = [x.fecha, x.sucursal_nombre, x.sector, x.obs, x.usuario].join(' ').toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.fecha.localeCompare(a.fecha) || (a.sucursal_nombre || '').localeCompare(b.sucursal_nombre || ''));
+
+      const sum = list.reduce((a, x) => a + Number(x.monto || 0), 0);
+      const tb = document.getElementById('hist-tbody');
+      tb.innerHTML = !list.length
+        ? '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">No hay ventas cargadas con estos filtros.</td></tr>'
+        : list.map(x => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-semibold whitespace-nowrap text-slate-700">${esc(x.fecha)}</td>
+            <td class="px-4 py-2.5 font-bold text-slate-900">${esc(x.sucursal_nombre)}</td>
+            <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-xs">${esc(x.sector)}</span></td>
+            <td class="px-4 py-2.5 text-xs text-slate-500">${esc(x.obs || '')}${x.usuario ? (x.obs ? ' · ' : '') + 'Por ' + esc(x.usuario) : ''}</td>
+            <td class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(x.monto)}</td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1 no-print">
+              <button data-edit-only="true" onclick="openEditModal('${esc(x.id)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+              <button data-edit-only="true" onclick="deleteEntry('${esc(x.id)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-rose-200 text-rose-700 hover:bg-rose-50">Eliminar</button>
+            </td>
+          </tr>`).join('');
+
+      document.getElementById('hist-tfoot').innerHTML = `
+        <tr>
+          <td colspan="4" class="px-4 py-3 uppercase text-xs">Total (${list.length} registro/s)</td>
+          <td class="px-4 py-3 text-right tabular-nums text-emerald-800">${fmtMoney(sum)}</td>
+          <td class="no-print"></td>
+        </tr>`;
+    }
+
+    function openEditModal(id) {
+      const rec = entries.find(x => x.id === id);
+      if (!rec) return;
+      document.getElementById('e-id').value = rec.id;
+      document.getElementById('e-fecha').value = rec.fecha;
+      document.getElementById('e-monto').value = rec.monto;
+      document.getElementById('e-suc').value = normKey(rec.sucursal_key || rec.sucursal_nombre);
+      document.getElementById('e-sec').value = rec.sector || 'General';
+      document.getElementById('e-obs').value = rec.obs || '';
+      document.getElementById('modal-edit').classList.remove('hidden');
+    }
+    function closeEditModal() { document.getElementById('modal-edit').classList.add('hidden'); }
+
+    async function saveEditModal(e) {
+      e.preventDefault();
+      const id = document.getElementById('e-id').value;
+      const rec = entries.find(x => x.id === id);
+      if (!rec) return;
+      const sucSel = document.getElementById('e-suc');
+      const bKey = sucSel.value;
+      const bName = sucSel.options[sucSel.selectedIndex]?.dataset?.name || sucSel.options[sucSel.selectedIndex]?.text || '';
+      const newFecha = document.getElementById('e-fecha').value;
+      const newMonto = Number(document.getElementById('e-monto').value || 0);
+      rec.fecha = newFecha;
+      rec.sucursal_key = bKey;
+      rec.sucursal_nombre = bName;
+      rec.sector = document.getElementById('e-sec').value;
+      rec.monto = Number(newMonto.toFixed(2));
+      rec.obs = document.getElementById('e-obs').value.trim();
+      rec.updated_at = new Date().toISOString();
+      if (rec.monto <= 0) entries = entries.filter(x => x.id !== id);
+      try {
+        await persistMonth(currentYm, entries, false);
+        closeEditModal();
+        renderAll();
+      } catch (err) {
+        alert('Error al actualizar: ' + err.message);
+      }
+    }
+
+    async function deleteEntry(id) {
+      if (!confirm('¿Eliminar este registro de venta diaria?')) return;
+      entries = entries.filter(x => x.id !== id);
+      try {
+        await persistMonth(currentYm, entries, false);
+        renderAll();
+      } catch (err) {
+        alert('Error al eliminar: ' + err.message);
+      }
+    }
+
+    // === VISTA 3: RESUMEN ===
+    function renderResumen() {
+      const list = getFilteredPeriodEntries();
+      const matrix = {}; // bKey -> sec -> sum
+      const byDay = {}; // fecha -> { total, count, sucs: Set }
+      activeBranches.forEach(b => { matrix[b.key] = {}; });
+
+      list.forEach(x => {
+        const bk = normKey(x.sucursal_key || x.sucursal_nombre);
+        if (!matrix[bk]) matrix[bk] = {};
+        const sec = x.sector || 'General';
+        matrix[bk][sec] = (matrix[bk][sec] || 0) + Number(x.monto || 0);
+
+        if (!byDay[x.fecha]) byDay[x.fecha] = { fecha: x.fecha, total: 0, count: 0, sucs: new Set() };
+        byDay[x.fecha].total += Number(x.monto || 0);
+        byDay[x.fecha].count++;
+        byDay[x.fecha].sucs.add(x.sucursal_nombre || bk);
+      });
+
+      const allSecs = Array.from(new Set([...SECTORES, ...list.map(x => x.sector || 'General')]));
+      document.getElementById('res-thead').innerHTML = `
+        <tr>
+          <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
+          ${allSecs.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)}</th>`).join('')}
+          <th class="px-4 py-3 text-right font-semibold text-emerald-700">Total Sucursal</th>
+        </tr>`;
+
+      document.getElementById('res-tbody').innerHTML = activeBranches.map(b => {
+        const row = matrix[b.key] || {};
+        const rSum = allSecs.reduce((a, s) => a + Number(row[s] || 0), 0);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">${esc(b.nombre)}</td>
+            ${allSecs.map(s => `<td class="px-3 py-2.5 text-right tabular-nums ${row[s] ? 'text-slate-900 font-semibold' : 'text-slate-300'}">${row[s] ? fmtMoney(row[s]) : '—'}</td>`).join('')}
+            <td class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(rSum)}</td>
+          </tr>`;
+      }).join('');
+
+      const colSums = allSecs.map(s => activeBranches.reduce((a, b) => a + Number((matrix[b.key] || {})[s] || 0), 0));
+      const grand = colSums.reduce((a, x) => a + x, 0);
+      document.getElementById('res-tfoot').innerHTML = `
+        <tr>
+          <td class="px-4 py-3 uppercase text-xs">Totales</td>
+          ${colSums.map(v => `<td class="px-3 py-3 text-right tabular-nums">${fmtMoney(v)}</td>`).join('')}
+          <td class="px-4 py-3 text-right tabular-nums text-emerald-800 text-sm">${fmtMoney(grand)}</td>
+        </tr>`;
+
+      const dayRows = Object.values(byDay).sort((a, b) => b.fecha.localeCompare(a.fecha));
+      document.getElementById('res-dias-tbody').innerHTML = !dayRows.length
+        ? '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Sin ventas diarias cargadas en el período.</td></tr>'
+        : dayRows.map(d => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">${esc(d.fecha)}</td>
+            <td class="px-4 py-2.5 text-slate-600">${esc(Array.from(d.sucs).join(', '))}</td>
+            <td class="px-4 py-2.5 text-right tabular-nums text-slate-500">${d.count}</td>
+            <td class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(d.total)}</td>
+            <td class="px-4 py-2.5 text-right no-print">
+              <button onclick="goToDay('${esc(d.fecha)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Abrir día</button>
+            </td>
+          </tr>`).join('');
+    }
+
+    function goToDay(fecha) {
+      document.getElementById('carga-fecha').value = fecha;
+      switchTab('carga');
+      renderCargaGrid();
+    }
+
+    function exportExcel() {
+      const range = getPeriodRange();
+      const list = getFilteredPeriodEntries();
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list.map(x => ({
+        Fecha: x.fecha,
+        Sucursal: x.sucursal_nombre,
+        Sector: x.sector,
+        Monto: x.monto,
+        Observaciones: x.obs || '',
+        Usuario: x.usuario || ''
+      }))), 'Ventas_Diarias');
+
+      const mat = activeBranches.map(b => {
+        const obj = { Sucursal: b.nombre };
+        let tot = 0;
+        SECTORES.forEach(s => {
+          const v = list.filter(x => normKey(x.sucursal_key || x.sucursal_nombre) === b.key && x.sector === s).reduce((a, r) => a + Number(r.monto || 0), 0);
+          obj[s] = v;
+          tot += v;
+        });
+        obj.Total = tot;
+        return obj;
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mat), 'Resumen_Sucursal_Sector');
+      XLSX.writeFile(wb, `Ventas_${range.ym}_${document.getElementById('f-periodo').value}.xlsx`);
+    }
+
+    function exportPdf() {
+      const range = getPeriodRange();
+      const list = getFilteredPeriodEntries();
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(14);
+      doc.text('Reporte de Ventas por Sucursal y Sector', 14, 15);
+      doc.setFontSize(9);
+      doc.text(`Período: ${range.label}`, 14, 21);
+
+      const head = [['Sucursal', ...SECTORES, 'Total']];
+      const body = activeBranches.map(b => {
+        let tot = 0;
+        const vals = SECTORES.map(s => {
+          const v = list.filter(x => normKey(x.sucursal_key || x.sucursal_nombre) === b.key && x.sector === s).reduce((a, r) => a + Number(r.monto || 0), 0);
+          tot += v;
+          return fmtMoney(v);
+        });
+        return [b.nombre, ...vals, fmtMoney(tot)];
+      });
+      doc.autoTable({ startY: 26, head, body, styles: { fontSize: 8 } });
+      doc.save(`Ventas_${range.ym}.pdf`);
+    }
+
+    if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('ventas');
+    loadMonth();
+    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(loadMonth, 25000);
+  </script>
+</body>
+</html>

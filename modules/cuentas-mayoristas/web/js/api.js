@@ -38,6 +38,7 @@ window.Api = {
     const { data, error } = await this.client.auth.signInWithPassword({ email, password });
     if (error) throw error;
     await this.syncSessionToWindowsAgent(data.session);
+    await this.syncSessionToSharedCloud(data.session);
     return data;
   },
 
@@ -46,6 +47,7 @@ window.Api = {
     if (error) throw error;
     if (data.session) {
       await this.syncSessionToWindowsAgent(data.session);
+      await this.syncSessionToSharedCloud(data.session);
     }
     return data;
   },
@@ -68,9 +70,55 @@ window.Api = {
       });
       if (error || !data?.session) return null;
       await this.syncSessionToWindowsAgent(data.session);
+      await this.syncSessionToSharedCloud(data.session);
       return data.session;
     } catch {
       return null;
+    }
+  },
+
+  async restoreSessionFromSharedCloud() {
+    if (!this.treasuryClient) return null;
+    try {
+      const { data: row, error: rErr } = await this.treasuryClient
+        .from("sistema_config")
+        .select("valor")
+        .eq("clave", "mayoristas_shared_session")
+        .maybeSingle();
+      if (rErr || !row?.valor) return null;
+      const saved = JSON.parse(row.valor);
+      if (!saved?.refresh_token) return null;
+      const { data, error } = await this.client.auth.setSession({
+        access_token: saved.access_token || "",
+        refresh_token: saved.refresh_token,
+      });
+      if (error || !data?.session) return null;
+      await this.syncSessionToWindowsAgent(data.session);
+      await this.syncSessionToSharedCloud(data.session);
+      return data.session;
+    } catch {
+      return null;
+    }
+  },
+
+  async syncSessionToSharedCloud(session) {
+    if (!this.treasuryClient || !session?.refresh_token) return false;
+    try {
+      const payload = {
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        user_id: session.user?.id || "",
+        email: session.user?.email || "",
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await this.treasuryClient.from("sistema_config").upsert({
+        clave: "mayoristas_shared_session",
+        valor: JSON.stringify(payload),
+        updated_at: new Date().toISOString(),
+      });
+      return !error;
+    } catch {
+      return false;
     }
   },
 
@@ -452,7 +500,6 @@ window.Api = {
   async _callParseEdgeFunction({ mode, imageBase64, mimeType }) {
     const session = await this.getSession();
     if (!session?.access_token) throw new Error("Sesión expirada. Volvé a iniciar sesión.");
-    const localGeminiKey = localStorage.getItem("cm_gemini_api_key") || "";
 
     const resp = await fetch(`${window.APP_CONFIG.SUPABASE_URL}/functions/v1/parse-ticket`, {
       method: "POST",
@@ -465,7 +512,6 @@ window.Api = {
         mode,
         imageBase64,
         mimeType,
-        geminiApiKey: localGeminiKey || undefined,
       }),
     });
 

@@ -350,13 +350,13 @@ window.MovementsView = {
 
       try {
         let comprobantePath = null;
-        if (medio === "transferencia" && this.paymentFileData?.blob) {
-          comprobantePath = await window.Api.uploadComprobante(this.paymentFileData.blob, "pagos", this.paymentFileData.filename);
+        if ((medio === "transferencia" || medio === "cheque") && this.paymentFileData?.blob) {
+          comprobantePath = await window.Api.uploadComprobante(this.paymentFileData.blob, medio === "cheque" ? "cheques" : "pagos", this.paymentFileData.filename);
         } else {
           const file = document.getElementById("pay-file")?.files?.[0];
           if (file) {
             const compressed = await window.Utils.compressImage(file);
-            comprobantePath = await window.Api.uploadComprobante(compressed.blob, "pagos", compressed.filename);
+            comprobantePath = await window.Api.uploadComprobante(compressed.blob, medio === "cheque" ? "cheques" : "pagos", compressed.filename);
           }
         }
 
@@ -398,6 +398,7 @@ window.MovementsView = {
             titular: String(fd.get("chq_titular") || "").trim() || null,
             cuit_librador: String(fd.get("chq_cuit") || "").trim() || null,
             observaciones: movPayload.descripcion,
+            comprobante_path: comprobantePath,
             estado: "en_cartera",
           };
         }
@@ -655,19 +656,21 @@ window.MovementsView = {
   async scanCheckImage(file) {
     if (!file || !window.SuiteAI) return;
     const st = document.getElementById("pay-check-ai-status");
-    if (st) st.textContent = "Analizando imagen del cheque...";
+    if (st) st.textContent = "Analizando y adjuntando imagen del cheque...";
     try {
+      const compressed = await window.Utils.compressImage(file);
+      this.paymentFileData = compressed;
       const d = await window.SuiteAI.scanCheck(file);
-      this.paymentFileData = file;
       if (d.numero_cheque && document.getElementById("chq-nro")) document.getElementById("chq-nro").value = d.numero_cheque;
       if (d.banco && document.getElementById("chq-banco")) document.getElementById("chq-banco").value = d.banco;
-      if (Number(d.monto) > 0 && document.getElementById("pay-monto")) document.getElementById("pay-monto").value = d.monto;
+      if (Number(d.monto) > 0 && document.getElementById("pay-monto")) document.getElementById("pay-monto").value = Number(d.monto).toFixed(2);
       if (d.fecha_emision && document.getElementById("pay-fecha")) document.getElementById("pay-fecha").value = d.fecha_emision;
       if (d.fecha_cobro && document.getElementById("chq-cobro")) document.getElementById("chq-cobro").value = d.fecha_cobro;
       if (d.titular && document.getElementById("chq-titular")) document.getElementById("chq-titular").value = d.titular;
       if (d.cuit_librador && document.getElementById("chq-cuit")) document.getElementById("chq-cuit").value = d.cuit_librador;
       if (d.tipo_cheque && document.getElementById("chq-tipo")) document.getElementById("chq-tipo").value = d.tipo_cheque;
-      if (st) st.textContent = "Datos completados desde la imagen. Verifique antes de guardar.";
+      if (st) st.innerHTML = `<span class="text-emerald-700 font-semibold">✓ Cheque leído y archivo adjuntado (${window.Utils.escapeHtml(compressed.filename)}).</span> Verifique los datos antes de guardar.`;
+      window.Utils.toast("Datos del cheque completados e imagen adjuntada.", "success");
     } catch (err) {
       if (st) st.textContent = err.message;
       window.Utils.toast(err.message, "error");

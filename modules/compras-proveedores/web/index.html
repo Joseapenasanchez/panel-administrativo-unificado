@@ -442,6 +442,8 @@
     let proveedores = [];
     let compras = [];
     let pagos = [];
+    let compraAdjuntosSet = new Set();
+    let pendingCompraFile = null;
     let activeSucDetalleId = null;
     let activeSucSectorFilter = '';
 
@@ -522,13 +524,14 @@
       const sg = document.getElementById('sucursales-grid');
       try {
         if (!window.supabase) throw new Error('No se pudo cargar la librería de conexión.');
-        const [branchesList, sectorsList, sharedTypes, prR, cR, pgR] = await Promise.all([
+        const [branchesList, sectorsList, sharedTypes, prR, cR, pgR, attIds] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           window.SuiteMaster ? window.SuiteMaster.getExpenseTypes(sb) : Promise.resolve([]),
           sb.from('compras_proveedores_saldos').select('*').order('nombre'),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').order('fecha', { ascending: false }).limit(1000),
-          sb.from('compras_pagos').select('*').eq('estado', 'aplicado').order('fecha', { ascending: false }).limit(300)
+          sb.from('compras_pagos').select('*').eq('estado', 'aplicado').order('fecha', { ascending: false }).limit(300),
+          window.SuiteAttachments ? window.SuiteAttachments.listIds('compras') : Promise.resolve([])
         ]);
         const firstErr = prR.error || cR.error || pgR.error;
         if (firstErr) throw firstErr;
@@ -538,6 +541,7 @@
         proveedores = prR.data || [];
         compras = cR.data || [];
         pagos = pgR.data || [];
+        compraAdjuntosSet = new Set(Array.isArray(attIds) ? attIds : []);
 
         if (sharedTypes && sharedTypes.length) {
           const labels = sharedTypes.map(x => x.label);
@@ -691,6 +695,7 @@
               <td class="px-4 py-3 text-xs"><div class="font-semibold text-slate-800">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')}</div><div class="text-slate-500">${esc(parsed.cleanDetalle)}</div></td>
               <td class="px-4 py-3 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">${fmtMoney(c.monto_total)}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                ${compraAdjuntosSet.has(String(c.id)) ? `<button onclick="window.SuiteAttachments.openViewer('compras','${c.id}','${esc(c.tipo_comprobante + ' ' + (c.numero_comprobante || ''))}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100">Ver adjunto</button>` : ''}
                 <button onclick="openCompraModal('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
                 <button onclick="anularCompra('${c.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Anular</button>
               </td>
@@ -836,7 +841,8 @@
               <td class="px-3 py-2.5 text-slate-600">${esc(c.rubro)}</td>
               <td class="px-3 py-2.5"><div class="font-medium text-slate-800">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')}</div><div class="text-[11px] text-slate-500">${esc(parsed.cleanDetalle)}</div></td>
               <td class="px-3 py-2.5 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">${fmtMoney(c.monto_total)}</td>
-              <td class="px-3 py-2.5 text-right whitespace-nowrap">
+              <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                ${compraAdjuntosSet.has(String(c.id)) ? `<button type="button" onclick="window.SuiteAttachments.openViewer('compras','${c.id}','${esc(c.tipo_comprobante + ' ' + (c.numero_comprobante || ''))}')" class="px-2 py-0.5 text-[11px] font-semibold rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100">Adjunto</button>` : ''}
                 <button type="button" onclick="openCompraModal('${c.id}')" class="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
               </td>
             </tr>`;
@@ -908,31 +914,37 @@
         document.getElementById('c-monto').value = '';
         document.getElementById('c-vto').value = '';
       }
-      document.getElementById('scan-inv-status').textContent = 'Suba una foto o pegue una captura (Ctrl+V)';
+      pendingCompraFile = null;
+      document.getElementById('scan-inv-status').textContent = 'Suba una foto o pegue una captura (Ctrl+V) — el archivo quedará adjunto al comprobante';
       document.getElementById('modal-compra').classList.remove('hidden');
     }
-    function closeCompraModal() { document.getElementById('modal-compra').classList.add('hidden'); }
+    function closeCompraModal() { pendingCompraFile = null; document.getElementById('modal-compra').classList.add('hidden'); }
 
     async function scanInvoiceFile(file) {
-      if (!file || !window.SuiteAI) return;
+      if (!file) return;
+      pendingCompraFile = file;
       const st = document.getElementById('scan-inv-status');
-      st.textContent = 'Leyendo datos del comprobante...';
+      st.textContent = 'Leyendo comprobante con IA y preparando adjunto...';
       try {
-        const d = await window.SuiteAI.scanInvoice(file);
-        if (d.fecha) document.getElementById('c-fecha').value = d.fecha;
-        if (d.fecha_vencimiento) document.getElementById('c-vto').value = d.fecha_vencimiento;
-        if (d.numero_comprobante) document.getElementById('c-num').value = d.numero_comprobante;
-        if (d.tipo_comprobante) document.getElementById('c-tipo').value = d.tipo_comprobante;
-        if (d.detalle) document.getElementById('c-det').value = d.detalle;
-        if (d.monto_total > 0) document.getElementById('c-monto').value = d.monto_total;
-        if (d.proveedor_sugerido) {
-          const q = d.proveedor_sugerido.toLowerCase();
-          const found = proveedores.find(p => p.nombre.toLowerCase().includes(q) || q.includes(p.nombre.toLowerCase()));
-          if (found) document.getElementById('c-prov').value = found.id;
+        if (window.SuiteAI) {
+          const d = await window.SuiteAI.scanInvoice(file);
+          if (d.fecha) document.getElementById('c-fecha').value = d.fecha;
+          if (d.fecha_vencimiento) document.getElementById('c-vto').value = d.fecha_vencimiento;
+          if (d.numero_comprobante) document.getElementById('c-num').value = d.numero_comprobante;
+          if (d.tipo_comprobante) document.getElementById('c-tipo').value = d.tipo_comprobante;
+          if (d.detalle) document.getElementById('c-det').value = d.detalle;
+          if (d.monto_total > 0) document.getElementById('c-monto').value = d.monto_total;
+          if (d.proveedor_sugerido) {
+            const q = d.proveedor_sugerido.toLowerCase();
+            const found = proveedores.find(p => p.nombre.toLowerCase().includes(q) || q.includes(p.nombre.toLowerCase()));
+            if (found) document.getElementById('c-prov').value = found.id;
+          }
+          st.textContent = `✓ Comprobante leído y archivo adjunto listo (${file.name || 'imagen'}). Verifique y guarde.`;
+        } else {
+          st.textContent = `Archivo adjunto listo (${file.name || 'imagen'}).`;
         }
-        st.textContent = 'Datos completados desde la imagen. Verifique y guarde.';
       } catch (e) {
-        st.textContent = e.message;
+        st.textContent = `Archivo adjunto listo (no se pudo auto-leer: ${e.message})`;
       }
     }
 
@@ -962,9 +974,14 @@
         creado_por: user
       };
       const res = id
-        ? await sb.from('compras_comprobantes').update(payload).eq('id', id)
-        : await sb.from('compras_comprobantes').insert(payload);
+        ? await sb.from('compras_comprobantes').update(payload).eq('id', id).select('id').single()
+        : await sb.from('compras_comprobantes').insert(payload).select('id').single();
       if (res.error) { alert('Error: ' + res.error.message); return; }
+      const savedId = (res.data && res.data.id) || id;
+      if (pendingCompraFile && savedId && window.SuiteAttachments) {
+        try { await window.SuiteAttachments.save('compras', savedId, pendingCompraFile); } catch (e) {}
+      }
+      pendingCompraFile = null;
       if (window.SuiteAudit) {
         window.SuiteAudit.log('Compras y Proveedores', id ? 'EDICIÓN' : 'ALTA', `${payload.tipo_comprobante} ${payload.numero_comprobante || ''}`, `Sucursal: ${sucName} · Sector: ${sector} · Rubro: ${payload.rubro} · Monto: ${fmtMoney(payload.monto_total)}`);
       }

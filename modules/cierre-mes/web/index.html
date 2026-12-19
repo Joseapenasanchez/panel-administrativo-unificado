@@ -25,11 +25,16 @@
     <!-- Header -->
     <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
       <div class="min-w-0">
-        <h1 class="text-lg sm:text-xl font-bold text-slate-900">Cierre de Mes — Ventas, Compras e Interpases</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Balance comercial mensual consolidado por sucursal y sector</p>
+        <h1 class="text-lg sm:text-xl font-bold text-slate-900">Cierre y Balance — Ventas, Compras, Interpases y Frigorífico</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Balance comercial mensual o quincenal consolidado por sucursal y sector (las ventas se cargan desde el módulo Ventas)</p>
       </div>
       <div class="no-print flex flex-wrap items-center gap-2">
         <input type="month" id="f-mes" onchange="loadAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
+        <select id="f-periodo" onchange="loadAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
+          <option value="mes">Mes Completo</option>
+          <option value="q1">1ra Quincena (1–15)</option>
+          <option value="q2">2da Quincena (16–fin)</option>
+        </select>
         <select id="f-suc" onchange="renderAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white max-w-[175px]">
           <option value="">Todas las sucursales</option>
         </select>
@@ -52,22 +57,22 @@
       <div class="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
         <button id="tab-sucursales" onclick="switchTab('sucursales')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Balance por Sucursal</button>
         <button id="tab-sectores" onclick="switchTab('sectores')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Reporte por Sector / Sucursal</button>
-        <button id="tab-ventas" onclick="switchTab('ventas')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Cargar Ventas del Mes</button>
+        <button id="tab-frigorifico" onclick="switchTab('frigorifico')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Salidas de Carne (Frigorífico)</button>
       </div>
       <span id="periodo-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200"></span>
     </div>
 
-    <!-- KPIs Globales del Mes -->
+    <!-- KPIs Globales del Período -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Ventas del Mes</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Ventas del Período</div>
         <div id="kpi-ventas" class="text-xl font-bold text-emerald-700 mt-1 tabular-nums truncate">$ 0,00</div>
-        <div id="kpi-ventas-sub" class="text-[11px] text-slate-400 mt-0.5">Cargadas por sucursal/sector</div>
+        <div id="kpi-ventas-sub" class="text-[11px] text-slate-400 mt-0.5">Desde módulo Ventas</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Compras del Mes</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Compras del Período</div>
         <div id="kpi-compras" class="text-xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
-        <div id="kpi-compras-sub" class="text-[11px] text-slate-400 mt-0.5">0 comprobantes</div>
+        <div id="kpi-compras-sub" class="text-[11px] text-slate-400 mt-1">0 comprobantes</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Interpases Recibidos</div>
@@ -91,12 +96,10 @@
       <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-bold text-slate-900">Balance Mensual Comparativo por Sucursal</h2>
+            <h2 class="text-sm font-bold text-slate-900">Balance Comparativo por Sucursal</h2>
             <p class="text-[11px] text-slate-500">Costo Neto = Compras + Interpases Recibidos − Interpases Enviados. Clic en una sucursal para ver el desglose por sector.</p>
           </div>
-          <button onclick="switchTab('ventas')" class="no-print px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">
-            Editar Ventas del Mes
-          </button>
+          <span class="text-[11px] font-semibold text-slate-500 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">Ventas sincronizadas desde el módulo Ventas</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs sm:text-sm min-w-[780px]">
@@ -252,29 +255,85 @@
       </section>
     </div>
 
-    <!-- VISTA 3: CARGA DE VENTAS MENSUALES POR SUCURSAL Y SECTOR -->
-    <div id="view-ventas" class="hidden space-y-4">
-      <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-        <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-sm font-bold text-slate-900">Carga de Ventas Mensuales por Sucursal y Sector</h2>
-            <p class="text-[11px] text-slate-500">Ingrese el monto total vendido en el mes para cada sector de cada sucursal. El balance se recalcula al instante.</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <span id="ventas-save-status" class="text-xs font-semibold text-emerald-700"></span>
-            <button id="btn-save-ventas" onclick="saveVentas(false)" class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
-              Guardar Ventas del Mes
-            </button>
-          </div>
+    <!-- RESUMEN RÁPIDO SALIDAS DE CARNE (VISIBLE EN BALANCE) -->
+    <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wide text-slate-700">Salidas de Carne desde Frigorífico (Período)</h2>
+          <p class="text-[11px] text-slate-500">Total de kilos despachados por categoría (Carnes, Achuras, Embutidos y Otros) hacia sucursales y clientes</p>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs min-w-[720px]">
-            <thead id="ventas-thead" class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase"></thead>
-            <tbody id="ventas-tbody" class="divide-y divide-slate-100"></tbody>
-            <tfoot id="ventas-tfoot" class="bg-slate-100/80 border-t-2 border-slate-300 font-bold text-slate-900"></tfoot>
-          </table>
+        <button onclick="switchTab('frigorifico')" class="no-print text-xs font-semibold text-blue-600 hover:underline">Ver detalle completo →</button>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div class="rounded-xl border border-rose-200 bg-rose-50/50 p-3">
+          <div class="text-[10px] font-bold uppercase text-rose-700">Total Salida Carnes</div>
+          <div id="frigo-kpi-carnes" class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">0,00 kg</div>
+          <div id="frigo-kpi-carnes-sub" class="text-[10px] text-slate-500">Novillo / Cerdo / Cortes</div>
         </div>
-      </section>
+        <div class="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+          <div class="text-[10px] font-bold uppercase text-amber-800">Total Achuras</div>
+          <div id="frigo-kpi-achuras" class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">0,00 kg</div>
+          <div id="frigo-kpi-achuras-sub" class="text-[10px] text-slate-500">0 unid.</div>
+        </div>
+        <div class="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
+          <div class="text-[10px] font-bold uppercase text-indigo-800">Total Embutidos</div>
+          <div id="frigo-kpi-embutidos" class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">0,00 kg</div>
+          <div id="frigo-kpi-embutidos-sub" class="text-[10px] text-slate-500">0 unid.</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="text-[10px] font-bold uppercase text-slate-600">Otros</div>
+          <div id="frigo-kpi-otros" class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">0,00 kg</div>
+          <div id="frigo-kpi-otros-sub" class="text-[10px] text-slate-500">0 unid.</div>
+        </div>
+        <div class="rounded-xl bg-slate-900 text-white p-3 col-span-2 sm:col-span-1">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Total General Salido</div>
+          <div id="frigo-kpi-total" class="text-lg font-extrabold text-white mt-0.5 tabular-nums">0,00 kg</div>
+          <div id="frigo-kpi-dest" class="text-[10px] text-slate-300">0 partes de salida</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA 3: DETALLE SALIDAS DE FRIGORÍFICO -->
+    <div id="view-frigorifico" class="hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+            <h2 class="text-sm font-bold text-slate-900">Salida de Carne por Categoría</h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                <tr>
+                  <th class="px-4 py-2.5 text-left">Categoría</th>
+                  <th class="px-3 py-2.5 text-right">Kilos (kg)</th>
+                  <th class="px-3 py-2.5 text-right">Unidades / Piezas</th>
+                  <th class="px-4 py-2.5 text-right">% del Total Kg</th>
+                </tr>
+              </thead>
+              <tbody id="frigo-cat-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+            <h2 class="text-sm font-bold text-slate-900">Salida de Carne por Destino (Sucursales y Clientes)</h2>
+          </div>
+          <div class="overflow-x-auto max-h-80">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                <tr>
+                  <th class="px-4 py-2.5 text-left">Destino</th>
+                  <th class="px-3 py-2.5 text-left">Tipo</th>
+                  <th class="px-3 py-2.5 text-right">Partes</th>
+                  <th class="px-4 py-2.5 text-right">Total Kg</th>
+                </tr>
+              </thead>
+              <tbody id="frigo-dest-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 
@@ -350,29 +409,67 @@
     let activeBranches = [];
     let rawCompras = [];
     let rawInterpases = [];
-    let ventasData = {}; // { branchKey: { sectorName: number } }
+    let rawVentasDiarias = [];
+    let legacyVentasData = {}; // fallback cierre_ventas_YYYY-MM solo si no hay ventas diarias y período es mes
+    let rawFrigoSalidas = [];
+    let rawFrigoItems = [];
+    let frigoProductsMap = {};
+    let frigoSalidasMeta = {};
     let selectedBranchKey = null;
     let activeTab = 'sucursales';
-    let saveTimer = null;
 
     document.getElementById('f-mes').value = new Date().toISOString().slice(0, 7);
 
-    function monthRange(ym) {
+    function getPeriodRange() {
+      const ym = document.getElementById('f-mes').value || new Date().toISOString().slice(0, 7);
+      const per = (document.getElementById('f-periodo') && document.getElementById('f-periodo').value) || 'mes';
       const [y, m] = ym.split('-').map(Number);
-      const start = `${y}-${String(m).padStart(2, '0')}-01`;
+      const mm = String(m).padStart(2, '0');
       const lastDay = new Date(y, m, 0).getDate();
-      const end = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-      return { start, end };
+      if (per === 'q1') {
+        return { ym, per, start: `${y}-${mm}-01`, end: `${y}-${mm}-15`, label: `${ym} · 1ra Quincena (01 al 15)` };
+      }
+      if (per === 'q2') {
+        return { ym, per, start: `${y}-${mm}-16`, end: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`, label: `${ym} · 2da Quincena (16 al ${lastDay})` };
+      }
+      return { ym, per: 'mes', start: `${y}-${mm}-01`, end: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`, label: `${ym} · Mes Completo` };
     }
 
     function switchTab(t) {
       activeTab = t;
-      ['sucursales', 'sectores', 'ventas'].forEach(k => {
-        document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
-        document.getElementById('tab-' + k).className = k === t
-          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition'
-          : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+      ['sucursales', 'sectores', 'frigorifico'].forEach(k => {
+        const vEl = document.getElementById('view-' + k);
+        const tEl = document.getElementById('tab-' + k);
+        if (vEl) vEl.classList.toggle('hidden', k !== t);
+        if (tEl) {
+          tEl.className = k === t
+            ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition'
+            : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition';
+        }
       });
+    }
+
+    function normalizeMeatCategory(rawCat, prodName) {
+      const text = String(rawCat || '').toLowerCase();
+      const name = String(prodName || '').toLowerCase();
+      if (text.includes('achur') || /achur|chinchul|mollej|ri[ñn]on|tripa|mondong|h[ií]gad|coraz[oó]n|lengua|seso|choto/.test(name)) return 'Achuras';
+      if (text.includes('embut') || /chori|morcill|salchich|longaniz|salam|butifarr|embut/.test(name)) return 'Embutidos';
+      if (text.includes('carne') || text.includes('novillo') || text.includes('cerdo') || text.includes('vacun') || text.includes('pollo') || /media res|asado|vac[ií]o|matambre|bife|cuadril|nalga|peceto|paleta|roast|bola de lomo|tapa|entra[ñn]a|pechito|bondiola|carr[eé]|costilla|picada|cuarto|mocho|aguja|falda|lomo|pata|muslo|pollo|cerdo|novillo|vaca|ternera/.test(name)) return 'Carnes';
+      return 'Otros';
+    }
+
+    function extractItemCategory(it, meta, idx) {
+      if (meta && meta.item_cats) {
+        if (meta.item_cats[idx]) return normalizeMeatCategory(meta.item_cats[idx], it.product_name);
+        if (meta.item_cats.byProduct && it.product_name && meta.item_cats.byProduct[it.product_name]) {
+          return normalizeMeatCategory(meta.item_cats.byProduct[it.product_name], it.product_name);
+        }
+      }
+      const obs = String(it.observaciones || '');
+      const m = obs.match(/\[CAT:([^\]]+)\]/i);
+      if (m && m[1]) return normalizeMeatCategory(m[1], it.product_name);
+      const prod = it.product_id ? frigoProductsMap[it.product_id] : null;
+      return normalizeMeatCategory(prod ? prod.category : '', it.product_name || (prod ? prod.name : ''));
     }
 
     async function fetchInterpasesData(forceRefresh) {
@@ -390,21 +487,25 @@
     }
 
     async function loadAll(forceRefresh = false) {
-      const ym = document.getElementById('f-mes').value || new Date().toISOString().slice(0, 7);
-      const { start, end } = monthRange(ym);
-      document.getElementById('periodo-badge').textContent = 'Período: ' + ym;
+      const range = getPeriodRange();
+      const { ym, per, start, end, label } = range;
+      document.getElementById('periodo-badge').textContent = 'Período: ' + label;
 
       const banner = document.getElementById('status-banner');
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vR, intData, intOverrides] = await Promise.all([
+        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
+          sb.from('sistema_config').select('valor').eq('clave', 'ventas_diarias_' + ym).maybeSingle(),
           sb.from('sistema_config').select('valor').eq('clave', 'cierre_ventas_' + ym).maybeSingle(),
           fetchInterpasesData(forceRefresh),
-          window.SuiteMaster && window.SuiteMaster.getInterpasesOverrides ? window.SuiteMaster.getInterpasesOverrides(sb) : Promise.resolve({})
+          window.SuiteMaster && window.SuiteMaster.getInterpasesOverrides ? window.SuiteMaster.getInterpasesOverrides(sb) : Promise.resolve({}),
+          sb.from('frigo_salidas_diarias').select('*').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
+          sb.from('products').select('id, name, category'),
+          sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle()
         ]);
 
         if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -412,9 +513,33 @@
         rawCompras = cR.data || [];
 
         try {
-          ventasData = (vR && vR.data && vR.data.valor) ? JSON.parse(vR.data.valor) : {};
-          if (!ventasData || typeof ventasData !== 'object') ventasData = {};
-        } catch { ventasData = {}; }
+          const arr = (vdR && vdR.data && vdR.data.valor) ? JSON.parse(vdR.data.valor) : [];
+          rawVentasDiarias = Array.isArray(arr) ? arr.filter(x => {
+            const f = parseDateYmd(x.fecha);
+            return f >= start && f <= end;
+          }) : [];
+        } catch { rawVentasDiarias = []; }
+
+        try {
+          legacyVentasData = (vLegR && vLegR.data && vLegR.data.valor) ? JSON.parse(vLegR.data.valor) : {};
+          if (!legacyVentasData || typeof legacyVentasData !== 'object') legacyVentasData = {};
+        } catch { legacyVentasData = {}; }
+
+        rawFrigoSalidas = (fSalR && fSalR.data) ? fSalR.data.filter(s => String(s.estado || 'activa').toLowerCase() !== 'anulada') : [];
+        frigoProductsMap = {};
+        ((fProdR && fProdR.data) || []).forEach(p => { frigoProductsMap[p.id] = p; });
+        try {
+          frigoSalidasMeta = (fMetaR && fMetaR.data && fMetaR.data.valor) ? JSON.parse(fMetaR.data.valor) : {};
+          if (!frigoSalidasMeta || typeof frigoSalidasMeta !== 'object') frigoSalidasMeta = {};
+        } catch { frigoSalidasMeta = {}; }
+
+        if (rawFrigoSalidas.length) {
+          const ids = rawFrigoSalidas.map(s => s.id);
+          const { data: itemsData } = await sb.from('frigo_salidas_items').select('*').in('salida_id', ids);
+          rawFrigoItems = itemsData || [];
+        } else {
+          rawFrigoItems = [];
+        }
 
         const mergedInterpases = (window.SuiteMaster && window.SuiteMaster.applyInterpasesOverrides)
           ? window.SuiteMaster.applyInterpasesOverrides(intData && Array.isArray(intData.interpases) ? intData.interpases : [], intOverrides)
@@ -423,8 +548,8 @@
         rawInterpases = mergedInterpases.filter(it => {
           const st = String(it.estado || '').toUpperCase();
           if (st === 'ANULADO') return false;
-          const f = parseDateYmd(it.fechaCreacion || it.fecha).slice(0, 7);
-          return f === ym;
+          const f = parseDateYmd(it.fechaCreacion || it.fecha);
+          return f >= start && f <= end;
         });
 
         // Actualizar filtros de Sucursal y Sector
@@ -443,7 +568,6 @@
           banner.classList.remove('hidden');
         }
 
-        renderVentasGrid();
         renderAll();
       } catch (err) {
         banner.textContent = 'Error cargando datos del Cierre de Mes: ' + (err.message || err);
@@ -453,6 +577,7 @@
 
     function getAllSectorsWithData() {
       const set = new Set(SECTORES);
+      rawVentasDiarias.forEach(v => { if (v.sector) set.add(v.sector); });
       rawCompras.forEach(c => {
         const sec = window.SuiteMaster ? window.SuiteMaster.parseSectorDetalle(c.detalle, c.rubro, SECTORES).sector : 'General';
         if (sec) set.add(sec);
@@ -465,6 +590,7 @@
     }
 
     function buildModel() {
+      const range = getPeriodRange();
       const allSectors = getAllSectorsWithData();
       const fSucKey = document.getElementById('f-suc').value;
       const fSecVal = document.getElementById('f-sec').value;
@@ -492,15 +618,25 @@
         return bObj.sectores[s];
       };
 
-      // 1. Ventas cargadas
-      Object.entries(ventasData).forEach(([bKey, secObj]) => {
-        const b = branchMap[bKey];
-        if (!b || !secObj || typeof secObj !== 'object') return;
-        Object.entries(secObj).forEach(([secName, val]) => {
-          const num = parseNum(val);
-          if (num !== 0) ensureSec(b, secName).ventas += num;
+      // 1. Ventas (desde módulo Ventas diarias; fallback a cierre_ventas_YYYY-MM solo si es mes completo y no hay ventas diarias cargadas)
+      if (rawVentasDiarias.length > 0) {
+        rawVentasDiarias.forEach(v => {
+          const bKey = normKey(v.sucursal_key || v.sucursal_nombre);
+          const b = branchMap[bKey];
+          if (!b) return;
+          const num = parseNum(v.monto);
+          if (num !== 0) ensureSec(b, v.sector || 'General').ventas += num;
         });
-      });
+      } else if (range.per === 'mes') {
+        Object.entries(legacyVentasData).forEach(([bKey, secObj]) => {
+          const b = branchMap[bKey];
+          if (!b || !secObj || typeof secObj !== 'object') return;
+          Object.entries(secObj).forEach(([secName, val]) => {
+            const num = parseNum(val);
+            if (num !== 0) ensureSec(b, secName).ventas += num;
+          });
+        });
+      }
 
       // 2. Compras
       rawCompras.forEach(c => {
@@ -605,13 +741,73 @@
           return { ...s, costo, resultado: s.ventas - costo };
         });
 
-      return { branches, sectorTotals };
+      // 4. Salidas de Frigorífico (Carnes, Achuras, Embutidos, Otros) por categoría y destino
+      const frigoCats = {
+        Carnes: { cat: 'Carnes', kg: 0, unidades: 0, items: 0 },
+        Achuras: { cat: 'Achuras', kg: 0, unidades: 0, items: 0 },
+        Embutidos: { cat: 'Embutidos', kg: 0, unidades: 0, items: 0 },
+        Otros: { cat: 'Otros', kg: 0, unidades: 0, items: 0 }
+      };
+      const frigoByDest = {};
+      const itemsBySalida = {};
+      rawFrigoItems.forEach(it => {
+        if (!itemsBySalida[it.salida_id]) itemsBySalida[it.salida_id] = [];
+        itemsBySalida[it.salida_id].push(it);
+      });
+
+      rawFrigoSalidas.forEach(s => {
+        const meta = frigoSalidasMeta[s.id] || {};
+        const destTipo = meta.destino_tipo || 'general';
+        const destNombre = meta.destino_nombre || s.camara_origen || 'Sin asignar';
+        if (fSucKey && (destTipo !== 'sucursal' || normKey(destNombre) !== fSucKey)) return;
+
+        const dKey = destTipo + '::' + destNombre;
+        if (!frigoByDest[dKey]) {
+          frigoByDest[dKey] = { tipo: destTipo, nombre: destNombre, partes: 0, carnes: 0, achuras: 0, embutidos: 0, otros: 0, total: 0 };
+        }
+        frigoByDest[dKey].partes += 1;
+
+        const sItems = itemsBySalida[s.id] || [];
+        if (sItems.length > 0) {
+          sItems.forEach((it, idx) => {
+            const cat = extractItemCategory(it, meta, idx);
+            const kg = parseNum(it.kilos != null ? it.kilos : it.kg_salida);
+            const uni = parseNum(it.cantidad != null ? it.cantidad : it.unidades);
+            frigoCats[cat].kg += kg;
+            frigoCats[cat].unidades += uni;
+            frigoCats[cat].items += 1;
+            if (cat === 'Carnes') frigoByDest[dKey].carnes += kg;
+            else if (cat === 'Achuras') frigoByDest[dKey].achuras += kg;
+            else if (cat === 'Embutidos') frigoByDest[dKey].embutidos += kg;
+            else frigoByDest[dKey].otros += kg;
+            frigoByDest[dKey].total += kg;
+          });
+        } else {
+          const kg = parseNum(s.total_kg);
+          frigoCats.Carnes.kg += kg;
+          frigoByDest[dKey].carnes += kg;
+          frigoByDest[dKey].total += kg;
+        }
+      });
+
+      const frigoSummary = {
+        cats: Object.values(frigoCats),
+        byDest: Object.values(frigoByDest).sort((a, b) => b.total - a.total),
+        totalKg: Object.values(frigoCats).reduce((a, x) => a + x.kg, 0),
+        carnesKg: frigoCats.Carnes.kg,
+        achurasKg: frigoCats.Achuras.kg,
+        embutidosKg: frigoCats.Embutidos.kg,
+        otrosKg: frigoCats.Otros.kg
+      };
+
+      return { branches, sectorTotals, frigoSummary };
     }
 
     function renderAll() {
       const model = buildModel();
       window._lastModel = model;
       const rows = model.branches;
+      const frigo = model.frigoSummary;
 
       const sumV = rows.reduce((a, x) => a + x.ventas, 0);
       const sumC = rows.reduce((a, x) => a + x.compras, 0);
@@ -632,6 +828,51 @@
       document.getElementById('kpi-int-env-sub').textContent = fmtKg(sumIEKg);
       document.getElementById('kpi-resultado').textContent = fmtMoney(sumRes);
       document.getElementById('kpi-margen').textContent = 'Margen bruto: ' + fmtPct(sumV, sumRes);
+
+      // KPIs Salidas de Carne (Frigorífico)
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('frigo-kpi-carnes', fmtKg(frigo.carnesKg));
+      setTxt('frigo-kpi-achuras', fmtKg(frigo.achurasKg));
+      setTxt('frigo-kpi-embutidos', fmtKg(frigo.embutidosKg));
+      setTxt('frigo-kpi-otros', fmtKg(frigo.otrosKg));
+      setTxt('frigo-kpi-total', fmtKg(frigo.totalKg));
+
+      // Tab Frigorífico: Por Categoría
+      const fCatTb = document.getElementById('frigo-cat-tbody');
+      if (fCatTb) {
+        fCatTb.innerHTML = frigo.cats.map(c => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-bold text-slate-900">${esc(c.cat)}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-slate-600">${c.items}</td>
+            <td class="px-3 py-3 text-right tabular-nums text-slate-600">${c.unidades}</td>
+            <td class="px-3 py-3 text-right tabular-nums font-extrabold text-slate-900">${fmtKg(c.kg)}</td>
+            <td class="px-4 py-3 text-right tabular-nums text-xs font-semibold text-slate-500">${frigo.totalKg > 0 ? ((c.kg / frigo.totalKg) * 100).toFixed(1).replace('.', ',') + '%' : '—'}</td>
+          </tr>`).join('');
+      }
+
+      // Tab Frigorífico: Por Destino (Sucursales y Clientes)
+      const fDestTb = document.getElementById('frigo-dest-tbody');
+      if (fDestTb) {
+        fDestTb.innerHTML = !frigo.byDest.length
+          ? '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No hay salidas de frigorífico registradas en este período.</td></tr>'
+          : frigo.byDest.map(d => {
+            const badge = d.tipo === 'sucursal'
+              ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">Sucursal</span>'
+              : d.tipo === 'cliente'
+                ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">Cliente</span>'
+                : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">General</span>';
+            return `
+              <tr class="hover:bg-slate-50">
+                <td class="px-4 py-2.5 font-semibold text-slate-900">${esc(d.nombre)}</td>
+                <td class="px-3 py-2.5">${badge}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums">${fmtKg(d.carnes)}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums">${fmtKg(d.achuras)}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums">${fmtKg(d.embutidos)}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums">${fmtKg(d.otros)}</td>
+                <td class="px-4 py-2.5 text-right tabular-nums font-extrabold text-slate-900">${fmtKg(d.total)}</td>
+              </tr>`;
+          }).join('');
+      }
 
       // Tabla Balance por Sucursal
       const tb = document.getElementById('balance-tbody');
@@ -738,8 +979,9 @@
       if (!b) { sec.classList.add('hidden'); return; }
       sec.classList.remove('hidden');
 
-      document.getElementById('detail-title').textContent = `Detalle Mensual — ${b.nombre}`;
-      document.getElementById('detail-sub').textContent = `Período ${document.getElementById('f-mes').value} · Resultado Bruto: ${fmtMoney(b.resultado)} (${fmtPct(b.ventas, b.resultado)})`;
+      const range = getPeriodRange();
+      document.getElementById('detail-title').textContent = `Detalle — ${b.nombre}`;
+      document.getElementById('detail-sub').textContent = `Período ${range.label} · Resultado Bruto: ${fmtMoney(b.resultado)} (${fmtPct(b.ventas, b.resultado)})`;
 
       const visSecs = b.secRows.filter(s => SECTORES.includes(s.sector) || s.ventas || s.compras || s.intRec || s.intEnv);
       document.getElementById('detail-sec-tbody').innerHTML = visSecs.map(s => `
@@ -781,106 +1023,8 @@
         : '<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">Sin interpases en este período.</td></tr>';
     }
 
-    // === VISTA 3: CARGA DE VENTAS MENSUALES ===
-    function renderVentasGrid() {
-      const readOnly = window.SuiteContext && window.SuiteContext.getModuleAccess && window.SuiteContext.getModuleAccess('cierre-mes') === 'read';
-      const th = document.getElementById('ventas-thead');
-      th.innerHTML = `
-        <tr>
-          <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
-          ${SECTORES.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)}</th>`).join('')}
-          <th class="px-4 py-3 text-right font-semibold text-emerald-700">Total Sucursal</th>
-        </tr>`;
-
-      const tb = document.getElementById('ventas-tbody');
-      if (!activeBranches.length) {
-        tb.innerHTML = `<tr><td colspan="${SECTORES.length + 2}" class="px-4 py-8 text-center text-slate-400">No hay sucursales activas.</td></tr>`;
-        return;
-      }
-
-      tb.innerHTML = activeBranches.map(b => {
-        const bObj = ventasData[b.key] || {};
-        const rowSum = SECTORES.reduce((a, s) => a + parseNum(bObj[s]), 0);
-        return `
-          <tr class="hover:bg-slate-50">
-            <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">${esc(b.nombre)}</td>
-            ${SECTORES.map(s => {
-              const val = parseNum(bObj[s]);
-              return `
-                <td class="px-2 py-2 text-right">
-                  <input type="number" step="0.01" min="0"
-                    value="${val > 0 ? val : ''}"
-                    placeholder="0"
-                    ${readOnly ? 'readonly' : ''}
-                    data-bkey="${esc(b.key)}"
-                    data-sec="${esc(s)}"
-                    oninput="onVentaInput(this)"
-                    class="w-28 sm:w-32 px-2.5 py-1.5 text-right tabular-nums text-xs font-semibold rounded-lg border border-slate-300 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" />
-                </td>`;
-            }).join('')}
-            <td id="vrow-${esc(b.key)}" class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(rowSum)}</td>
-          </tr>`;
-      }).join('');
-
-      updateVentasTotalsFoot();
-      const btn = document.getElementById('btn-save-ventas');
-      if (btn && readOnly) btn.classList.add('hidden');
-    }
-
-    function onVentaInput(el) {
-      const bKey = el.dataset.bkey;
-      const sec = el.dataset.sec;
-      const val = parseNum(el.value);
-      if (!ventasData[bKey]) ventasData[bKey] = {};
-      ventasData[bKey][sec] = val;
-
-      const rowSum = SECTORES.reduce((a, s) => a + parseNum(ventasData[bKey][s]), 0);
-      const cell = document.getElementById('vrow-' + bKey);
-      if (cell) cell.textContent = fmtMoney(rowSum);
-
-      updateVentasTotalsFoot();
-      renderAll();
-
-      const st = document.getElementById('ventas-save-status');
-      if (st) st.textContent = 'Cambios sin guardar...';
-      if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => saveVentas(true), 1200);
-    }
-
-    function updateVentasTotalsFoot() {
-      const colSums = SECTORES.map(s => activeBranches.reduce((a, b) => a + parseNum((ventasData[b.key] || {})[s]), 0));
-      const grand = colSums.reduce((a, x) => a + x, 0);
-      document.getElementById('ventas-tfoot').innerHTML = `
-        <tr>
-          <td class="px-4 py-3 uppercase text-xs">Total por Sector</td>
-          ${colSums.map(v => `<td class="px-3 py-3 text-right tabular-nums">${fmtMoney(v)}</td>`).join('')}
-          <td class="px-4 py-3 text-right tabular-nums text-emerald-800 text-sm">${fmtMoney(grand)}</td>
-        </tr>`;
-    }
-
-    async function saveVentas(silent) {
-      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-      const ym = document.getElementById('f-mes').value;
-      const st = document.getElementById('ventas-save-status');
-      try {
-        const { error } = await sb.from('sistema_config').upsert({
-          clave: 'cierre_ventas_' + ym,
-          valor: JSON.stringify(ventasData),
-          updated_at: new Date().toISOString()
-        });
-        if (error) throw error;
-        if (st) st.textContent = 'Ventas guardadas';
-        if (!silent && window.SuiteAudit) {
-          window.SuiteAudit.log('Cierre de Mes', 'EDICIÓN', `Ventas ${ym}`, 'Actualización de ventas mensuales por sucursal y sector');
-        }
-      } catch (err) {
-        if (st) st.textContent = 'Error al guardar';
-        if (!silent) alert('Error al guardar ventas: ' + err.message);
-      }
-    }
-
     function exportExcel() {
-      const ym = document.getElementById('f-mes').value;
+      const range = getPeriodRange();
       const model = window._lastModel || buildModel();
       const wb = XLSX.utils.book_new();
 
@@ -924,6 +1068,26 @@
         Margen: fmtPct(s.ventas, s.resultado)
       }))), 'Balance_Sectores');
 
+      if (model.frigoSummary) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(model.frigoSummary.cats.map(c => ({
+          Categoria: c.cat,
+          Items: c.items,
+          Unidades: c.unidades,
+          Total_Kg: c.kg
+        }))), 'Salidas_Frigorifico_Cat');
+        if (model.frigoSummary.byDest.length) {
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(model.frigoSummary.byDest.map(d => ({
+            Destino: d.nombre,
+            Tipo: d.tipo,
+            Carnes_Kg: d.carnes,
+            Achuras_Kg: d.achuras,
+            Embutidos_Kg: d.embutidos,
+            Otros_Kg: d.otros,
+            Total_Kg: d.total
+          }))), 'Salidas_Frigo_Destinos');
+        }
+      }
+
       if (rawCompras.length) {
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rawCompras.map(c => {
           const parsed = window.SuiteMaster ? window.SuiteMaster.parseSectorDetalle(c.detalle, c.rubro, SECTORES) : { sector: 'General', cleanDetalle: c.detalle || '' };
@@ -939,7 +1103,7 @@
           Sector: getIntSector(it), Estado: it.estado, KgEnviado: getIntKg(it), MontoEnviado: getIntMonto(it), MontoDevuelto: getIntMontoDev(it)
         }))), 'Interpases');
       }
-      XLSX.writeFile(wb, `Cierre_de_Mes_${ym}.xlsx`);
+      XLSX.writeFile(wb, `Balance_${range.ym}_${range.per}.xlsx`);
     }
 
     if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('cierre-mes');

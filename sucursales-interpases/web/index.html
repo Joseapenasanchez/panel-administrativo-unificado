@@ -724,6 +724,60 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL EDITAR INTERPASE DESDE SUCURSAL ==================== -->
+  <div id="modal-editar-suc" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 bg-amber-600 text-white flex items-center justify-between">
+        <div>
+          <h3 id="eds-title" class="text-lg font-extrabold">Editar Interpase</h3>
+          <p class="text-xs text-amber-100">Podés agregar, quitar o corregir productos. El cambio queda registrado para administración.</p>
+        </div>
+        <button onclick="closeModal('modal-editar-suc')" class="text-2xl px-2 text-amber-100 hover:text-white cursor-pointer">&times;</button>
+      </div>
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+          <label class="block text-xs font-extrabold uppercase text-slate-600">+ Agregar Producto al Interpase</label>
+          <div class="relative">
+            <input id="eds-search" type="text" oninput="renderEditSucSearch()" placeholder="Buscá por nombre, PLU o código de barras para agregar..."
+              class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:border-indigo-500 outline-none" />
+            <div id="eds-search-results" class="hidden absolute left-0 right-0 top-[46px] z-50 bg-white border border-slate-200 rounded-xl shadow-xl max-h-56 overflow-y-auto divide-y"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase text-slate-600">Productos del Interpase</span>
+            <span id="eds-total" class="text-base font-extrabold text-indigo-700 tabular-nums">$ 0,00</span>
+          </div>
+          <div class="border border-slate-200 rounded-xl overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 text-xs uppercase text-slate-500 border-b">
+                <tr>
+                  <th class="px-3 py-2 text-left">Producto</th>
+                  <th class="px-2 py-2 text-center w-20">Unid.</th>
+                  <th class="px-2 py-2 text-right w-28">Cant.</th>
+                  <th class="px-2 py-2 text-right w-32">Precio ($)</th>
+                  <th class="px-3 py-2 text-right w-32">Subtotal</th>
+                  <th class="w-10"></th>
+                </tr>
+              </thead>
+              <tbody id="eds-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bg-amber-50 border border-amber-300 rounded-xl p-4">
+          <label class="block text-xs font-extrabold text-amber-900 mb-1">Motivo de la modificación * <span class="font-normal text-amber-700">(obligatorio — visible en Administración)</span></label>
+          <input id="eds-motivo" type="text" placeholder="Ej: Faltó cargar 1 caja de chorizos / se corrigió el peso real de balanza"
+            class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-amber-400 bg-white outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <div id="eds-error" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2"></div>
+      </div>
+      <div class="px-6 py-4 bg-slate-50 border-t flex items-center justify-end gap-2">
+        <button onclick="closeModal('modal-editar-suc')" class="px-4 py-2.5 text-xs font-bold rounded-xl border bg-white cursor-pointer">Cancelar</button>
+        <button id="btn-eds-save" onclick="guardarEdicionSucursal()" class="px-5 py-2.5 text-xs font-extrabold rounded-xl bg-amber-600 hover:bg-amber-700 text-white cursor-pointer">Guardar Cambios</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL SELECCIÓN DE CAJERO AL IMPRIMIR ==================== -->
   <div id="modal-cajero" class="hidden fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
@@ -993,6 +1047,65 @@
 
     const SB_OV_URL = 'https://poapdyxqowccorwlenkn.supabase.co';
     const SB_OV_KEY = 'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA';
+
+    async function publishInterpaseLiveEvent(action, interpaseObj) {
+      if (!interpaseObj || !interpaseObj.id) return;
+      try {
+        let feed = [];
+        try {
+          const r = await fetch(SB_OV_URL + '/rest/v1/sistema_config?clave=eq.interpases_live_feed&select=valor', {
+            headers: { apikey: SB_OV_KEY, Authorization: 'Bearer ' + SB_OV_KEY },
+            cache: 'no-store'
+          });
+          if (r.ok) {
+            const rows = await r.json();
+            if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+              const p = JSON.parse(rows[0].valor);
+              if (Array.isArray(p.items)) feed = p.items;
+            }
+          }
+        } catch (e) {}
+
+        const clean = Object.assign({}, interpaseObj, { _liveAction: action, _liveTs: Date.now() });
+        feed = [clean].concat(feed.filter(x => x && x.id !== clean.id)).slice(0, 60);
+        const nowIso = new Date().toISOString();
+        await fetch(SB_OV_URL + '/rest/v1/sistema_config', {
+          method: 'POST',
+          headers: {
+            apikey: SB_OV_KEY,
+            Authorization: 'Bearer ' + SB_OV_KEY,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=minimal'
+          },
+          body: JSON.stringify({
+            clave: 'interpases_live_feed',
+            valor: JSON.stringify({ ts: Date.now(), lastId: clean.id, lastAction: action, items: feed }),
+            updated_at: nowIso
+          })
+        });
+      } catch (e) {}
+    }
+
+    async function logAuditSucursal(accion, entidad, detalle) {
+      try {
+        await fetch(SB_OV_URL + '/rest/v1/sistema_auditoria_logs', {
+          method: 'POST',
+          headers: {
+            apikey: SB_OV_KEY,
+            Authorization: 'Bearer ' + SB_OV_KEY,
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal'
+          },
+          body: JSON.stringify({
+            modulo: 'Interpases',
+            accion: accion,
+            usuario: (state.usuario && state.usuario.nombre) ? (state.usuario.nombre + ' (Sucursal)') : 'Sucursal',
+            entidad: entidad,
+            detalle: detalle
+          })
+        });
+      } catch (e) {}
+    }
 
     async function fetchInterpasesOverrides() {
       try {
@@ -1587,6 +1700,7 @@
         });
         if (res && res.ok) {
           state.interpases.unshift(res.interpase);
+          publishInterpaseLiveEvent('CREADO', res.interpase);
           for (const it of res.interpase.itemsEnviados) {
             if (it.precioUnitario > 0) setPrecioSucursalLocal(origenId, it.codigoInterno, it.precioUnitario);
           }
@@ -1790,10 +1904,14 @@
 
       const canPrint = !(it.tipo === 'PRODUCCION' && it.estado === 'EN_PRODUCCION') && it.estado !== 'ANULADO';
       const canAnular = it.estado !== 'ANULADO' && (isAdmin || (it.origenId === uid && (it.estado === 'ENVIADO' || it.estado === 'EN_PRODUCCION')));
+      const canEdit = it.estado !== 'ANULADO' && (isAdmin || it.origenId === uid || it.destinoId === uid);
 
       document.getElementById('det-footer').innerHTML = `
-        <div>${canAnular ? `<button onclick="anularActual()" class="px-4 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">Anular</button>` : ''}</div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
+          ${canEdit ? `<button onclick="abrirModalEditarSucursal('${esc(it.id)}')" class="px-4 py-2 text-xs font-extrabold rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer">✏️ Editar Productos</button>` : ''}
+          ${canAnular ? `<button onclick="anularActual()" class="px-4 py-2 text-xs font-bold rounded-xl border border-rose-300 text-rose-700 cursor-pointer">Anular</button>` : ''}
+        </div>
+        <div class="flex flex-wrap gap-2">
           <button onclick="closeModal('modal-detalle')" class="px-4 py-2.5 text-xs font-bold rounded-xl border bg-white cursor-pointer">Cerrar</button>
           ${canPrint ? `<button onclick="imprimirPorId('${esc(it.id)}')" class="px-4 py-2.5 text-xs font-bold rounded-xl bg-slate-900 text-white cursor-pointer">🖨️ Imprimir Original y Copia</button>` : ''}
           ${canConfirm ? `<button onclick="confirmarRecepcionActual()" class="px-5 py-2.5 text-xs font-bold rounded-xl bg-emerald-600 text-white cursor-pointer">✓ Confirmar Recepción</button>` : ''}
@@ -1839,7 +1957,10 @@
       try {
         const res = await callRpc('confirmarRecepcion', id, state.usuario.nombre, obs);
         const it = state.interpases.find(x => x.id === id);
-        if (it) { it.estado = 'RECIBIDO'; it.fechaRecepcion = res.fechaRecepcion; it.recibidoPor = state.usuario.nombre; }
+        if (it) {
+          it.estado = 'RECIBIDO'; it.fechaRecepcion = res.fechaRecepcion; it.recibidoPor = state.usuario.nombre;
+          publishInterpaseLiveEvent('RECIBIDO', it);
+        }
         closeModal('modal-detalle'); updatePendientesBadge(); renderMovimientos();
         toast('Recepción confirmada.', 'success');
       } catch (e) { toast(e.message, 'error'); } finally { hideLoader(); }
@@ -1855,6 +1976,7 @@
         const idx = state.interpases.findIndex(x => x.id === id);
         if (idx >= 0 && res.interpase) {
           state.interpases[idx] = res.interpase;
+          publishInterpaseLiveEvent('COMPLETADO', res.interpase);
           for (const d of (res.interpase.itemsDevueltos || [])) {
             if (d.precioUnitario > 0) setPrecioSucursalLocal(res.interpase.origenId, d.codigoInterno, d.precioUnitario);
           }
@@ -1902,10 +2024,262 @@
             },
             body: JSON.stringify({ clave: 'interpases_correcciones', valor: JSON.stringify(cur), updated_at: new Date().toISOString() })
           });
+          if (it) publishInterpaseLiveEvent('ANULADO', it);
+          logAuditSucursal('ANULACIÓN_SUCURSAL', 'Interpase ' + id, motivoClean);
         } catch (e) {}
         closeModal('modal-detalle'); updatePendientesBadge(); renderMovimientos();
         toast('Interpase anulado.', 'info');
       } catch (e) { toast(e.message, 'error'); } finally { hideLoader(); }
+    }
+
+    // =========================================================================
+    // EDICIÓN DE INTERPASES DESDE SUCURSAL (AGREGAR/QUITAR/MODIFICAR + MOTIVO)
+    // =========================================================================
+    let editSucState = { id: null, origItems: [], items: [] };
+
+    function abrirModalEditarSucursal(id) {
+      const it = state.interpases.find(x => x.id === id);
+      if (!it) return;
+      editSucState = {
+        id: it.id,
+        origItems: (it.itemsEnviados || []).map(x => Object.assign({}, x)),
+        items: (it.itemsEnviados || []).map(x => Object.assign({}, x, {
+          cantidad: Number(x.cantidad) || 0,
+          precioUnitario: Number(x.precioUnitario) || 0,
+          unidad: String(x.unidad || 'KG').toUpperCase()
+        }))
+      };
+      document.getElementById('eds-title').textContent = `Editar Interpase ${it.id} (${it.origenNombre} → ${it.destinoNombre})`;
+      document.getElementById('eds-search').value = '';
+      document.getElementById('eds-search-results').classList.add('hidden');
+      document.getElementById('eds-motivo').value = '';
+      document.getElementById('eds-error').classList.add('hidden');
+      renderEditSucTable();
+      document.getElementById('modal-editar-suc').classList.remove('hidden');
+    }
+
+    function renderEditSucSearch() {
+      const inp = document.getElementById('eds-search');
+      const box = document.getElementById('eds-search-results');
+      const q = (inp.value || '').trim().toLowerCase();
+      if (q.length < 2) { box.classList.add('hidden'); return; }
+      const matches = [];
+      for (const p of state.catalogo) {
+        if ((p.nombre || '').toLowerCase().includes(q) || String(p.codigoBarras || '').toLowerCase().includes(q) || String(p.codigoInterno || '').toLowerCase().includes(q)) {
+          matches.push(p);
+          if (matches.length >= 20) break;
+        }
+      }
+      box.innerHTML = matches.length ? matches.map(p => `
+        <button type="button" onclick="agregarProductoEditSuc('${esc(p.codigoInterno)}')"
+          class="w-full text-left px-4 py-2.5 hover:bg-amber-50 flex items-center justify-between cursor-pointer">
+          <div>
+            <div class="text-sm font-bold text-slate-900">${esc(p.nombre)}</div>
+            <div class="text-xs text-slate-500">${esc(p.rubro || '')} ${p.codigoBarras ? '· ' + esc(p.codigoBarras) : ''}</div>
+          </div>
+          <span class="text-xs font-extrabold px-2 py-0.5 rounded bg-amber-100 text-amber-800">+ Agregar (${p.esPesable ? 'KG' : 'UN'})</span>
+        </button>`).join('') : '<div class="p-3 text-xs text-slate-400 text-center">Sin coincidencias en el catálogo</div>';
+      box.classList.remove('hidden');
+    }
+
+    function agregarProductoEditSuc(codInt) {
+      const p = state.indexByInternal.get(String(codInt || '').toUpperCase());
+      if (!p) return;
+      const it = state.interpases.find(x => x.id === editSucState.id);
+      const branchId = (it && it.origenId) || (state.usuario && state.usuario.id) || '';
+      const price = (typeof getPrecioSucursalLocal === 'function' ? getPrecioSucursalLocal(branchId, p.codigoInterno) : 0) || Number(p.ultimoPrecio) || 0;
+      const unidad = p.esPesable ? 'KG' : 'UN';
+      editSucState.items.push({
+        codigoInterno: p.codigoInterno,
+        codigoBarras: p.codigoBarras || '',
+        nombre: p.nombre,
+        rubro: p.rubro || '',
+        unidad,
+        cantidad: 1,
+        precioUnitario: Number(price) || 0,
+        subtotal: Math.round((Number(price) || 0) * 100) / 100
+      });
+      document.getElementById('eds-search').value = '';
+      document.getElementById('eds-search-results').classList.add('hidden');
+      beep(true);
+      renderEditSucTable();
+    }
+
+    function renderEditSucTable() {
+      const tbody = document.getElementById('eds-tbody');
+      if (!editSucState.items.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400">Sin productos. Agregá al menos uno arriba.</td></tr>';
+        document.getElementById('eds-total').textContent = '$ 0,00';
+        return;
+      }
+      let total = 0;
+      tbody.innerHTML = editSucState.items.map((x, idx) => {
+        const sub = Math.round((Number(x.cantidad) || 0) * (Number(x.precioUnitario) || 0) * 100) / 100;
+        x.subtotal = sub;
+        total += sub;
+        return `
+          <tr>
+            <td class="px-3 py-2 font-bold text-slate-900">${esc(x.nombre)}</td>
+            <td class="px-2 py-2 text-center">
+              <select onchange="updateEditSucItem(${idx}, 'unidad', this.value)" class="px-2 py-1 rounded border border-slate-300 bg-white text-xs font-bold">
+                <option value="KG" ${x.unidad === 'KG' ? 'selected' : ''}>KG</option>
+                <option value="UN" ${x.unidad !== 'KG' ? 'selected' : ''}>UN</option>
+              </select>
+            </td>
+            <td class="px-2 py-2">
+              <input type="number" step="${x.unidad === 'KG' ? '0.001' : '1'}" min="0.001" value="${Number(x.cantidad) || 0}"
+                oninput="updateEditSucItem(${idx}, 'cantidad', this.value)"
+                class="w-full text-right px-2 py-1.5 rounded-lg border border-slate-300 font-bold tabular-nums" />
+            </td>
+            <td class="px-2 py-2">
+              <input type="number" step="0.01" min="0" value="${Number(x.precioUnitario) || 0}"
+                oninput="updateEditSucItem(${idx}, 'precioUnitario', this.value)"
+                class="w-full text-right px-2 py-1.5 rounded-lg border border-slate-300 font-bold tabular-nums" />
+            </td>
+            <td id="eds-sub-${idx}" class="px-3 py-2 text-right font-extrabold tabular-nums">${fmtMoney(sub)}</td>
+            <td class="px-2 py-2 text-center">
+              <button type="button" onclick="quitarProductoEditSuc(${idx})" title="Eliminar producto" class="text-rose-500 hover:text-rose-700 font-bold cursor-pointer">✕</button>
+            </td>
+          </tr>`;
+      }).join('');
+      document.getElementById('eds-total').textContent = fmtMoney(total);
+    }
+
+    function updateEditSucItem(idx, field, val) {
+      const row = editSucState.items[idx];
+      if (!row) return;
+      if (field === 'unidad') {
+        row.unidad = String(val || 'KG').toUpperCase();
+      } else {
+        const num = Math.max(0, parseFloat(val) || 0);
+        row[field] = field === 'cantidad' ? Math.round(num * 1000) / 1000 : Math.round(num * 100) / 100;
+      }
+      row.subtotal = Math.round((Number(row.cantidad) || 0) * (Number(row.precioUnitario) || 0) * 100) / 100;
+      const subEl = document.getElementById('eds-sub-' + idx);
+      if (subEl) subEl.textContent = fmtMoney(row.subtotal);
+      const tot = editSucState.items.reduce((a, b) => a + (Number(b.subtotal) || 0), 0);
+      document.getElementById('eds-total').textContent = fmtMoney(tot);
+    }
+
+    function quitarProductoEditSuc(idx) {
+      editSucState.items.splice(idx, 1);
+      renderEditSucTable();
+    }
+
+    async function guardarEdicionSucursal() {
+      const errEl = document.getElementById('eds-error');
+      const motivo = (document.getElementById('eds-motivo').value || '').trim();
+      if (!motivo) {
+        errEl.textContent = 'Ingresá el motivo de la modificación para que quede registrado en Administración.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (!editSucState.items.length) {
+        errEl.textContent = 'El interpase debe tener al menos un producto (o anulalo si fue un error completo).';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const btn = document.getElementById('btn-eds-save');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        const id = editSucState.id;
+        const it = state.interpases.find(x => x.id === id);
+        let totalEnviado = 0, totalKgEnviado = 0, totalUnidEnviado = 0;
+        const cleanItems = editSucState.items.map(x => {
+          const cant = Math.round((Number(x.cantidad) || 0) * 1000) / 1000;
+          const pu = Math.round((Number(x.precioUnitario) || 0) * 100) / 100;
+          const sub = Math.round(cant * pu * 100) / 100;
+          totalEnviado += sub;
+          if (String(x.unidad || '').toUpperCase() === 'KG') totalKgEnviado += cant; else totalUnidEnviado += cant;
+          return Object.assign({}, x, { cantidad: cant, precioUnitario: pu, subtotal: sub });
+        });
+        totalEnviado = Math.round(totalEnviado * 100) / 100;
+        totalKgEnviado = Math.round(totalKgEnviado * 1000) / 1000;
+        totalUnidEnviado = Math.round(totalUnidEnviado * 1000) / 1000;
+
+        // Armar resumen legible de agregados, eliminados y modificados
+        const cambios = [];
+        const oldByName = {};
+        editSucState.origItems.forEach(o => { oldByName[(o.nombre || '') + '|' + (o.codigoInterno || '')] = o; });
+        const newByName = {};
+        cleanItems.forEach(n => { newByName[(n.nombre || '') + '|' + (n.codigoInterno || '')] = n; });
+        cleanItems.forEach(n => {
+          const k = (n.nombre || '') + '|' + (n.codigoInterno || '');
+          const o = oldByName[k];
+          if (!o) {
+            cambios.push(`+ Agregado: ${n.nombre} (${n.cantidad} ${n.unidad} · ${fmtMoney(n.subtotal)})`);
+          } else if (Number(o.cantidad) !== Number(n.cantidad) || Number(o.precioUnitario) !== Number(n.precioUnitario) || String(o.unidad) !== String(n.unidad)) {
+            cambios.push(`~ ${n.nombre}: ${o.cantidad} ${o.unidad} -> ${n.cantidad} ${n.unidad} (${fmtMoney(n.subtotal)})`);
+          }
+        });
+        editSucState.origItems.forEach(o => {
+          const k = (o.nombre || '') + '|' + (o.codigoInterno || '');
+          if (!newByName[k]) {
+            cambios.push(`- Eliminado: ${o.nombre} (${o.cantidad} ${o.unidad})`);
+          }
+        });
+        const resumenCambios = cambios.length ? cambios.join(' | ') : `Total actualizado a ${fmtMoney(totalEnviado)}`;
+
+        const entry = {
+          fecha: new Date().toLocaleString('es-AR', { hour12: false }),
+          usuario: (state.usuario && state.usuario.nombre ? state.usuario.nombre : 'Sucursal') + ' (Sucursal)',
+          accion: 'MODIFICADO_SUCURSAL',
+          motivo,
+          resumenCambios
+        };
+
+        const cur = await fetchInterpasesOverrides();
+        const prev = cur[id] && typeof cur[id] === 'object' ? cur[id] : {};
+        const hist = Array.isArray(prev.historial) ? prev.historial.slice() : [];
+        hist.unshift(entry);
+        cur[id] = Object.assign({}, prev, {
+          itemsEnviados: cleanItems,
+          totalEnviado,
+          totalKgEnviado,
+          totalUnidEnviado,
+          historial: hist,
+          updatedAt: new Date().toISOString()
+        });
+
+        const resp = await fetch(SB_OV_URL + '/rest/v1/sistema_config', {
+          method: 'POST',
+          headers: {
+            apikey: SB_OV_KEY,
+            Authorization: 'Bearer ' + SB_OV_KEY,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates,return=minimal'
+          },
+          body: JSON.stringify({
+            clave: 'interpases_correcciones',
+            valor: JSON.stringify(cur),
+            updated_at: new Date().toISOString()
+          })
+        });
+        if (!resp.ok) throw new Error('No se pudo sincronizar la modificación con el servidor.');
+
+        if (it) {
+          it.itemsEnviados = cleanItems;
+          it.totalEnviado = totalEnviado;
+          it.totalKgEnviado = totalKgEnviado;
+          it.totalUnidEnviado = totalUnidEnviado;
+          it.historialModificaciones = hist;
+          publishInterpaseLiveEvent('MODIFICADO', it);
+        }
+        logAuditSucursal('EDICIÓN_SUCURSAL', 'Interpase ' + id, motivo + ' · ' + resumenCambios);
+
+        closeModal('modal-editar-suc');
+        renderMovimientos();
+        abrirDetalle(id, false);
+        toast('Modificación guardada y enviada a Administración en tiempo real.', 'success');
+      } catch (e) {
+        errEl.textContent = 'Error al guardar: ' + (e.message || e);
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Guardar Cambios';
+      }
     }
 
     // =========================================================================

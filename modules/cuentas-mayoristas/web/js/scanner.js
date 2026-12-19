@@ -259,7 +259,7 @@ window.ScannerView = {
       window.Utils.toast("¡Tique leído por IA! Revisá y confirmá.", "success");
     } catch (err) {
       statusBox.className = "text-xs rounded-xl p-3 bg-rose-50 text-rose-800 border border-rose-200";
-      statusBox.innerHTML = `❌ ${window.Utils.escapeHtml(err.message)} ${err.code === "MISSING_GEMINI_KEY" ? '<button onclick="App.navigate(\'settings\')" class="underline font-bold ml-1">Ir a Configuración</button>' : ""}`;
+      statusBox.innerHTML = `❌ ${window.Utils.escapeHtml(err.message)}`;
       window.Utils.toast(err.message, "error");
     } finally {
       this.isAnalyzing = false;

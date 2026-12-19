@@ -134,7 +134,7 @@ namespace PanelAdministrativoUnificado
         private static SucursalMainForm _form;
         private static NotifyIcon _tray;
         private static AutoUpdater _updater;
-        private static string _appVersion = "2.4.0";
+        private static string _appVersion = "2.5.0";
         private static string _githubRepo = "Joseapenasanchez/panel-administrativo-unificado";
 
         [STAThread]

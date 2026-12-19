@@ -1,7 +1,7 @@
 {
   "suiteName": "Sistema Gestión",
   "companyName": "Gestión Empresarial",
-  "version": "2.4.2",
+  "version": "2.5.0",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [
@@ -34,7 +34,7 @@
       "name": "Salidas y Control Frigorífico",
       "shortName": "Control Frigo",
       "icon": "audit",
-      "subtitle": "Parte diario de salidas de cámara y control cruzado de kilos contra ventas",
+      "subtitle": "Salidas a sucursales y clientes, control diario contra remitos y conciliación ARCA",
       "accentColor": "#2563eb",
       "port": 48769,
       "type": "static-web",
@@ -51,6 +51,18 @@
       "port": 8765,
       "type": "mayoristas",
       "webDir": "modules/cuentas-mayoristas/web",
+      "enabled": true
+    },
+    {
+      "id": "ventas",
+      "name": "Ventas por Sucursal y Sector",
+      "shortName": "Ventas",
+      "icon": "sales",
+      "subtitle": "Carga diaria y mensual de ventas por sucursal y sector con impacto directo en el balance",
+      "accentColor": "#2563eb",
+      "port": 48774,
+      "type": "static-web",
+      "webDir": "modules/ventas/web",
       "enabled": true
     },
     {
@@ -106,7 +118,7 @@
       "name": "Usuarios, Sucursales y Auditoría",
       "shortName": "Usuarios y Suc.",
       "icon": "shield",
-      "subtitle": "Usuarios y permisos por módulo, alta única de sucursales, tipos de egreso e historial",
+      "subtitle": "Usuarios y permisos por módulo, sucursales, respaldos diarios automáticos e historial",
       "accentColor": "#2563eb",
       "port": 48771,
       "type": "static-web",
