@@ -330,6 +330,12 @@ window.ClientsView = {
                           ${m.descripcion ? `<div class="text-xs text-slate-500 mt-0.5">${window.Utils.escapeHtml(m.descripcion)}</div>` : ""}
                         </td>
                         <td class="px-4 py-3 text-xs text-slate-600">
+                          ${m.tipo === "tique" && window.MovementsView?.getTiqueImp ? (() => {
+                            const imp = window.MovementsView.getTiqueImp(m);
+                            return imp && imp.sucursal_nombre
+                              ? `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${window.Utils.escapeHtml(imp.sucursal_nombre)} · ${window.Utils.escapeHtml(imp.sector || "Carne")}</span></div>`
+                              : `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Sin sucursal</span></div>`;
+                          })() : ""}
                           ${m.medio_pago ? `<div><b>${window.Utils.medioPagoLabel(m.medio_pago)}</b>${m.banco ? " · " + window.Utils.escapeHtml(m.banco) : ""}</div>` : ""}
                           ${m.numero_comprobante ? `<div>N°: ${window.Utils.escapeHtml(m.numero_comprobante)}</div>` : ""}
                           ${m.referencia_pago ? `<div class="text-slate-400">${window.Utils.escapeHtml(m.referencia_pago)}</div>` : ""}
@@ -341,6 +347,7 @@ window.ClientsView = {
                         </td>
                         <td class="px-4 py-3 text-center whitespace-nowrap">
                           <div class="flex items-center justify-center gap-1.5">
+                            <button onclick="MovementsView.openEditMovementModal(${m.id})" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold" title="Editar comprobante o sucursal">Editar</button>
                             ${m.tipo === "tique" ? `<button onclick="ClientsView.viewMovementDetail(${m.id})" class="px-2.5 py-1 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-semibold" title="Ver ítems y foto">Ver</button>` : ""}
                             ${m.comprobante_path && m.tipo !== "tique" ? `<button onclick="ClientsView.viewComprobante('${window.Utils.escapeHtml(m.comprobante_path)}')" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold" title="Ver comprobante">Comprob.</button>` : ""}
                             <button onclick="ClientsView.anularMovimiento(${m.id})" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 text-slate-600 hover:bg-rose-100 hover:text-rose-700 font-semibold" title="Anular movimiento">Anular</button>

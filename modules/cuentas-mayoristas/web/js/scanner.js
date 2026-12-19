@@ -6,11 +6,15 @@ window.ScannerView = {
   rawAI: null,
   isAnalyzing: false,
   isSaving: false,
+  userModifiedSector: false,
 
   render(preselectedClientId = null) {
     const container = document.getElementById("view-scanner");
     const clientes = (window.AppState.clientes || []).filter((c) => c.activo);
+    const branches = window.AppState.branches || [];
+    const sectors = (window.AppState.sectors && window.AppState.sectors.length) ? window.AppState.sectors : ["Carne", "Fiambre", "Verduras", "Panadería", "Almacén"];
     const today = window.Utils.todayISO();
+    this.userModifiedSector = false;
 
     container.innerHTML = `
       <div class="space-y-6">
@@ -98,6 +102,23 @@ window.ScannerView = {
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">N° de Tique / Comprobante</label>
                   <input type="text" id="scanner-nro" placeholder="Ej: 0001-0004582" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal de Venta * <span class="font-normal text-slate-400">(descuenta en Ventas)</span></label>
+                  <select id="scanner-sucursal" required class="w-full px-3 py-2.5 text-sm border border-blue-300 bg-blue-50/40 font-semibold text-slate-900 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
+                    <option value="">-- Seleccionar sucursal --</option>
+                    ${branches.map((b) => `<option value="${window.Utils.escapeHtml(b.key)}" data-name="${window.Utils.escapeHtml(b.nombre)}">${window.Utils.escapeHtml(b.nombre)}</option>`).join("")}
+                  </select>
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="text-xs font-semibold text-slate-700">Sector <span id="scanner-sector-hint" class="font-normal text-emerald-700">(auto por productos)</span></label>
+                  </div>
+                  <select id="scanner-sector" onchange="ScannerView.userModifiedSector = true; document.getElementById('scanner-sector-hint').textContent = '(modificado manual)'" class="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white font-semibold rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
+                    ${sectors.map((s) => `<option value="${window.Utils.escapeHtml(s)}" ${s === "Carne" ? "selected" : ""}>${window.Utils.escapeHtml(s)}</option>`).join("")}
+                  </select>
                 </div>
               </div>
 
@@ -225,6 +246,7 @@ window.ScannerView = {
         this.items = [];
       }
       this.renderItemsTable();
+      this.autoDetectSector();
 
       if (Number(result.total) > 0) {
         document.getElementById("scanner-total").value = Number(result.total).toFixed(2);
@@ -315,11 +337,24 @@ window.ScannerView = {
     this.recalcTotalFromItems();
   },
 
+  autoDetectSector() {
+    if (this.userModifiedSector) return;
+    const secSel = document.getElementById("scanner-sector");
+    if (!secSel || !window.SuiteCtaCteSales) return;
+    const detected = window.SuiteCtaCteSales.detectSectorFromProducts(this.items, window.AppState.sectors);
+    if (detected) {
+      secSel.value = detected;
+      const hint = document.getElementById("scanner-sector-hint");
+      if (hint) hint.textContent = `(detectado: ${detected})`;
+    }
+  },
+
   updateItem(index, field, rawVal) {
     const it = this.items[index];
     if (!it) return;
     if (field === "producto" || field === "unidad") {
       it[field] = rawVal;
+      if (field === "producto") this.autoDetectSector();
       return;
     }
     const val = Number(rawVal) || 0;
@@ -421,8 +456,18 @@ window.ScannerView = {
     const desc = document.getElementById("scanner-desc")?.value?.trim();
     const total = Number(document.getElementById("scanner-total")?.value);
 
+    const sucSel = document.getElementById("scanner-sucursal");
+    const sucKey = sucSel?.value || "";
+    const sucNombre = sucSel?.options?.[sucSel.selectedIndex]?.dataset?.name || "";
+    const sector = document.getElementById("scanner-sector")?.value || "Carne";
+
     if (!clientId) {
       window.Utils.toast("Seleccioná un cliente mayorista.", "warning");
+      return;
+    }
+    if (!sucKey) {
+      window.Utils.toast("Seleccioná la sucursal de esta venta para descontarla en Ventas.", "warning");
+      sucSel?.focus();
       return;
     }
     if (!fecha) {
@@ -455,6 +500,9 @@ window.ScannerView = {
         comprobante_path: comprobantePath,
         ia_raw_json: this.rawAI,
         items: validItems,
+        sucursal_key: sucKey,
+        sucursal_nombre: sucNombre,
+        sector,
       });
 
       await window.App.refreshData();

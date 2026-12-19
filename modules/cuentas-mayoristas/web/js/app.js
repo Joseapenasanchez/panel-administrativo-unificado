@@ -8,6 +8,9 @@ window.AppState = {
   cheques: [],
   tiqueItems: [],
   pendingTreasuryPayments: [],
+  branches: [],
+  sectors: ["Carne", "Fiambre", "Verduras", "Panadería", "Almacén"],
+  tiquesImputacion: {},
   currentView: "dashboard",
   agentStatus: null,
 };
@@ -250,13 +253,16 @@ window.App = {
   },
 
   async refreshData() {
-    const [config, clientes, movimientos, cheques, tiqueItems, pendingTreasury] = await Promise.all([
+    const [config, clientes, movimientos, cheques, tiqueItems, pendingTreasury, branchesList, sectorsList, impMap] = await Promise.all([
       window.Api.getOrCreateConfig(),
       window.Api.getClientesResumen(),
       window.Api.getMovimientos(),
       window.Api.getCheques(),
       window.Api.getAllTiqueItems(),
       window.Api.getPendingTreasuryPayments(),
+      (window.SuiteMaster && window.Api.treasuryClient) ? window.SuiteMaster.getBranches(window.Api.treasuryClient).catch(() => []) : Promise.resolve([]),
+      (window.SuiteMaster && window.Api.treasuryClient) ? window.SuiteMaster.getSectors(window.Api.treasuryClient).catch(() => null) : Promise.resolve(null),
+      window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getImputacionMap().catch(() => ({})) : Promise.resolve({}),
     ]);
     window.AppState.config = config;
     window.AppState.clientes = clientes;
@@ -264,6 +270,14 @@ window.App = {
     window.AppState.cheques = cheques;
     window.AppState.tiqueItems = tiqueItems;
     window.AppState.pendingTreasuryPayments = pendingTreasury || [];
+    if (Array.isArray(branchesList) && branchesList.length) {
+      const norm = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeBranchKey(s) : String(s || "").toLowerCase().trim());
+      window.AppState.branches = branchesList.map((b) => ({ id: b.id, key: norm(b.nombre), nombre: b.nombre }));
+    }
+    if (Array.isArray(sectorsList) && sectorsList.length) {
+      window.AppState.sectors = sectorsList;
+    }
+    window.AppState.tiquesImputacion = impMap || {};
 
     window.Api.syncClientsToTreasury(clientes);
     window.Api.syncChecksToTreasury(cheques, clientes);

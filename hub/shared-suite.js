@@ -1250,6 +1250,272 @@
     },
   };
 
+  window.SuiteCtaCteSales = {
+    detectSectorFromProducts(items, customSectors) {
+      const sectors = Array.isArray(customSectors) && customSectors.length ? customSectors : DEFAULT_SECTORS;
+      const scores = { Carne: 0, Fiambre: 0, Verduras: 0, "Panadería": 0, "Almacén": 0 };
+      const list = Array.isArray(items) ? items : [];
+      for (const it of list) {
+        const name = String((it && (it.producto || it.product_name || it.nombre)) || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+        if (!name) continue;
+        const w = Math.max(1, Number((it && (it.subtotal || it.monto)) || 1));
+        if (/carne|asado|vacio|matambre|bife|cuadril|nalga|peceto|paleta(?!\s+cocida)|roast|bola|tapa|entrana|pechito|bondiola(?!\s+curada)|carre|costill|picada|cuarto|mocho|aguja|falda|lomo|pata|muslo|pollo|cerdo|novillo|vaca|ternera|media res|milanesa|chori|morcill|achur|chinchul|mollej|rinon|mondong|higad|lengua|osobuco|carnaza|marucha|colita|tortuguita|suprema|alita|pechuga|cordero|lechon/.test(name)) {
+          scores.Carne += w;
+        } else if (/jamon|queso|salame|mortadela|paleta cocida|panceta|bondiola curada|fiambre|tybo|cremoso|muzzarella|sardo|reggianito|salchicha|paty/.test(name)) {
+          scores.Fiambre += w;
+        } else if (/papa|cebolla|tomate|lechuga|zanahoria|zapallo|manzana|banana|naranja|limon|verdura|fruta|acelga|espinaca|morron|ajo|batata|choclo|palta/.test(name)) {
+          scores.Verduras += w;
+        } else if (/pan\b|panes|factura|medialuna|bizcocho|galleta|prepizza|panader|criollo|figazza|baguette/.test(name)) {
+          scores["Panadería"] += w;
+        } else if (/aceite|arroz|fideo|harina|azucar|yerba|gaseosa|agua|vino|cerveza|lata|almacen|pure|conserva|sal\b|condimento|carbon|leche|huevo/.test(name)) {
+          scores["Almacén"] += w;
+        } else {
+          scores.Carne += w * 0.5;
+        }
+      }
+      let best = "Carne";
+      let bestScore = scores.Carne;
+      for (const [k, sc] of Object.entries(scores)) {
+        if (sc > bestScore) {
+          best = k;
+          bestScore = sc;
+        }
+      }
+      return normalizeSector(best, sectors);
+    },
+
+    async getImputacionMap() {
+      try {
+        const r = await fetch(
+          SB_URL + "/rest/v1/sistema_config?clave=eq.ctacte_tiques_imputacion&select=valor",
+          { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }, cache: "no-store" }
+        );
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            const parsed = JSON.parse(rows[0].valor);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return {};
+    },
+
+    async _persistImputacionMap(map) {
+      const nowIso = new Date().toISOString();
+      const r = await fetch(SB_URL + "/rest/v1/sistema_config", {
+        method: "POST",
+        headers: {
+          apikey: SB_KEY,
+          Authorization: "Bearer " + SB_KEY,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          clave: "ctacte_tiques_imputacion",
+          valor: JSON.stringify(map || {}),
+          updated_at: nowIso,
+        }),
+      });
+      return r.ok;
+    },
+
+    async saveImputacion(movId, patch) {
+      const idStr = String(movId || "").trim();
+      if (!idStr) return null;
+      const map = await this.getImputacionMap();
+      const prev = map[idStr] && typeof map[idStr] === "object" ? map[idStr] : {};
+      const next = Object.assign({}, prev, patch || {}, {
+        id: idStr,
+        updated_at: new Date().toISOString(),
+      });
+      if (next.sucursal_nombre && !next.sucursal_key) {
+        next.sucursal_key = normalizeBranchKey(next.sucursal_nombre);
+      }
+      map[idStr] = next;
+      await this._persistImputacionMap(map);
+
+      // Intentar reflejar también en ia_raw_json del movimiento en Mayoristas en segundo plano
+      try {
+        if (window.SuiteAI && window.SuiteAI._getSharedMayoristasToken && (next.sucursal_key !== undefined || next.sector !== undefined)) {
+          const token = await window.SuiteAI._getSharedMayoristasToken(false);
+          if (token) {
+            const g = await fetch(MAY_SB_URL + "/rest/v1/movimientos?id=eq." + encodeURIComponent(idStr) + "&select=ia_raw_json", {
+              headers: { apikey: MAY_SB_KEY, Authorization: "Bearer " + token },
+              cache: "no-store",
+            });
+            if (g.ok) {
+              const rows = await g.json();
+              const curRaw = (Array.isArray(rows) && rows[0] && rows[0].ia_raw_json && typeof rows[0].ia_raw_json === "object")
+                ? Object.assign({}, rows[0].ia_raw_json)
+                : {};
+              curRaw._imputacion_ventas = {
+                sucursal_key: next.sucursal_key || "",
+                sucursal_nombre: next.sucursal_nombre || "",
+                sector: next.sector || "Carne",
+              };
+              await fetch(MAY_SB_URL + "/rest/v1/movimientos?id=eq." + encodeURIComponent(idStr), {
+                method: "PATCH",
+                headers: {
+                  apikey: MAY_SB_KEY,
+                  Authorization: "Bearer " + token,
+                  "Content-Type": "application/json",
+                  Prefer: "return=minimal",
+                },
+                body: JSON.stringify({ ia_raw_json: curRaw }),
+              });
+            }
+          }
+        }
+      } catch (e) {}
+
+      return next;
+    },
+
+    async getDailyOverrides(ym) {
+      if (!ym) return {};
+      try {
+        const r = await fetch(
+          SB_URL + "/rest/v1/sistema_config?clave=eq." + encodeURIComponent("ventas_ctacte_overrides_" + ym) + "&select=valor",
+          { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }, cache: "no-store" }
+        );
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0] && rows[0].valor) {
+            const parsed = JSON.parse(rows[0].valor);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (e) {}
+      return {};
+    },
+
+    async saveDailyOverride(ym, cellKey, overrideObjOrNull) {
+      if (!ym || !cellKey) return {};
+      const cur = await this.getDailyOverrides(ym);
+      if (overrideObjOrNull === null || overrideObjOrNull === undefined) {
+        delete cur[cellKey];
+      } else {
+        cur[cellKey] = Object.assign({}, overrideObjOrNull, { updated_at: new Date().toISOString() });
+      }
+      const nowIso = new Date().toISOString();
+      await fetch(SB_URL + "/rest/v1/sistema_config", {
+        method: "POST",
+        headers: {
+          apikey: SB_KEY,
+          Authorization: "Bearer " + SB_KEY,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          clave: "ventas_ctacte_overrides_" + ym,
+          valor: JSON.stringify(cur),
+          updated_at: nowIso,
+        }),
+      });
+      return cur;
+    },
+
+    async fetchActiveTiquesForRange(startDate, endDate, customSectors) {
+      const impMap = await this.getImputacionMap();
+      let liveLoaded = false;
+      let result = [];
+
+      if (window.SuiteAI && window.SuiteAI._getSharedMayoristasToken) {
+        try {
+          const queryUrl =
+            MAY_SB_URL +
+            "/rest/v1/movimientos?tipo=eq.tique&anulado=eq.false" +
+            (startDate ? "&fecha=gte." + encodeURIComponent(startDate) : "") +
+            (endDate ? "&fecha=lte." + encodeURIComponent(endDate) : "") +
+            "&select=id,cliente_id,fecha,monto,numero_comprobante,descripcion,ia_raw_json,clientes(nombre),tique_items(producto,cantidad,unidad,subtotal)" +
+            "&order=fecha.desc,id.desc&limit=2000";
+
+          let token = await window.SuiteAI._getSharedMayoristasToken(false);
+          if (token) {
+            let r = await fetch(queryUrl, {
+              headers: { apikey: MAY_SB_KEY, Authorization: "Bearer " + token },
+              cache: "no-store",
+            });
+            if (!r.ok && (r.status === 401 || r.status === 403)) {
+              token = await window.SuiteAI._getSharedMayoristasToken(true);
+              if (token) {
+                r = await fetch(queryUrl, {
+                  headers: { apikey: MAY_SB_KEY, Authorization: "Bearer " + token },
+                  cache: "no-store",
+                });
+              }
+            }
+            if (r.ok) {
+              const rows = await r.json();
+              if (Array.isArray(rows)) {
+                liveLoaded = true;
+                let mapDirty = false;
+                result = rows.map((m) => {
+                  const idStr = String(m.id);
+                  const saved = impMap[idStr] || {};
+                  const rawImp = (m.ia_raw_json && typeof m.ia_raw_json === "object" && m.ia_raw_json._imputacion_ventas) || {};
+                  const sucursalNombre = saved.sucursal_nombre || rawImp.sucursal_nombre || "";
+                  const sucursalKey = saved.sucursal_key || rawImp.sucursal_key || (sucursalNombre ? normalizeBranchKey(sucursalNombre) : "");
+                  const detectedSec = this.detectSectorFromProducts(m.tique_items || [], customSectors);
+                  const sector = normalizeSector(saved.sector || rawImp.sector || detectedSec || "Carne", customSectors);
+                  const clienteNombre = (m.clientes && m.clientes.nombre) || saved.cliente_nombre || "Cliente";
+                  const merged = {
+                    id: idStr,
+                    cliente_id: m.cliente_id,
+                    cliente_nombre: clienteNombre,
+                    fecha: m.fecha,
+                    monto: Number(m.monto || 0),
+                    numero_comprobante: m.numero_comprobante || "",
+                    descripcion: m.descripcion || "",
+                    sucursal_key: sucursalKey,
+                    sucursal_nombre: sucursalNombre,
+                    sector: sector,
+                    items: Array.isArray(m.tique_items) ? m.tique_items : [],
+                    anulado: false,
+                  };
+                  if (!saved.id || saved.monto !== merged.monto || saved.fecha !== merged.fecha || saved.anulado) {
+                    impMap[idStr] = Object.assign({}, saved, {
+                      id: idStr,
+                      cliente_id: merged.cliente_id,
+                      cliente_nombre: merged.cliente_nombre,
+                      fecha: merged.fecha,
+                      monto: merged.monto,
+                      numero_comprobante: merged.numero_comprobante,
+                      sucursal_key: merged.sucursal_key,
+                      sucursal_nombre: merged.sucursal_nombre,
+                      sector: merged.sector,
+                      anulado: false,
+                      updated_at: saved.updated_at || new Date().toISOString(),
+                    });
+                    mapDirty = true;
+                  }
+                  return merged;
+                });
+                if (mapDirty) {
+                  this._persistImputacionMap(impMap).catch(() => {});
+                }
+              }
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (!liveLoaded) {
+        result = Object.values(impMap).filter((x) => {
+          if (!x || x.anulado) return false;
+          if (startDate && x.fecha < startDate) return false;
+          if (endDate && x.fecha > endDate) return false;
+          return Number(x.monto || 0) > 0;
+        });
+      }
+      return result;
+    },
+  };
+
   window.SuiteContext.init();
   setInterval(() => window.SuiteContext.init(), 15000);
 })();

@@ -80,7 +80,7 @@
         <div>
           <div class="flex items-center gap-2.5">
             <h1 id="suite-name" class="text-2xl font-extrabold tracking-tight text-slate-900">Sistema Gestión</h1>
-            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v2.5.0</span>
+            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v2.5.1</span>
           </div>
           <p id="today-date" class="text-sm text-slate-500 mt-0.5"></p>
         </div>
@@ -311,7 +311,7 @@
         const r = await fetch('/api/suite/info');
         const info = await r.json();
         document.getElementById('suite-name').textContent = info.suiteName || 'Panel Administrativo';
-        document.getElementById('suite-version').textContent = 'v' + (info.version || '2.5.0');
+        document.getElementById('suite-version').textContent = 'v' + (info.version || '2.5.1');
         if (info.update && info.update.updateAvailable) {
           document.getElementById('update-banner').classList.remove('hidden');
           document.getElementById('update-banner-title').textContent = 'Nueva versión disponible: v' + info.update.latestVersion;

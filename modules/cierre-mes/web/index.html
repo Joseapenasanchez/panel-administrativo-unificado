@@ -410,6 +410,8 @@
     let rawCompras = [];
     let rawInterpases = [];
     let rawVentasDiarias = [];
+    let rawCtaCteTiques = [];
+    let rawVentasOverrides = {};
     let legacyVentasData = {}; // fallback cierre_ventas_YYYY-MM solo si no hay ventas diarias y período es mes
     let rawFrigoSalidas = [];
     let rawFrigoItems = [];
@@ -495,7 +497,7 @@
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR] = await Promise.all([
+        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
@@ -505,12 +507,16 @@
           window.SuiteMaster && window.SuiteMaster.getInterpasesOverrides ? window.SuiteMaster.getInterpasesOverrides(sb) : Promise.resolve({}),
           sb.from('frigo_salidas_diarias').select('*').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
           sb.from('products').select('id, name, category'),
-          sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle()
+          sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
+          window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(start, end, SECTORES) : Promise.resolve([]),
+          window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(ym) : Promise.resolve({})
         ]);
 
         if (sectorsList && sectorsList.length) SECTORES = sectorsList;
         activeBranches = (branchesList || []).map(b => ({ id: b.id, key: normKey(b.nombre), nombre: b.nombre }));
         rawCompras = cR.data || [];
+        rawCtaCteTiques = Array.isArray(ctaTiques) ? ctaTiques : [];
+        rawVentasOverrides = vOvMap || {};
 
         try {
           const arr = (vdR && vdR.data && vdR.data.valor) ? JSON.parse(vdR.data.valor) : [];
@@ -618,14 +624,39 @@
         return bObj.sectores[s];
       };
 
-      // 1. Ventas (desde módulo Ventas diarias; fallback a cierre_ventas_YYYY-MM solo si es mes completo y no hay ventas diarias cargadas)
+      // 1. Ventas Netas (Venta Bruta del módulo Ventas menos ventas a clientes de Cuentas Corrientes del mismo día/sucursal/sector)
+      const normSecName = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeSector(s, SECTORES) : String(s || 'General').trim());
       if (rawVentasDiarias.length > 0) {
+        const dailyCells = {};
         rawVentasDiarias.forEach(v => {
           const bKey = normKey(v.sucursal_key || v.sucursal_nombre);
-          const b = branchMap[bKey];
-          if (!b) return;
+          if (!branchMap[bKey]) return;
           const num = parseNum(v.monto);
-          if (num !== 0) ensureSec(b, v.sector || 'General').ventas += num;
+          if (num <= 0) return;
+          const f = parseDateYmd(v.fecha);
+          const sec = normSecName(v.sector || 'General');
+          const ck = `${f}|${bKey}|${sec}`;
+          if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0 };
+          dailyCells[ck].bruto += num;
+        });
+
+        Object.entries(dailyCells).forEach(([ck, cell]) => {
+          const b = branchMap[cell.bKey];
+          if (!b) return;
+          const ov = rawVentasOverrides[ck];
+          let cliMonto = 0;
+          if (ov && ov.monto_clientes_override !== undefined && ov.monto_clientes_override !== null && ov.monto_clientes_override !== '') {
+            cliMonto = parseNum(ov.monto_clientes_override);
+          } else {
+            cliMonto = rawCtaCteTiques
+              .filter(t => !t.anulado && parseDateYmd(t.fecha) === cell.fecha && normKey(t.sucursal_key || t.sucursal_nombre) === cell.bKey && normSecName(t.sector || 'Carne') === cell.sec)
+              .reduce((a, t) => a + parseNum(t.monto), 0);
+          }
+          const neto = cell.bruto - cliMonto;
+          const st = ensureSec(b, cell.sec);
+          st.ventas += neto;
+          st.ventasBruto = (st.ventasBruto || 0) + cell.bruto;
+          st.ventasClientes = (st.ventasClientes || 0) + cliMonto;
         });
       } else if (range.per === 'mes') {
         Object.entries(legacyVentasData).forEach(([bKey, secObj]) => {
@@ -633,7 +664,11 @@
           if (!b || !secObj || typeof secObj !== 'object') return;
           Object.entries(secObj).forEach(([secName, val]) => {
             const num = parseNum(val);
-            if (num !== 0) ensureSec(b, secName).ventas += num;
+            if (num !== 0) {
+              const st = ensureSec(b, secName);
+              st.ventas += num;
+              st.ventasBruto = (st.ventasBruto || 0) + num;
+            }
           });
         });
       }
@@ -696,6 +731,8 @@
             });
 
           const ventas = secRows.reduce((a, x) => a + x.ventas, 0);
+          const ventasBruto = secRows.reduce((a, x) => a + (x.ventasBruto || 0), 0);
+          const ventasClientes = secRows.reduce((a, x) => a + (x.ventasClientes || 0), 0);
           const compras = secRows.reduce((a, x) => a + x.compras, 0);
           const intRec = secRows.reduce((a, x) => a + x.intRec, 0);
           const intRecKg = secRows.reduce((a, x) => a + x.intRecKg, 0);
@@ -710,7 +747,7 @@
           return {
             key: b.key,
             nombre: b.nombre,
-            ventas, compras, intRec, intRecKg, intEnv, intEnvKg, costo, resultado,
+            ventas, ventasBruto, ventasClientes, compras, intRec, intRecKg, intEnv, intEnvKg, costo, resultado,
             secRows,
             comprasList: comprasFilt,
             intList: intFilt
@@ -810,6 +847,8 @@
       const frigo = model.frigoSummary;
 
       const sumV = rows.reduce((a, x) => a + x.ventas, 0);
+      const sumVBruto = rows.reduce((a, x) => a + (x.ventasBruto || 0), 0);
+      const sumVCli = rows.reduce((a, x) => a + (x.ventasClientes || 0), 0);
       const sumC = rows.reduce((a, x) => a + x.compras, 0);
       const cntC = rows.reduce((a, x) => a + x.comprasList.length, 0);
       const sumIR = rows.reduce((a, x) => a + x.intRec, 0);
@@ -820,6 +859,12 @@
       const sumRes = sumV - sumCosto;
 
       document.getElementById('kpi-ventas').textContent = fmtMoney(sumV);
+      const kpiVSub = document.getElementById('kpi-ventas-sub');
+      if (kpiVSub) {
+        kpiVSub.textContent = sumVCli > 0
+          ? `Bruto ${fmtMoney(sumVBruto)} − Cta. Cte. ${fmtMoney(sumVCli)}`
+          : 'Ventas Netas (Módulo Ventas)';
+      }
       document.getElementById('kpi-compras').textContent = fmtMoney(sumC);
       document.getElementById('kpi-compras-sub').textContent = `${cntC} comprobante(s)`;
       document.getElementById('kpi-int-rec').textContent = fmtMoney(sumIR);

@@ -10,6 +10,17 @@ window.MovementsView = {
   paymentPasteHandler: null,
   isReadingTransferAI: false,
 
+  getTiqueImp(mov) {
+    if (!mov || mov.tipo !== "tique") return null;
+    const saved = (window.AppState.tiquesImputacion || {})[String(mov.id)] || {};
+    const raw = (mov.ia_raw_json && typeof mov.ia_raw_json === "object" && mov.ia_raw_json._imputacion_ventas) || {};
+    return {
+      sucursal_key: saved.sucursal_key || raw.sucursal_key || "",
+      sucursal_nombre: saved.sucursal_nombre || raw.sucursal_nombre || "",
+      sector: saved.sector || raw.sector || "Carne",
+    };
+  },
+
   render() {
     const container = document.getElementById("view-movements");
     const { clientes, movimientos, config, pendingTreasuryPayments } = window.AppState;
@@ -116,6 +127,12 @@ window.MovementsView = {
                         <span class="px-2 py-0.5 text-xs font-semibold rounded-full ${window.Utils.tipoBadgeClass(m.tipo)}">${window.Utils.tipoLabel(m.tipo)}</span>
                       </td>
                       <td class="px-4 py-3 text-xs text-slate-600">
+                        ${m.tipo === "tique" ? (() => {
+                          const imp = MovementsView.getTiqueImp(m);
+                          return imp && imp.sucursal_nombre
+                            ? `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${window.Utils.escapeHtml(imp.sucursal_nombre)} · ${window.Utils.escapeHtml(imp.sector || "Carne")}</span></div>`
+                            : `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Sin sucursal asignada</span></div>`;
+                        })() : ""}
                         ${m.medio_pago ? `<b>${window.Utils.medioPagoLabel(m.medio_pago)}</b>` : ""}
                         ${m.banco ? ` · ${window.Utils.escapeHtml(m.banco)}` : ""}
                         ${m.numero_comprobante ? ` · N° ${window.Utils.escapeHtml(m.numero_comprobante)}` : ""}
@@ -697,6 +714,12 @@ window.MovementsView = {
     if (mov.tipo === "tique") {
       try { items = await window.Api.getTiqueItemsByMovimiento(mov.id); } catch {}
     }
+    const branches = window.AppState.branches || [];
+    const sectors = (window.AppState.sectors && window.AppState.sectors.length) ? window.AppState.sectors : ["Carne", "Fiambre", "Verduras", "Panadería", "Almacén"];
+    const curImp = mov.tipo === "tique" ? (this.getTiqueImp(mov) || { sucursal_key: "", sucursal_nombre: "", sector: "Carne" }) : null;
+    if (curImp && !curImp.sector && window.SuiteCtaCteSales) {
+      curImp.sector = window.SuiteCtaCteSales.detectSectorFromProducts(items, sectors);
+    }
 
     window.App.openModal(
       `Editar ${window.Utils.tipoLabel(mov.tipo)} #${mov.id}`,
@@ -721,6 +744,21 @@ window.MovementsView = {
               <label class="block text-xs font-semibold text-slate-700 mb-1">N° Comprobante</label>
               <input type="text" name="numero_comprobante" value="${window.Utils.escapeHtml(mov.numero_comprobante || "")}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
             </div>
+            ${mov.tipo === "tique" ? `
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal de Venta (descuenta en Ventas)</label>
+                <select name="tique_sucursal" id="edit-tique-suc" class="w-full px-3 py-2 text-sm border border-blue-300 bg-blue-50/40 font-semibold rounded-xl">
+                  <option value="">-- Sin sucursal asignada --</option>
+                  ${branches.map((b) => `<option value="${window.Utils.escapeHtml(b.key)}" data-name="${window.Utils.escapeHtml(b.nombre)}" ${b.key === curImp.sucursal_key ? "selected" : ""}>${window.Utils.escapeHtml(b.nombre)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Sector (imputación en Ventas)</label>
+                <select name="tique_sector" id="edit-tique-sec" class="w-full px-3 py-2 text-sm border border-slate-300 bg-white font-semibold rounded-xl">
+                  ${sectors.map((s) => `<option value="${window.Utils.escapeHtml(s)}" ${s === (curImp.sector || "Carne") ? "selected" : ""}>${window.Utils.escapeHtml(s)}</option>`).join("")}
+                </select>
+              </div>
+            ` : ""}
             ${mov.tipo === "pago" ? `
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Medio de Pago</label>
@@ -811,6 +849,29 @@ window.MovementsView = {
           patch.medio_pago = String(fd.get("medio_pago") || "efectivo");
           patch.banco = String(fd.get("banco") || "").trim() || null;
           patch.referencia_pago = String(fd.get("referencia_pago") || "").trim() || null;
+        }
+        if (mov.tipo === "tique") {
+          const sucSel = document.getElementById("edit-tique-suc");
+          const sKey = sucSel?.value || "";
+          const sName = sucSel?.options?.[sucSel.selectedIndex]?.dataset?.name || "";
+          const sSec = document.getElementById("edit-tique-sec")?.value || "Carne";
+          const nextRaw = (mov.ia_raw_json && typeof mov.ia_raw_json === "object") ? { ...mov.ia_raw_json } : {};
+          nextRaw._imputacion_ventas = { sucursal_key: sKey, sucursal_nombre: sName, sector: sSec };
+          patch.ia_raw_json = nextRaw;
+          if (window.SuiteCtaCteSales) {
+            const cli = (window.AppState.clientes || []).find((c) => Number(c.id) === Number(patch.cliente_id));
+            await window.SuiteCtaCteSales.saveImputacion(mov.id, {
+              cliente_id: patch.cliente_id,
+              cliente_nombre: cli?.nombre || "Cliente",
+              fecha: patch.fecha,
+              monto: patch.monto,
+              numero_comprobante: patch.numero_comprobante || "",
+              sucursal_key: sKey,
+              sucursal_nombre: sName,
+              sector: sSec,
+              anulado: false,
+            });
+          }
         }
         await window.Api.updateMovimiento(mov.id, patch);
         window.App.closeModal();

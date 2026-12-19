@@ -339,7 +339,15 @@ window.Api = {
     return data || [];
   },
 
-  async createTique({ cliente_id, fecha, monto, numero_comprobante, descripcion, comprobante_path, ia_raw_json, items }) {
+  async createTique({ cliente_id, fecha, monto, numero_comprobante, descripcion, comprobante_path, ia_raw_json, items, sucursal_key, sucursal_nombre, sector }) {
+    const baseRaw = (ia_raw_json && typeof ia_raw_json === "object") ? { ...ia_raw_json } : {};
+    if (sucursal_key || sucursal_nombre || sector) {
+      baseRaw._imputacion_ventas = {
+        sucursal_key: sucursal_key || "",
+        sucursal_nombre: sucursal_nombre || "",
+        sector: sector || "Carne",
+      };
+    }
     const { data: mov, error: movErr } = await this.client
       .from("movimientos")
       .insert({
@@ -350,7 +358,7 @@ window.Api = {
         numero_comprobante: numero_comprobante || null,
         descripcion: descripcion || null,
         comprobante_path: comprobante_path || null,
-        ia_raw_json: ia_raw_json || null,
+        ia_raw_json: Object.keys(baseRaw).length > 0 ? baseRaw : null,
       })
       .select("*")
       .single();
@@ -375,7 +383,26 @@ window.Api = {
         if (itemsErr) throw itemsErr;
       }
     }
-    if (window.SuiteAudit) window.SuiteAudit.log("Cuentas Corrientes", "ALTA", `Comprobante #${mov.id}`, `Monto: $${monto} · ${Array.isArray(items) ? items.length : 0} artículos`);
+
+    if (window.SuiteCtaCteSales) {
+      const cli = (window.AppState?.clientes || []).find((c) => Number(c.id) === Number(cliente_id));
+      await window.SuiteCtaCteSales.saveImputacion(mov.id, {
+        cliente_id,
+        cliente_nombre: cli?.nombre || "Cliente",
+        fecha,
+        monto: Number(monto || 0),
+        numero_comprobante: numero_comprobante || "",
+        sucursal_key: sucursal_key || "",
+        sucursal_nombre: sucursal_nombre || "",
+        sector: sector || "Carne",
+        anulado: false,
+      });
+    }
+
+    if (window.SuiteAudit) {
+      const sucTxt = sucursal_nombre ? ` · Sucursal: ${sucursal_nombre} (${sector || "Carne"})` : "";
+      window.SuiteAudit.log("Cuentas Corrientes", "ALTA", `Comprobante #${mov.id}`, `Monto: $${monto} · ${Array.isArray(items) ? items.length : 0} artículos${sucTxt}`);
+    }
     return mov;
   },
 
@@ -407,6 +434,9 @@ window.Api = {
       .select("*")
       .single();
     if (error) throw error;
+    if (data && data.tipo === "tique" && window.SuiteCtaCteSales) {
+      try { await window.SuiteCtaCteSales.saveImputacion(movimientoId, { anulado: true }); } catch {}
+    }
     return data;
   },
 
