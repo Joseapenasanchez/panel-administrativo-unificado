@@ -2047,7 +2047,14 @@
 
     if (window.SuiteContext) window.SuiteContext.applyReadOnlyGuard('tesoreria');
     loadAll();
-    if (window.SuiteAutoRefresh) window.SuiteAutoRefresh(loadAll, 20000);
+    if (window.SuiteAutoRefresh) {
+      window.SuiteAutoRefresh(loadAll, 10000);
+    } else {
+      setInterval(() => {
+        const modalOpen = Array.from(document.querySelectorAll('[id^="modal-"]')).some(el => !el.classList.contains('hidden'));
+        if (!modalOpen) loadAll();
+      }, 10000);
+    }
   </script>
 </body>
 </html>

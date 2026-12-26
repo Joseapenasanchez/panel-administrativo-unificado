@@ -727,12 +727,20 @@
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div class="lg:col-span-7 space-y-3">
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Fondo Ini.</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.fondoInicial)}</div></div>
-                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Ventas</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</div></div>
-                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Efvo. Sist.</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.efectivoEsperado)}</div></div>
-                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Tarj. Sist.</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.tarjetaEsperada)}</div></div>
+              <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Fondo Ini.</div><div class="font-bold text-xs tabular-nums">${this.fmtMoney(c.fondoInicial)}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Monto Bruto</div><div class="font-bold text-xs tabular-nums">${this.fmtMoney(c.totalVentasBruto != null ? c.totalVentasBruto : ((Number(c.totalVentasMostrador)||0)+(Number(c.totalVentasDelivery)||0)+(Number(c.totalAnuladosMonto)||0)))}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Mostrador Act.</div><div class="font-bold text-xs tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</div></div>
+                <div class="bg-blue-50 p-2.5 rounded-lg border border-blue-200"><div class="text-[10px] font-semibold uppercase text-blue-700">Monto Neto</div><div class="font-bold text-xs text-blue-900 tabular-nums">${this.fmtMoney(c.montoNetoCaja != null ? c.montoNetoCaja : ((Number(c.totalVentasMostrador)||0)-(Number(c.ventasCtaCte)||0)-(Number(c.egresosEfectivo)||0)-(Number(c.totalRetiros)||0)))}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Efvo. Sist.</div><div class="font-bold text-xs tabular-nums">${this.fmtMoney(c.efectivoEsperado)}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Tarj. Sist.</div><div class="font-bold text-xs tabular-nums">${this.fmtMoney(c.tarjetaEsperada)}</div></div>
               </div>
+              ${((Number(c.retirosPendientesTesoreria)||0) > 0 || c.retirosModificadosTesoreria || det.anuladosUnified.length > 0) ? `
+                <div class="flex flex-wrap gap-2 text-[11px] font-semibold">
+                  ${(Number(c.retirosPendientesTesoreria)||0) > 0 ? `<span class="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-950">${c.retirosPendientesTesoreria} retiro(s) pendiente(s) en Tesorería</span>` : ''}
+                  ${c.retirosModificadosTesoreria ? `<span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-400 text-amber-950">Retiro ajustado por Tesorería</span>` : ''}
+                  ${det.anuladosUnified.length > 0 ? `<span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">${det.anuladosUnified.length} ticket(s) anulado(s) · ${this.fmtMoney(c.totalAnuladosMonto || 0)}</span>` : ''}
+                </div>` : ''}
 
               <div class="border border-slate-200 rounded-xl overflow-hidden">
                 <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex justify-between font-bold text-slate-800"><span>Retiros a Tesorería (${det.retiros.length})</span><span class="tabular-nums">${this.fmtMoney(c.totalRetiros)}</span></div>
@@ -773,10 +781,17 @@
                 <div class="text-xs font-bold text-slate-900 border-b border-slate-200 pb-2">Valores verificados en arqueo</div>
                 <div class="text-[11px] text-slate-500">Declarado por cajero — Efvo: <b>${this.fmtMoney(efDecl)}</b> · Tarj: <b>${this.fmtMoney(taDecl)}</b></div>
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-700 mb-1">Efectivo real contado ($)</label>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="text-[11px] font-semibold text-slate-700">Efectivo real contado ($)</label>
+                    <button type="button" onclick="document.getElementById('arq-bill-box').classList.toggle('hidden')" class="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer">Contar billetes</button>
+                  </div>
                   <div class="flex gap-1.5">
                     <input id="arq-inp-efvo" name="efectivoArqueado" type="number" step="0.01" required value="${Number(c.efectivoContado).toFixed(2)}" oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-600 bg-white font-bold text-sm tabular-nums outline-none" />
                     <button type="button" onclick="document.getElementById('arq-inp-efvo').value='${Number(c.efectivoEsperado).toFixed(2)}'; CajasApp.recalcArqueoPreview('${this.esc(c.id)}');" class="px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold cursor-pointer">Exacto</button>
+                  </div>
+                  <div id="arq-bill-box" class="hidden mt-2 p-2.5 rounded-lg bg-white border border-slate-200 grid grid-cols-4 gap-1.5">
+                    ${[20000,10000,2000,1000,500,200,100].map(d => `<div><label class="block text-[9.5px] font-semibold text-slate-500">$${d.toLocaleString('es-AR')}</label><input type="number" min="0" step="1" data-arq-denom="${d}" placeholder="0" oninput="CajasApp.calcArqueoBills('${this.esc(c.id)}')" class="arq-bill-inp w-full px-1.5 py-1 rounded border border-slate-300 text-right text-[11px] font-semibold tabular-nums" /></div>`).join('')}
+                    <div><label class="block text-[9.5px] font-semibold text-slate-500">Monedas $</label><input id="arq-bill-coins" type="number" min="0" step="1" placeholder="0" oninput="CajasApp.calcArqueoBills('${this.esc(c.id)}')" class="w-full px-1.5 py-1 rounded border border-slate-300 text-right text-[11px] font-semibold tabular-nums" /></div>
                   </div>
                   <div id="arq-dif-efvo" class="text-[11px] mt-0.5 font-semibold tabular-nums"></div>
                 </div>
@@ -803,6 +818,7 @@
                   <input name="notasArqueo" value="${this.esc(c.notasArqueo || '')}" placeholder="Nota opcional del arqueo..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
                 </div>
                 <div id="arq-live-result" class="p-3 rounded-xl border text-center"></div>
+                <button type="button" id="arq-btn-rrhh" data-edit-only="true" onclick="CajasApp.imputarFaltanteRrhh('${this.esc(c.id)}')" class="hidden w-full py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold text-xs cursor-pointer">Imputar faltante a Personal (RRHH)</button>
               </div>
               <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm cursor-pointer">Guardar y marcar como arqueada</button>
             </form>
@@ -877,6 +893,80 @@
           elRes.innerHTML = `<div class="text-[10px] font-semibold uppercase">Faltante en contra</div><div class="text-base font-bold mt-0.5 tabular-nums">${this.fmtMoney(difFinal)}</div>`;
         }
       }
+      const btnRrhh = document.getElementById('arq-btn-rrhh');
+      if (btnRrhh) btnRrhh.classList.toggle('hidden', !(difFinal < -0.01));
+    },
+
+    calcArqueoBills(cierreId) {
+      let sum = 0;
+      document.querySelectorAll('.arq-bill-inp').forEach(inp => {
+        const d = Number(inp.getAttribute('data-arq-denom')) || 0;
+        const cnt = Number(inp.value) || 0;
+        sum += d * cnt;
+      });
+      sum += Number(document.getElementById('arq-bill-coins')?.value) || 0;
+      const target = document.getElementById('arq-inp-efvo');
+      if (target) {
+        target.value = sum.toFixed(2);
+        this.recalcArqueoPreview(cierreId);
+      }
+    },
+
+    imputarFaltanteRrhh(cierreId) {
+      const c = (this.db.cierresCaja || []).find(x => x.id === cierreId);
+      if (!c) return;
+      const efvo = Number(document.getElementById('arq-inp-efvo')?.value) || Number(c.efectivoContado) || 0;
+      const tarj = Number(document.getElementById('arq-inp-tarj')?.value) || Number(c.tarjetaContada) || 0;
+      const transf = Number(document.getElementById('arq-inp-transf')?.value) || Number(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada) || 0;
+      const totJust = (efvo - (Number(c.fondoInicial)||0) - (Number(c.cobrosCtaCteEfectivo)||0)) + tarj + transf + (Number(c.ventasCtaCte)||0) + (Number(c.totalRetiros)||0) + (Number(c.egresosEfectivo)||0);
+      const dif = totJust - (Number(c.totalVentasMostrador)||0);
+      const monto = Math.abs(dif);
+      if (!(monto > 0.01)) { this.toast('No hay faltante para imputar', false); return; }
+
+      const emps = (this.db.empleados || []).filter(e => e.activo !== false);
+      const cNorm = String(c.cajero || '').toLowerCase();
+      const guessed = emps.find(e => `${e.nombre} ${e.apellido}`.toLowerCase().includes(cNorm) || cNorm.includes(String(e.nombre || '').toLowerCase()));
+
+      this.openModal('Imputar Faltante de Caja a RRHH', `
+        <form id="rrhh-faltante-form" class="space-y-3 text-xs">
+          <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-900">
+            Cierre <b>#${c.numero}</b> (${this.esc(c.sucursalNombre)}) · Cajero: <b>${this.esc(c.cajero)}</b> · Faltante: <b class="tabular-nums">${this.fmtMoney(monto)}</b>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Empleado a descontar *</label>
+            <select name="empleadoId" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              ${emps.map(e => `<option value="${this.esc(e.id)}" ${(guessed && guessed.id === e.id) ? 'selected' : ''}>${this.esc(e.apellido)}, ${this.esc(e.nombre)}${e.sector ? ' · ' + this.esc(e.sector) : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Monto del descuento ($)</label>
+            <input name="monto" type="number" step="0.01" min="0.01" required value="${monto.toFixed(2)}" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold tabular-nums" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Descripción</label>
+            <input name="descripcion" required value="Faltante cierre de caja #${c.numero} (${this.esc(c.sucursalNombre)})" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer">Registrar descuento en Personal</button>
+        </form>`, 'max-w-md');
+
+      document.getElementById('rrhh-faltante-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await this.api('/api/rrhh/novedad', {
+            empleadoId: fd.get('empleadoId'),
+            tipo: 'descuento',
+            monto: Number(fd.get('monto')) || monto,
+            descripcion: fd.get('descripcion'),
+            fecha: this.todayISO(),
+            usuario: this.getAdminActorName()
+          });
+          this.closeModal();
+          this.toast('Faltante imputado correctamente en Personal y RRHH');
+        } catch (err) {
+          this.toast(err.message || 'No se pudo imputar el faltante', false);
+        }
+      };
     },
 
     buildCierrePrintPayload(c, format = 'A4') {
@@ -896,13 +986,17 @@
           ]
         },
         {
-          title: '2. CONCILIACIÓN CONTRA VENTAS',
+          title: '2. CONCILIACIÓN BRUTO / NETO CONTRA VENTAS',
           lines: [
-            `Ventas Mostrador:    ${this.fmtMoney(c.totalVentasMostrador)}`,
+            `Monto Bruto Total:   ${this.fmtMoney(c.totalVentasBruto != null ? c.totalVentasBruto : ((Number(c.totalVentasMostrador)||0)+(Number(c.totalVentasDelivery)||0)+(Number(c.totalAnuladosMonto)||0)))}`,
+            `(-) Anulados:        ${this.fmtMoney(c.totalAnuladosMonto || 0)}`,
+            `(-) Delivery:        ${this.fmtMoney(c.totalVentasDelivery || 0)}`,
+            `(=) Mostrador Act.:  ${this.fmtMoney(c.totalVentasMostrador)}`,
+            `(-) Cta. Corriente:  ${this.fmtMoney(c.ventasCtaCte)}`,
+            `(-) Egresos Efvo.:   ${this.fmtMoney(c.egresosEfectivo)}`,
+            `(-) Retiros Tesor.:  ${this.fmtMoney(c.totalRetiros)}`,
+            `(=) Neto en Caja:    ${this.fmtMoney(c.montoNetoCaja != null ? c.montoNetoCaja : ((Number(c.totalVentasMostrador)||0)-(Number(c.ventasCtaCte)||0)-(Number(c.egresosEfectivo)||0)-(Number(c.totalRetiros)||0)))}`,
             `Transferencias:      ${this.fmtMoney(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada)}`,
-            `Cuentas Corrientes:  ${this.fmtMoney(c.ventasCtaCte)}`,
-            `Retiros Tesorería:   ${this.fmtMoney(c.totalRetiros)}`,
-            `Egresos Efectivo:    ${this.fmtMoney(c.egresosEfectivo)}`,
             `Total Justificado:   ${this.fmtMoney(c.totalJustificado)}`
           ]
         },
@@ -976,12 +1070,15 @@
             <div class="border border-slate-300 rounded-lg p-2.5 space-y-1">
               <div class="font-bold uppercase text-slate-700 border-b border-slate-200 pb-0.5 text-[10px]">1. Ventas y Movimientos del Sistema</div>
               <div class="flex justify-between"><span>Fondo inicial:</span><b class="tabular-nums">${this.fmtMoney(c.fondoInicial)}</b></div>
-              <div class="flex justify-between"><span>Total ventas mostrador:</span><b class="tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</b></div>
-              <div class="flex justify-between"><span>Ventas en cuenta corriente:</span><b class="tabular-nums">${this.fmtMoney(c.ventasCtaCte)}</b></div>
-              <div class="flex justify-between"><span>Transferencias / QR:</span><b class="tabular-nums">${this.fmtMoney(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada)}</b></div>
-              <div class="flex justify-between"><span>Retiros a Tesorería (${det.retiros.length}):</span><b class="tabular-nums">${this.fmtMoney(c.totalRetiros)}</b></div>
-              <div class="flex justify-between"><span>Gastos / adelantos efectivo (${det.egresos.length}):</span><b class="tabular-nums">${this.fmtMoney(c.egresosEfectivo)}</b></div>
-              <div class="flex justify-between pt-0.5 border-t border-slate-200 text-amber-900"><span>Delivery (informativo aparte):</span><b class="tabular-nums">${this.fmtMoney(c.totalVentasDelivery)}</b></div>
+              <div class="flex justify-between font-bold text-slate-900"><span>Monto Bruto Total (incl. Anulados/Cta.Cte./Delivery):</span><span class="tabular-nums">${this.fmtMoney(c.totalVentasBruto != null ? c.totalVentasBruto : ((Number(c.totalVentasMostrador)||0)+(Number(c.totalVentasDelivery)||0)+(Number(c.totalAnuladosMonto)||0)))}</span></div>
+              <div class="flex justify-between text-rose-700"><span>(−) Tickets anulados:</span><span class="tabular-nums">${this.fmtMoney(c.totalAnuladosMonto || 0)}</span></div>
+              <div class="flex justify-between text-amber-900"><span>(−) Delivery (aparte):</span><span class="tabular-nums">${this.fmtMoney(c.totalVentasDelivery)}</span></div>
+              <div class="flex justify-between font-bold border-t border-slate-200 pt-0.5"><span>(=) Venta mostrador activa:</span><span class="tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</span></div>
+              <div class="flex justify-between"><span>(−) Ventas en cuenta corriente:</span><span class="tabular-nums">${this.fmtMoney(c.ventasCtaCte)}</span></div>
+              <div class="flex justify-between"><span>(−) Retiros a Tesorería (${det.retiros.length}):</span><span class="tabular-nums">${this.fmtMoney(c.totalRetiros)}</span></div>
+              <div class="flex justify-between"><span>(−) Gastos / adelantos efectivo (${det.egresos.length}):</span><span class="tabular-nums">${this.fmtMoney(c.egresosEfectivo)}</span></div>
+              <div class="flex justify-between font-bold pt-0.5 border-t border-slate-200 text-blue-900"><span>(=) Monto neto en caja:</span><span class="tabular-nums">${this.fmtMoney(c.montoNetoCaja != null ? c.montoNetoCaja : ((Number(c.totalVentasMostrador)||0)-(Number(c.ventasCtaCte)||0)-(Number(c.egresosEfectivo)||0)-(Number(c.totalRetiros)||0)))}</span></div>
+              <div class="flex justify-between text-slate-500"><span>Transferencias / QR:</span><span class="tabular-nums">${this.fmtMoney(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada)}</span></div>
             </div>
 
             <div class="border border-slate-300 rounded-lg p-2.5 space-y-1 flex flex-col justify-between">
@@ -1381,8 +1478,10 @@
             </td>
             <td class="px-3 py-2 text-slate-500">${this.esc(a.sector)}</td>
             ${branches.map(b => {
-              const val = ps[b.id] != null ? ps[b.id] : a.precioBase;
-              return `<td class="px-3 py-1.5 text-right"><input type="number" step="0.01" value="${val}" onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(b.id)}', this.value)" class="w-24 px-2 py-1 text-right font-semibold rounded-lg border border-slate-200 focus:border-blue-600 outline-none bg-slate-50 focus:bg-white tabular-nums" /></td>`;
+              const hasKey = Object.prototype.hasOwnProperty.call(ps, b.id);
+              const val = hasKey ? Number(ps[b.id]) : (a.creadoEnPos ? 0 : (Number(a.precioBase) || 0));
+              const isZero = !(val > 0);
+              return `<td class="px-3 py-1.5 text-right"><input type="number" step="0.01" min="0" value="${val}" title="${isZero ? 'Sin precio en esta sucursal' : ''}" onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(b.id)}', this.value)" class="w-24 px-2 py-1 text-right font-semibold rounded-lg border ${isZero ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50'} focus:border-blue-600 outline-none focus:bg-white tabular-nums" /></td>`;
             }).join('')}
             <td class="px-4 py-2 text-right whitespace-nowrap space-x-1">
               <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">${artPromos.length ? 'Cartel Oferta' : 'Etiqueta Góndola'}</button>
@@ -1578,10 +1677,10 @@
 
     async saveInlineBranchPrice(ci, sucId, val) {
       const num = Number(val);
-      if (!(num > 0)) return;
+      if (isNaN(num) || num < 0) return;
       await this.api('/api/articulos/precio-sucursal', { codigoInterno: ci, sucursalId: sucId, nuevoPrecio: num, usuario: this.getAdminActorName(), origen: 'Panel Unificado' });
       await this.reload();
-      this.toast('Precio actualizado');
+      this.toast(num > 0 ? 'Precio actualizado' : 'Precio fijado en $ 0,00');
     },
 
     openArticuloModal(ci = null) {
@@ -1592,10 +1691,10 @@
       this.openModal(art ? art.nombre : 'Alta de artículo', `
         <form id="adm-art-form" class="space-y-3.5 text-xs">
           <div class="grid grid-cols-3 gap-2">
-            <input name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" ${art ? 'readonly' : ''} placeholder="Código (auto)" class="px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 font-semibold" />
-            <input name="codigoBarras" value="${this.esc(art ? art.codigoBarras : '')}" placeholder="Barras o PLU" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
-            <select name="rubro" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
-              ${[['CARNE', 'Carne'], ['FIAMBRE', 'Fiambre'], ['VERDURA', 'Verduras'], ['PANADERIA', 'Panadería'], ['ALMACEN', 'Almacén']].map(([k, lbl]) => `<option value="${k}" ${(art && art.rubro === k) ? 'selected' : ''}>${lbl}</option>`).join('')}
+            <input id="adm-art-ci" name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" readonly placeholder="Código (auto)" class="px-3 py-2 rounded-lg border border-slate-300 bg-slate-100 font-semibold" />
+            <input name="codigoBarras" value="${this.esc(art ? art.codigoBarras : '')}" placeholder="Barras o PLU (único)" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <select id="adm-art-rubro" name="rubro" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              ${[['CARNE', 'Carne (C)'], ['FIAMBRE', 'Fiambre (F)'], ['VERDURA', 'Verduras (V)'], ['PANADERIA', 'Panadería (P)'], ['ALMACEN', 'Almacén (A)']].map(([k, lbl]) => `<option value="${k}" ${(art && art.rubro === k) ? 'selected' : ''}>${lbl}</option>`).join('')}
             </select>
           </div>
           <input name="nombre" required value="${this.esc(art ? art.nombre : '')}" placeholder="Descripción del artículo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold uppercase" />
@@ -1603,25 +1702,58 @@
             <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="esPesable" ${(art && art.esPesable) ? 'checked' : ''} /> Pesable por KG</label>
             <div class="flex items-center gap-2">
               <span class="font-semibold">Base $</span>
-              <input id="art-base-p" name="precioBase" type="number" step="0.01" min="1" required value="${art ? art.precioBase : 5000}" class="w-28 px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold tabular-nums" />
+              <input id="art-base-p" name="precioBase" type="number" step="0.01" min="0" value="${art ? Number(art.precioBase || 0) : 0}" class="w-28 px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold tabular-nums" />
               <button type="button" onclick="document.querySelectorAll('.suc-p-inp').forEach(i=>i.value=document.getElementById('art-base-p').value)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 font-semibold cursor-pointer">Copiar a todas</button>
             </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-52 overflow-y-auto">
-            ${branches.map(b => `<div><label class="block text-[11px] font-semibold text-slate-600 mb-1 truncate">${this.esc(b.nombre)}</label><input data-suc="${this.esc(b.id)}" type="number" step="0.01" min="1" required value="${ps[b.id] != null ? ps[b.id] : (art ? art.precioBase : 5000)}" class="suc-p-inp w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold tabular-nums" /></div>`).join('')}
+            ${branches.map(b => {
+              const hasKey = Object.prototype.hasOwnProperty.call(ps, b.id);
+              const defVal = art ? (hasKey ? Number(ps[b.id]) : (art.creadoEnPos ? 0 : Number(art.precioBase || 0))) : 0;
+              return `<div><label class="block text-[11px] font-semibold text-slate-600 mb-1 truncate">${this.esc(b.nombre)}</label><input data-suc="${this.esc(b.id)}" type="number" step="0.01" min="0" value="${defVal}" class="suc-p-inp w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold tabular-nums" /></div>`;
+            }).join('')}
           </div>
+          <p class="text-[11px] text-slate-500">Las sucursales dejadas en <b>0</b> no podrán vender el artículo hasta cargar su precio.</p>
           <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar artículo</button>
         </form>`);
+
+      if (!art) {
+        const rubSel = document.getElementById('adm-art-rubro');
+        const ciInp = document.getElementById('adm-art-ci');
+        const refreshCode = async () => {
+          try {
+            const r = await this.api('/api/articulos/siguiente-codigo', { rubro: rubSel.value });
+            if (r && r.codigoInterno) ciInp.value = r.codigoInterno;
+          } catch (e) {}
+        };
+        rubSel.onchange = refreshCode;
+        refreshCode();
+      }
 
       document.getElementById('adm-art-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const preciosSucursal = {};
         document.querySelectorAll('.suc-p-inp').forEach(inp => { preciosSucursal[inp.getAttribute('data-suc')] = Number(inp.value) || 0; });
-        await this.api('/api/articulos/guardar', { codigoInterno: fd.get('codigoInterno'), codigoBarras: fd.get('codigoBarras'), nombre: String(fd.get('nombre') || '').toUpperCase(), rubro: fd.get('rubro'), iva: 21, esPesable: fd.get('esPesable') === 'on', precioBase: Number(fd.get('precioBase')) || 0, preciosSucursal, usuario: this.getAdminActorName() });
-        this.closeModal();
-        await this.reload();
-        this.render();
+        try {
+          await this.api('/api/articulos/guardar', {
+            codigoInterno: fd.get('codigoInterno'),
+            codigoBarras: String(fd.get('codigoBarras') || '').trim(),
+            nombre: String(fd.get('nombre') || '').toUpperCase(),
+            rubro: fd.get('rubro'),
+            iva: 21,
+            esPesable: fd.get('esPesable') === 'on',
+            precioBase: Number(fd.get('precioBase')) || 0,
+            preciosSucursal,
+            usuario: this.getAdminActorName()
+          });
+          this.closeModal();
+          await this.reload();
+          this.render();
+          this.toast('Artículo guardado');
+        } catch (err) {
+          this.toast(err.message || 'No se pudo guardar el artículo', false);
+        }
       };
     },
 

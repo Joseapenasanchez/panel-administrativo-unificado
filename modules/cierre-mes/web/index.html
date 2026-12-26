@@ -497,7 +497,7 @@
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap] = await Promise.all([
+        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posOpR] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
@@ -509,7 +509,8 @@
           sb.from('products').select('id, name, category'),
           sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
           window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(start, end, SECTORES) : Promise.resolve([]),
-          window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(ym) : Promise.resolve({})
+          window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(ym) : Promise.resolve({}),
+          sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_operaciones').maybeSingle()
         ]);
 
         if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -517,6 +518,13 @@
         rawCompras = cR.data || [];
         rawCtaCteTiques = Array.isArray(ctaTiques) ? ctaTiques : [];
         rawVentasOverrides = vOvMap || {};
+        window._rawPosVentasRange = [];
+        try {
+          const po = (posOpR && posOpR.data && posOpR.data.valor) ? JSON.parse(posOpR.data.valor) : null;
+          if (po && Array.isArray(po.ventas)) {
+            window._rawPosVentasRange = po.ventas.filter(v => v && String(v.estado || 'ACTIVA').toUpperCase() === 'ACTIVA' && parseDateYmd(v.fecha) >= start && parseDateYmd(v.fecha) <= end);
+          }
+        } catch {}
 
         try {
           const arr = (vdR && vdR.data && vdR.data.valor) ? JSON.parse(vdR.data.valor) : [];
@@ -624,9 +632,10 @@
         return bObj.sectores[s];
       };
 
-      // 1. Ventas Netas (Venta Bruta del módulo Ventas menos ventas a clientes de Cuentas Corrientes del mismo día/sucursal/sector)
+      // 1. Ventas Netas (Venta Bruta manual + ventas POS no duplicadas, menos Cta. Cte.)
       const normSecName = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeSector(s, SECTORES) : String(s || 'General').trim());
-      if (rawVentasDiarias.length > 0) {
+      const posVentasList = Array.isArray(window._rawPosVentasRange) ? window._rawPosVentasRange : [];
+      if (rawVentasDiarias.length > 0 || posVentasList.length > 0) {
         const dailyCells = {};
         rawVentasDiarias.forEach(v => {
           const bKey = normKey(v.sucursal_key || v.sucursal_nombre);
@@ -636,8 +645,35 @@
           const f = parseDateYmd(v.fecha);
           const sec = normSecName(v.sector || 'General');
           const ck = `${f}|${bKey}|${sec}`;
-          if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0 };
+          if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0, manual: true };
           dailyCells[ck].bruto += num;
+        });
+
+        posVentasList.forEach(v => {
+          const bKeyRaw = normKey(v.sucursalNombre || v.sucursalId || '');
+          const bObj = activeBranches.find(b => b.key === bKeyRaw || b.id === v.sucursalId);
+          const bKey = bObj ? bObj.key : bKeyRaw;
+          if (!branchMap[bKey]) return;
+          const f = parseDateYmd(v.fecha);
+          const items = Array.isArray(v.items) ? v.items : [];
+          if (items.length > 0) {
+            items.forEach(it => {
+              const sec = normSecName(it.sector || it.rubro || 'Carne');
+              const sub = parseNum(it.subtotal) || (parseNum(it.cantidad) * parseNum(it.precioUnitario));
+              if (sub <= 0) return;
+              const ck = `${f}|${bKey}|${sec}`;
+              if (dailyCells[ck] && dailyCells[ck].manual) return;
+              if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0, manual: false };
+              dailyCells[ck].bruto += sub;
+            });
+          } else {
+            const tot = parseNum(v.total);
+            if (tot <= 0) return;
+            const ck = `${f}|${bKey}|Carne`;
+            if (dailyCells[ck] && dailyCells[ck].manual) return;
+            if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec: 'Carne', bruto: 0, manual: false };
+            dailyCells[ck].bruto += tot;
+          }
         });
 
         Object.entries(dailyCells).forEach(([ck, cell]) => {

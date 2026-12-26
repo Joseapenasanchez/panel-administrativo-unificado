@@ -27,8 +27,8 @@
     <!-- Header -->
     <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
       <div class="min-w-0">
-        <h1 class="text-lg sm:text-xl font-bold text-slate-900">Ventas — Carga por Sucursal y Sector</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Cargue la venta bruta por sucursal y sector; el sistema descuenta automáticamente las ventas en cuenta corriente de clientes para calcular la Venta Neta real.</p>
+        <h1 class="text-lg sm:text-xl font-bold text-slate-900">Ventas por Sucursal y Sector</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Sincronizado con los puntos de venta; descuenta automáticamente cuentas corrientes.</p>
       </div>
       <div class="no-print flex flex-wrap items-center gap-2">
         <input type="month" id="f-mes" onchange="loadMonth()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
@@ -129,8 +129,8 @@
     <!-- Tabs de Vistas -->
     <div class="no-print flex flex-wrap items-center justify-between gap-3">
       <div class="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm gap-1">
-        <button id="tab-historial" onclick="switchTab('historial')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Ventas Diarias (Bruto / Clientes / Neto)</button>
-        <button id="tab-planilla" onclick="switchTab('planilla')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Planilla Rápida por Día</button>
+        <button id="tab-historial" onclick="switchTab('historial')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white transition">Detalle Diario</button>
+        <button id="tab-planilla" onclick="switchTab('planilla')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Planilla por Día</button>
         <button id="tab-resumen" onclick="switchTab('resumen')" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">Resumen Sucursal × Sector</button>
       </div>
     </div>
@@ -365,6 +365,7 @@
     let SECTORES = ['Carne', 'Fiambre', 'Verduras', 'Panadería', 'Almacén'];
     let activeBranches = [];
     let entries = [];
+    let posAggregatedRows = {}; // { "fecha|bKey|sec": { fecha, sucursal_key, sucursal_nombre, sector, bruto, tickets } }
     let ctaCteTiques = []; // [{ id, fecha, cliente_nombre, monto, sucursal_key, sucursal_nombre, sector, numero_comprobante }]
     let dailyOverrides = {}; // { "fecha|bKey|sec": { monto_clientes_override, nota } }
     let currentYm = todayISO().slice(0, 7);
@@ -442,18 +443,57 @@
       }
 
       const mRange = getMonthFullRange(currentYm);
-      const [branchesList, sectorsList, vR, tiquesList, ovMap] = await Promise.all([
+      const [branchesList, sectorsList, vR, tiquesList, ovMap, posOpR] = await Promise.all([
         window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
         window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
         sb.from('sistema_config').select('valor').eq('clave', 'ventas_diarias_' + currentYm).maybeSingle(),
         window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(mRange.start, mRange.end, SECTORES) : Promise.resolve([]),
-        window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(currentYm) : Promise.resolve({})
+        window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(currentYm) : Promise.resolve({}),
+        sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_operaciones').maybeSingle()
       ]);
 
       if (sectorsList && sectorsList.length) SECTORES = sectorsList;
       activeBranches = (branchesList || []).map(b => ({ id: b.id, key: normKey(b.nombre), nombre: b.nombre }));
       ctaCteTiques = Array.isArray(tiquesList) ? tiquesList : [];
       dailyOverrides = ovMap || {};
+
+      // Agregar ventas reales desde pos_cajas_operaciones (estado === 'ACTIVA') por fecha, sucursal y sector
+      posAggregatedRows = {};
+      try {
+        const posObj = (posOpR && posOpR.data && posOpR.data.valor) ? JSON.parse(posOpR.data.valor) : null;
+        const posVentas = (posObj && Array.isArray(posObj.ventas)) ? posObj.ventas : [];
+        posVentas.forEach(v => {
+          if (!v || String(v.estado || 'ACTIVA').toUpperCase() !== 'ACTIVA') return;
+          const f = String(v.fecha || '').slice(0, 10);
+          if (f < mRange.start || f > mRange.end) return;
+          const bKey = normKey(v.sucursalNombre || v.sucursalId || '');
+          const bObj = activeBranches.find(b => b.key === bKey || b.id === v.sucursalId);
+          const finalBk = bObj ? bObj.key : bKey;
+          const finalBn = bObj ? bObj.nombre : (v.sucursalNombre || v.sucursalId || 'Sucursal');
+          const items = Array.isArray(v.items) ? v.items : [];
+          if (items.length > 0) {
+            const seenInTicket = new Set();
+            items.forEach(it => {
+              const sec = normSec(it.sector || it.rubro || 'Carne');
+              const sub = Number(it.subtotal) || ((Number(it.cantidad) || 0) * (Number(it.precioUnitario) || 0));
+              if (!(sub > 0)) return;
+              const ck = makeCellKey(f, finalBk, sec);
+              if (!posAggregatedRows[ck]) {
+                posAggregatedRows[ck] = { fecha: f, sucursal_key: finalBk, sucursal_nombre: finalBn, sector: sec, bruto: 0, tickets: 0 };
+              }
+              posAggregatedRows[ck].bruto += sub;
+              if (!seenInTicket.has(ck)) { seenInTicket.add(ck); posAggregatedRows[ck].tickets += 1; }
+            });
+          } else if (Number(v.total) > 0) {
+            const ck = makeCellKey(f, finalBk, 'Carne');
+            if (!posAggregatedRows[ck]) {
+              posAggregatedRows[ck] = { fecha: f, sucursal_key: finalBk, sucursal_nombre: finalBn, sector: 'Carne', bruto: 0, tickets: 0 };
+            }
+            posAggregatedRows[ck].bruto += Number(v.total);
+            posAggregatedRows[ck].tickets += 1;
+          }
+        });
+      } catch {}
 
       try {
         const parsed = (vR && vR.data && vR.data.valor) ? JSON.parse(vR.data.valor) : [];
@@ -541,6 +581,23 @@
         map[ck].bruto += Number(e.monto || 0);
         if (e.obs) map[ck].obsList.push(e.obs);
         if (e.usuario) map[ck].usuarios.add(e.usuario);
+      });
+
+      // Incluir automáticamente ventas POS en los días/sucursales/sectores sin carga manual
+      Object.entries(posAggregatedRows || {}).forEach(([ck, pr]) => {
+        if (!pr || pr.fecha < start || pr.fecha > end || !(pr.bruto > 0)) return;
+        if (map[ck]) return; // Si ya se cargó/ajustó manualmente, respetar el valor manual
+        map[ck] = {
+          cellKey: ck,
+          fecha: pr.fecha,
+          sucursal_key: pr.sucursal_key,
+          sucursal_nombre: pr.sucursal_nombre,
+          sector: pr.sector,
+          bruto: Number(pr.bruto.toFixed(2)),
+          obsList: [`${pr.tickets} ticket(s) desde punto de venta`],
+          usuarios: new Set(['POS']),
+          fromPos: true
+        };
       });
 
       return Object.values(map).map(r => {
@@ -808,7 +865,7 @@
             return `
             <tr class="hover:bg-slate-50">
               <td class="px-4 py-3 font-semibold whitespace-nowrap text-slate-700">${esc(x.fecha)}</td>
-              <td class="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">${esc(x.sucursal_nombre)}</td>
+              <td class="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">${esc(x.sucursal_nombre)} ${x.fromPos ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">POS</span>' : ''}</td>
               <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-xs">${esc(x.sector)}</span></td>
               <td class="px-4 py-3 text-xs text-slate-500">${esc(x.obs || '—')}</td>
               <td class="px-4 py-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">${fmtMoney(x.bruto)}</td>

@@ -310,14 +310,15 @@ namespace SistemaVentasPos
                     catch { }
                 }
 
-                // 7. Interpases reales desde Google Apps Script (cada 25s o si se fuerza)
+                // 7. Interpases reales desde Google Apps Script (cada 12s o si se fuerza)
                 Dictionary<string, object> appsScriptData = null;
-                if (includeInterpasesRemote || (DateTime.UtcNow - _lastAppsScriptPullUtc).TotalSeconds >= 25)
+                if (includeInterpasesRemote || (DateTime.UtcNow - _lastAppsScriptPullUtc).TotalSeconds >= 12)
                 {
                     appsScriptData = CallAppsScript("refrescarDatos", new object[] { "ADMIN" });
                     if (appsScriptData != null) _lastAppsScriptPullUtc = DateTime.UtcNow;
                 }
 
+                bool cierresReconciliados = false;
                 // 8. Aplicar fusión no destructiva en la base local rápida
                 _db.Mutate(local =>
                 {
@@ -610,7 +611,7 @@ namespace SistemaVentasPos
                     // Reconciliar retiros confirmados/modificados por Tesorería sobre cajas abiertas y cerradas
                     if (cfgArrMap.ContainsKey(KeyRetirosPendientes))
                     {
-                        ReconcileTesoreriaRetiros(local, cfgArrMap[KeyRetirosPendientes]);
+                        cierresReconciliados = ReconcileTesoreriaRetiros(local, cfgArrMap[KeyRetirosPendientes]);
                     }
 
                     // Interpases desde Apps Script + correcciones auditadas de sistema_config
@@ -622,6 +623,11 @@ namespace SistemaVentasPos
 
                     return null;
                 });
+
+                if (cierresReconciliados)
+                {
+                    PushPosStateAsync(false, true, true, false, false);
+                }
 
                 return true;
             }
@@ -658,9 +664,9 @@ namespace SistemaVentasPos
             }
         }
 
-        private static void ReconcileTesoreriaRetiros(Dictionary<string, object> local, List<object> cloudPendingList)
+        private static bool ReconcileTesoreriaRetiros(Dictionary<string, object> local, List<object> cloudPendingList)
         {
-            if (local == null || cloudPendingList == null || cloudPendingList.Count == 0) return;
+            if (local == null || cloudPendingList == null || cloudPendingList.Count == 0) return false;
             var byRetId = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
             foreach (object ro in cloudPendingList)
             {
@@ -669,7 +675,8 @@ namespace SistemaVentasPos
                 string rid = SharedLocalDatabase.Str(rd, "retiroSucursalId", SharedLocalDatabase.Str(rd, "id", ""));
                 if (!string.IsNullOrEmpty(rid)) byRetId[rid] = rd;
             }
-            if (byRetId.Count == 0) return;
+            if (byRetId.Count == 0) return false;
+            bool changedAnyCierre = false;
 
             var movs = SharedLocalDatabase.GetObjList(local, "movimientosCajaSucursal");
             var deltaByTurno = new Dictionary<string, double>();
@@ -764,6 +771,8 @@ namespace SistemaVentasPos
                         double totVtas = SharedLocalDatabase.Num(cie, "totalVentasMostrador");
                         cie["totalJustificado"] = totJust;
                         cie["diferencia"] = Math.Round(totJust - totVtas, 2);
+                        cie["montoNetoCaja"] = Math.Round(totVtas - SharedLocalDatabase.Num(cie, "ventasCtaCte") - SharedLocalDatabase.Num(cie, "egresosEfectivo") - sumRet, 2);
+                        changedAnyCierre = true;
                     }
                     cie["retirosPendientesTesoreria"] = pendCount;
                     cie["retirosModificadosTesoreria"] = anyMod;
@@ -771,6 +780,7 @@ namespace SistemaVentasPos
                     det["retiros"] = retLines;
                 }
             }
+            return changedAnyCierre;
         }
 
         private static void MergeSequencesMax(Dictionary<string, object> localSeq, Dictionary<string, object> remoteSeq)
@@ -780,6 +790,34 @@ namespace SistemaVentasPos
                 int locV = SharedLocalDatabase.IntVal(localSeq, kv.Key);
                 int remV = SharedLocalDatabase.IntVal(remoteSeq, kv.Key);
                 if (remV > locV) localSeq[kv.Key] = remV;
+            }
+        }
+
+        private static void MergeBranchPricesByTimestamp(Dictionary<string, object> target, Dictionary<string, object> incoming)
+        {
+            var tgtPrices = SharedLocalDatabase.GetDict(target, "preciosSucursal");
+            var tgtTs = SharedLocalDatabase.GetDict(target, "preciosUpdatedAt");
+            var incPrices = incoming.ContainsKey("preciosSucursal") && incoming["preciosSucursal"] is Dictionary<string, object>
+                ? (Dictionary<string, object>)incoming["preciosSucursal"]
+                : null;
+            if (incPrices == null) return;
+            var incTs = incoming.ContainsKey("preciosUpdatedAt") && incoming["preciosUpdatedAt"] is Dictionary<string, object>
+                ? (Dictionary<string, object>)incoming["preciosUpdatedAt"]
+                : new Dictionary<string, object>();
+
+            foreach (var kv in incPrices)
+            {
+                string sid = kv.Key;
+                string remoteStamp = SharedLocalDatabase.Str(incTs, sid, "");
+                string localStamp = SharedLocalDatabase.Str(tgtTs, sid, "");
+                bool takeRemote = !tgtPrices.ContainsKey(sid)
+                    || string.IsNullOrEmpty(localStamp)
+                    || (!string.IsNullOrEmpty(remoteStamp) && string.CompareOrdinal(remoteStamp, localStamp) >= 0);
+                if (takeRemote)
+                {
+                    tgtPrices[sid] = kv.Value;
+                    if (!string.IsNullOrEmpty(remoteStamp)) tgtTs[sid] = remoteStamp;
+                }
             }
         }
 
@@ -805,7 +843,13 @@ namespace SistemaVentasPos
                     if (string.IsNullOrEmpty(ci)) continue;
                     if (byCode.ContainsKey(ci))
                     {
-                        foreach (var kv in nd) byCode[ci][kv.Key] = kv.Value;
+                        var target = byCode[ci];
+                        MergeBranchPricesByTimestamp(target, nd);
+                        foreach (var kv in nd)
+                        {
+                            if (kv.Key == "preciosSucursal" || kv.Key == "preciosUpdatedAt") continue;
+                            target[kv.Key] = kv.Value;
+                        }
                     }
                     else
                     {
@@ -825,14 +869,13 @@ namespace SistemaVentasPos
                     if (patch == null) continue;
                     var target = byCode[kv.Key];
                     if (patch.ContainsKey("precioBase")) target["precioBase"] = patch["precioBase"];
-                    if (patch.ContainsKey("preciosSucursal") && patch["preciosSucursal"] is Dictionary<string, object>)
-                        target["preciosSucursal"] = patch["preciosSucursal"];
+                    MergeBranchPricesByTimestamp(target, patch);
                     if (patch.ContainsKey("pendienteEtiqueta")) target["pendienteEtiqueta"] = patch["pendienteEtiqueta"];
                     if (patch.ContainsKey("ultimoCambioSucursal")) target["ultimoCambioSucursal"] = patch["ultimoCambioSucursal"];
                     if (patch.ContainsKey("activo")) target["activo"] = patch["activo"];
-                    if (patch.ContainsKey("nombre")) target["nombre"] = patch["nombre"];
+                    if (patch.ContainsKey("nombre") && !string.IsNullOrEmpty(SharedLocalDatabase.Str(patch, "nombre", ""))) target["nombre"] = patch["nombre"];
                     if (patch.ContainsKey("codigoBarras")) target["codigoBarras"] = patch["codigoBarras"];
-                    if (patch.ContainsKey("sector")) target["sector"] = patch["sector"];
+                    if (patch.ContainsKey("sector") && !string.IsNullOrEmpty(SharedLocalDatabase.Str(patch, "sector", ""))) target["sector"] = patch["sector"];
                     if (patch.ContainsKey("esPesable")) target["esPesable"] = patch["esPesable"];
                 }
             }
@@ -978,8 +1021,7 @@ namespace SistemaVentasPos
                     }
                     if (pushCatalogo)
                     {
-                        var delta = BuildCatalogDeltaFromSnapshot(snap);
-                        if (!UpsertSistemaConfigJson(KeyCatalogoDelta, delta)) EnqueueOffline("PUSH_SNAPSHOT", null);
+                        if (!PushCatalogDeltaMerged(snap)) EnqueueOffline("PUSH_SNAPSHOT", null);
                     }
                     if (pushOperadores)
                     {
@@ -992,6 +1034,89 @@ namespace SistemaVentasPos
                     EnqueueOffline("PUSH_SNAPSHOT", null);
                 }
             });
+        }
+
+        private bool PushCatalogDeltaMerged(Dictionary<string, object> snap)
+        {
+            var localDelta = BuildCatalogDeltaFromSnapshot(snap);
+            var remoteDelta = ReadSistemaConfigJson(KeyCatalogoDelta);
+            if (remoteDelta != null)
+            {
+                // Merge nuevosArticulos por codigoInterno preservando los precios más recientes por sucursal
+                var mergedNuevos = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                if (remoteDelta.ContainsKey("nuevosArticulos") && remoteDelta["nuevosArticulos"] is IEnumerable)
+                {
+                    foreach (object ro in (IEnumerable)remoteDelta["nuevosArticulos"])
+                    {
+                        var rd = ro as Dictionary<string, object>;
+                        if (rd == null) continue;
+                        string ci = SharedLocalDatabase.Str(rd, "codigoInterno", "");
+                        if (!string.IsNullOrEmpty(ci)) mergedNuevos[ci] = rd;
+                    }
+                }
+                if (localDelta.ContainsKey("nuevosArticulos") && localDelta["nuevosArticulos"] is IEnumerable)
+                {
+                    foreach (object lo in (IEnumerable)localDelta["nuevosArticulos"])
+                    {
+                        var ld = lo as Dictionary<string, object>;
+                        if (ld == null) continue;
+                        string ci = SharedLocalDatabase.Str(ld, "codigoInterno", "");
+                        if (string.IsNullOrEmpty(ci)) continue;
+                        if (mergedNuevos.ContainsKey(ci))
+                        {
+                            var tgt = mergedNuevos[ci];
+                            MergeBranchPricesByTimestamp(tgt, ld);
+                            foreach (var kv in ld)
+                            {
+                                if (kv.Key == "preciosSucursal" || kv.Key == "preciosUpdatedAt") continue;
+                                tgt[kv.Key] = kv.Value;
+                            }
+                        }
+                        else
+                        {
+                            mergedNuevos[ci] = ld;
+                        }
+                    }
+                }
+                var outNuevos = new List<object>();
+                foreach (var kv in mergedNuevos) outNuevos.Add(kv.Value);
+                localDelta["nuevosArticulos"] = outNuevos;
+
+                // Merge overrides por codigoInterno y sucursal (evita pisar cambios simultáneos de otras sucursales)
+                var mergedOv = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                if (remoteDelta.ContainsKey("overrides") && remoteDelta["overrides"] is Dictionary<string, object>)
+                {
+                    foreach (var kv in (Dictionary<string, object>)remoteDelta["overrides"])
+                    {
+                        var rd = kv.Value as Dictionary<string, object>;
+                        if (rd != null) mergedOv[kv.Key] = rd;
+                    }
+                }
+                if (localDelta.ContainsKey("overrides") && localDelta["overrides"] is Dictionary<string, object>)
+                {
+                    foreach (var kv in (Dictionary<string, object>)localDelta["overrides"])
+                    {
+                        var ld = kv.Value as Dictionary<string, object>;
+                        if (ld == null) continue;
+                        if (mergedOv.ContainsKey(kv.Key) && mergedOv[kv.Key] is Dictionary<string, object>)
+                        {
+                            var tgt = (Dictionary<string, object>)mergedOv[kv.Key];
+                            MergeBranchPricesByTimestamp(tgt, ld);
+                            foreach (var pkv in ld)
+                            {
+                                if (pkv.Key == "preciosSucursal" || pkv.Key == "preciosUpdatedAt") continue;
+                                tgt[pkv.Key] = pkv.Value;
+                            }
+                        }
+                        else
+                        {
+                            mergedOv[kv.Key] = ld;
+                        }
+                    }
+                }
+                localDelta["overrides"] = mergedOv;
+            }
+            return UpsertSistemaConfigJson(KeyCatalogoDelta, localDelta);
         }
 
         private Dictionary<string, object> BuildCatalogDeltaFromSnapshot(Dictionary<string, object> snap)
@@ -1017,6 +1142,7 @@ namespace SistemaVentasPos
                     var ov = new Dictionary<string, object>();
                     ov["precioBase"] = SharedLocalDatabase.Num(a, "precioBase");
                     ov["preciosSucursal"] = SharedLocalDatabase.GetDict(a, "preciosSucursal");
+                    ov["preciosUpdatedAt"] = SharedLocalDatabase.GetDict(a, "preciosUpdatedAt");
                     ov["pendienteEtiqueta"] = SharedLocalDatabase.Bool(a, "pendienteEtiqueta", false);
                     ov["ultimoCambioSucursal"] = SharedLocalDatabase.Str(a, "ultimoCambioSucursal", "");
                     ov["activo"] = SharedLocalDatabase.Bool(a, "activo", true);
@@ -1126,7 +1252,7 @@ namespace SistemaVentasPos
                     op["cobrosCtaCte"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "cobrosCtaCte"), 150);
                     op["auditoria"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "auditoria"), 200);
                     bool ok3 = UpsertSistemaConfigJson(KeyOperaciones, op);
-                    bool ok4 = UpsertSistemaConfigJson(KeyCatalogoDelta, BuildCatalogDeltaFromSnapshot(snap));
+                    bool ok4 = PushCatalogDeltaMerged(snap);
                     bool ok5 = UpsertSistemaConfigRaw(KeyOperadores, _json.Serialize(SharedLocalDatabase.GetObjList(snap, "usuarios")));
                     return ok1 && ok2 && ok3 && ok4 && ok5;
                 }
@@ -1498,13 +1624,12 @@ namespace SistemaVentasPos
             if (actionType == "INTERPASE_CREAR")
             {
                 var asData = CallAppsScript("refrescarDatos", new object[] { "ADMIN" });
-                string origAsId = ResolveAppsScriptBranchId(asData, SharedLocalDatabase.Str(p, "origenNombre", ""), SharedLocalDatabase.Str(p, "origenCodigo", "SUC-01"));
-                string destAsId = SharedLocalDatabase.Str(p, "tipo", "SUCURSAL") == "PRODUCCION"
-                    ? origAsId
-                    : ResolveAppsScriptBranchId(asData, SharedLocalDatabase.Str(p, "destinoNombre", ""), SharedLocalDatabase.Str(p, "destinoCodigo", "SUC-02"));
+                string tipo = SharedLocalDatabase.Str(p, "tipo", "SUCURSAL").ToUpperInvariant();
+                string origAsId = ResolveAppsScriptBranchId(asData, SharedLocalDatabase.Str(p, "origenNombre", ""), SharedLocalDatabase.Str(p, "origenCodigo", "SUC-01"), false);
+                string destAsId = ResolveAppsScriptBranchId(asData, SharedLocalDatabase.Str(p, "destinoNombre", ""), SharedLocalDatabase.Str(p, "destinoCodigo", "SUC-02"), tipo == "PRODUCCION");
 
                 var arg = new Dictionary<string, object>();
-                arg["tipo"] = SharedLocalDatabase.Str(p, "tipo", "SUCURSAL");
+                arg["tipo"] = tipo;
                 arg["sector"] = SharedLocalDatabase.Str(p, "sector", "CARNE").ToUpperInvariant();
                 arg["cajero"] = SharedLocalDatabase.Str(p, "cajero", "Cajero");
                 arg["origenId"] = origAsId;
@@ -1512,28 +1637,48 @@ namespace SistemaVentasPos
                 arg["observaciones"] = SharedLocalDatabase.Str(p, "observaciones", "");
                 arg["items"] = p.ContainsKey("items") ? p["items"] : new List<object>();
                 var res = CallAppsScript("crearInterpase", new object[] { arg });
-                return res != null;
+                if (res != null)
+                {
+                    string createdId = "";
+                    if (res.ContainsKey("interpase") && res["interpase"] is Dictionary<string, object>)
+                        createdId = SharedLocalDatabase.Str((Dictionary<string, object>)res["interpase"], "id", "");
+                    PublishInterpaseLiveEvent("CREADO", createdId, SharedLocalDatabase.Str(p, "origenNombre", ""), SharedLocalDatabase.Str(p, "destinoNombre", ""));
+                    return true;
+                }
+                return false;
             }
             if (actionType == "INTERPASE_RECIBIR")
             {
+                string id = SharedLocalDatabase.Str(p, "id", "");
                 var res = CallAppsScript("confirmarRecepcion", new object[]
                 {
-                    SharedLocalDatabase.Str(p, "id", ""),
+                    id,
                     SharedLocalDatabase.Str(p, "usuario", ""),
                     SharedLocalDatabase.Str(p, "observaciones", "")
                 });
-                return res != null;
+                if (res != null)
+                {
+                    PublishInterpaseLiveEvent("RECIBIDO", id, "", "");
+                    return true;
+                }
+                return false;
             }
             if (actionType == "INTERPASE_PRODUCCION")
             {
+                string id = SharedLocalDatabase.Str(p, "id", "");
                 var res = CallAppsScript("completarProduccion", new object[]
                 {
-                    SharedLocalDatabase.Str(p, "id", ""),
+                    id,
                     p.ContainsKey("itemsDevueltos") ? p["itemsDevueltos"] : new List<object>(),
                     SharedLocalDatabase.Str(p, "usuario", ""),
                     SharedLocalDatabase.Str(p, "observaciones", "")
                 });
-                return res != null;
+                if (res != null)
+                {
+                    PublishInterpaseLiveEvent("COMPLETADO", id, "", "");
+                    return true;
+                }
+                return false;
             }
             if (actionType == "INTERPASE_ANULAR")
             {
@@ -1542,6 +1687,7 @@ namespace SistemaVentasPos
                 string usuario = SharedLocalDatabase.Str(p, "usuario", "");
                 CallAppsScript("anularInterpase", new object[] { id, motivo, usuario });
                 SaveInterpaseOverrideInCloud(id, new Dictionary<string, object> { { "estado", "ANULADO" } }, "ANULACIÓN", motivo, usuario);
+                PublishInterpaseLiveEvent("ANULADO", id, "", "");
                 return true;
             }
             if (actionType == "INTERPASE_EDITAR")
@@ -1550,11 +1696,49 @@ namespace SistemaVentasPos
                 string motivo = SharedLocalDatabase.Str(p, "motivo", "");
                 string usuario = SharedLocalDatabase.Str(p, "usuario", "");
                 var patch = new Dictionary<string, object>();
-                if (p.ContainsKey("itemsEnviados")) patch["itemsEnviados"] = p["itemsEnviados"];
+                object rawItems = p.ContainsKey("itemsEnviados") ? p["itemsEnviados"] : (p.ContainsKey("items") ? p["items"] : null);
+                if (rawItems != null)
+                {
+                    patch["itemsEnviados"] = rawItems;
+                    double totM = 0, totKg = 0, totUn = 0;
+                    if (rawItems is IEnumerable)
+                    {
+                        foreach (object io in (IEnumerable)rawItems)
+                        {
+                            var idict = io as Dictionary<string, object>;
+                            if (idict == null) continue;
+                            totM += SharedLocalDatabase.Num(idict, "subtotal");
+                            string u = SharedLocalDatabase.Str(idict, "unidad", "KG").ToUpperInvariant();
+                            double q = SharedLocalDatabase.Num3(idict, "cantidad");
+                            if (u == "KG") totKg += q; else totUn += q;
+                        }
+                    }
+                    patch["totalEnviado"] = Math.Round(totM, 2);
+                    patch["totalKgEnviado"] = Math.Round(totKg, 3);
+                    patch["totalUnidEnviado"] = Math.Round(totUn, 3);
+                    patch["conDiferenciaRecepcion"] = true;
+                }
                 if (p.ContainsKey("totalEnviado")) patch["totalEnviado"] = p["totalEnviado"];
-                return SaveInterpaseOverrideInCloud(id, patch, "EDICIÓN SUCURSAL", motivo, usuario);
+                bool ok = SaveInterpaseOverrideInCloud(id, patch, "EDICIÓN SUCURSAL", motivo, usuario);
+                if (ok) PublishInterpaseLiveEvent("MODIFICADO", id, "", "");
+                return ok;
             }
             return true;
+        }
+
+        private void PublishInterpaseLiveEvent(string action, string id, string origen, string destino)
+        {
+            try
+            {
+                var ev = new Dictionary<string, object>();
+                ev["action"] = action;
+                ev["id"] = id ?? "";
+                ev["origenNombre"] = origen ?? "";
+                ev["destinoNombre"] = destino ?? "";
+                ev["ts"] = DateTime.UtcNow.ToString("o");
+                UpsertSistemaConfigJson("interpases_live_events", ev);
+            }
+            catch { }
         }
 
         private bool SaveInterpaseOverrideInCloud(string id, Dictionary<string, object> patch, string accion, string motivo, string usuario)
@@ -1585,20 +1769,38 @@ namespace SistemaVentasPos
             return UpsertSistemaConfigJson("interpases_correcciones", current);
         }
 
-        private static string ResolveAppsScriptBranchId(Dictionary<string, object> asData, string branchName, string fallbackId)
+        private static string ResolveAppsScriptBranchId(Dictionary<string, object> asData, string branchName, string fallbackId, bool preferProduccion)
         {
             if (asData != null && asData.ContainsKey("sucursales") && asData["sucursales"] is IEnumerable)
             {
                 string target = NormalizeKey(branchName);
+                string digits = "";
+                foreach (char ch in target) if (char.IsDigit(ch)) digits += ch;
+                Dictionary<string, object> prodMatch = null;
+                Dictionary<string, object> subMatch = null;
+                Dictionary<string, object> digitMatch = null;
+
                 foreach (object so in (IEnumerable)asData["sucursales"])
                 {
                     var sd = so as Dictionary<string, object>;
                     if (sd == null) continue;
-                    if (NormalizeKey(SharedLocalDatabase.Str(sd, "nombre", "")) == target)
-                    {
+                    string snm = NormalizeKey(SharedLocalDatabase.Str(sd, "nombre", ""));
+                    if (SharedLocalDatabase.Bool(sd, "esProduccion", false) || snm.Contains("produccion") || snm.Contains("cocina") || snm.Contains("frigorifico"))
+                        if (prodMatch == null) prodMatch = sd;
+                    if (!string.IsNullOrEmpty(target) && snm == target)
                         return SharedLocalDatabase.Str(sd, "id", fallbackId);
+                    if (subMatch == null && !string.IsNullOrEmpty(target) && !string.IsNullOrEmpty(snm) && (snm.Contains(target) || target.Contains(snm)))
+                        subMatch = sd;
+                    if (digitMatch == null && !string.IsNullOrEmpty(digits))
+                    {
+                        string sDigits = "";
+                        foreach (char ch in snm) if (char.IsDigit(ch)) sDigits += ch;
+                        if (sDigits == digits) digitMatch = sd;
                     }
                 }
+                if (subMatch != null) return SharedLocalDatabase.Str(subMatch, "id", fallbackId);
+                if (digitMatch != null) return SharedLocalDatabase.Str(digitMatch, "id", fallbackId);
+                if (preferProduccion && prodMatch != null) return SharedLocalDatabase.Str(prodMatch, "id", fallbackId);
             }
             return string.IsNullOrWhiteSpace(fallbackId) ? "SUC-01" : fallbackId;
         }

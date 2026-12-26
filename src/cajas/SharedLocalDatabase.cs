@@ -364,6 +364,45 @@ namespace SistemaVentasPos
             return next;
         }
 
+        public static string GetSectorPrefix(string rubroOrSector)
+        {
+            string k = (rubroOrSector ?? "ALMACEN").Trim().ToUpperInvariant()
+                .Replace("Á", "A").Replace("É", "E").Replace("Í", "I")
+                .Replace("Ó", "O").Replace("Ú", "U").Replace("Ñ", "N");
+            if (k.StartsWith("CARN")) return "C";
+            if (k.StartsWith("FIAMB") || k.StartsWith("QUESO")) return "F";
+            if (k.StartsWith("VERD") || k.StartsWith("FRUT")) return "V";
+            if (k.StartsWith("PAN")) return "P";
+            return "A";
+        }
+
+        public static string NextArticleCodeForSector(Dictionary<string, object> db, string rubroOrSector)
+        {
+            string pref = GetSectorPrefix(rubroOrSector);
+            int maxNum = 0;
+            if (db != null)
+            {
+                var arts = GetObjList(db, "articulos");
+                foreach (object o in arts)
+                {
+                    var d = o as Dictionary<string, object>;
+                    if (d == null) continue;
+                    string ci = Str(d, "codigoInterno", "").Trim().ToUpperInvariant();
+                    if (ci.Length <= pref.Length || !ci.StartsWith(pref)) continue;
+                    string rest = ci.Substring(pref.Length);
+                    bool allDigits = true;
+                    for (int i = 0; i < rest.Length; i++)
+                    {
+                        if (!char.IsDigit(rest[i])) { allDigits = false; break; }
+                    }
+                    if (!allDigits) continue;
+                    int num;
+                    if (int.TryParse(rest, out num) && num > maxNum) maxNum = num;
+                }
+            }
+            return pref + (maxNum + 1).ToString("D4");
+        }
+
         public static bool IsCentroReceptorName(string nombre)
         {
             if (string.IsNullOrWhiteSpace(nombre)) return false;

@@ -49,7 +49,7 @@ namespace SistemaVentasPos
             Thread t = new Thread(AcceptLoop) { IsBackground = true };
             t.Start();
             _arcaQueueTimer = new Timer(_ => TryAutoProcessArcaQueue(), null, 3500, 4000);
-            if (_cloudSync != null) _cloudSync.StartBackgroundSync(7000);
+            if (_cloudSync != null) _cloudSync.StartBackgroundSync(4000);
         }
 
         public void Stop()
@@ -299,6 +299,16 @@ namespace SistemaVentasPos
                 if (path == "/api/ventas/cambiar-pago") return ApiCambiarPagoVenta(body);
                 if (path == "/api/ventas/anular") return ApiAnularVenta(body);
 
+                if (path == "/api/articulos/siguiente-codigo")
+                {
+                    var snap = _db.ReadDbSnapshot();
+                    string rubroQ = SharedLocalDatabase.Str(body, "rubro", "ALMACEN");
+                    var rSig = new Dictionary<string, object>();
+                    rSig["ok"] = true;
+                    rSig["prefijo"] = SharedLocalDatabase.GetSectorPrefix(rubroQ);
+                    rSig["codigoInterno"] = SharedLocalDatabase.NextArticleCodeForSector(snap, rubroQ);
+                    return rSig;
+                }
                 if (path == "/api/articulos/guardar") return ApiGuardarArticulo(body);
                 if (path == "/api/articulos/precio-sucursal") return ApiCambiarPrecioSucursal(body);
                 if (path == "/api/articulos/ajuste-masivo") return ApiAjusteMasivoPrecios(body);
@@ -631,6 +641,9 @@ namespace SistemaVentasPos
                 cierre["transferenciaContada"] = nuevaTransf;
                 cierre["diferenciaTransferencia"] = difTransf;
                 cierre["totalJustificado"] = totalJustificado;
+                cierre["montoNetoCaja"] = Math.Round(totMostrador - ctaCteSist - egrEfvo - totRetiros, 2);
+                if (!cierre.ContainsKey("totalVentasBruto"))
+                    cierre["totalVentasBruto"] = Math.Round(totMostrador + SharedLocalDatabase.Num(cierre, "totalVentasDelivery") + SharedLocalDatabase.Num(cierre, "totalAnuladosMonto"), 2);
                 cierre["diferencia"] = difFinal;
                 cierre["estadoArqueo"] = "ARQUEADA";
                 cierre["resultadoArqueo"] = resultado;
@@ -937,9 +950,13 @@ namespace SistemaVentasPos
                 double cobrosCtaEfvo = SharedLocalDatabase.Num(body, "cobrosCtaCteEfectivo");
 
                 double totMostrador = SharedLocalDatabase.Num(body, "totalVentasMostrador");
+                double totDelivery = SharedLocalDatabase.Num(body, "totalVentasDelivery");
+                double totAnulados = SharedLocalDatabase.Num(body, "totalAnuladosMonto");
+                double totBruto = Math.Round(totMostrador + totDelivery + totAnulados, 2);
                 double totRetiros = SharedLocalDatabase.Num(body, "totalRetiros");
                 double totEgresos = SharedLocalDatabase.Num(body, "totalEgresos");
                 double egrEfvo = SharedLocalDatabase.Num(body, "egresosEfectivo");
+                double montoNetoCaja = Math.Round(totMostrador - ctaCteSist - egrEfvo - totRetiros, 2);
 
                 // Balance Global contra Ventas:
                 // (Efectivo Rendido - Fondo Inicial - Cobros CtaCte Efectivo) + Tarjetas Rendidas + Transferencias + CtaCte + Retiros + Egresos Efectivo
@@ -977,19 +994,21 @@ namespace SistemaVentasPos
                 cierre["ventasCtaCte"] = ctaCteSist;
                 cierre["cobrosCtaCteEfectivo"] = cobrosCtaEfvo;
 
+                cierre["totalVentasBruto"] = totBruto;
                 cierre["totalVentasMostrador"] = totMostrador;
+                cierre["montoNetoCaja"] = montoNetoCaja;
                 cierre["totalJustificado"] = totalJustificado;
                 cierre["diferencia"] = difGlobal;
                 cierre["diferenciaOriginalCajero"] = difGlobal;
                 cierre["estadoArqueo"] = "PENDIENTE_REVISION";
                 cierre["resultadoArqueo"] = "PENDIENTE";
 
-                cierre["totalVentasDelivery"] = SharedLocalDatabase.Num(body, "totalVentasDelivery");
+                cierre["totalVentasDelivery"] = totDelivery;
                 cierre["totalRetiros"] = totRetiros;
                 cierre["totalEgresos"] = totEgresos;
                 cierre["egresosEfectivo"] = egrEfvo;
                 cierre["totalAnuladosCount"] = SharedLocalDatabase.IntVal(body, "totalAnuladosCount");
-                cierre["totalAnuladosMonto"] = SharedLocalDatabase.Num(body, "totalAnuladosMonto");
+                cierre["totalAnuladosMonto"] = totAnulados;
                 cierre["observaciones"] = SharedLocalDatabase.Str(body, "observaciones", "");
                 if (body.ContainsKey("resumenDetalle")) cierre["resumenDetalle"] = body["resumenDetalle"];
 
@@ -1383,8 +1402,25 @@ namespace SistemaVentasPos
                 string rubro = SharedLocalDatabase.Str(body, "rubro", "ALMACEN").Trim().ToUpperInvariant();
                 if (string.IsNullOrEmpty(ci))
                 {
-                    string pref = rubro.Length > 0 ? rubro.Substring(0, 1) : "A";
-                    ci = pref + SharedLocalDatabase.NextSeq(db, "art_" + pref, 2000).ToString("D4");
+                    ci = SharedLocalDatabase.NextArticleCodeForSector(db, rubro);
+                }
+
+                // Validar que el código de barras NO esté repetido en otro artículo
+                string cbInput = SharedLocalDatabase.Str(body, "codigoBarras", "").Trim();
+                if (!string.IsNullOrEmpty(cbInput))
+                {
+                    foreach (object o in articulos)
+                    {
+                        var other = o as Dictionary<string, object>;
+                        if (other == null) continue;
+                        string otherCi = SharedLocalDatabase.Str(other, "codigoInterno", "");
+                        if (string.Equals(otherCi, ci, StringComparison.OrdinalIgnoreCase)) continue;
+                        string otherCb = SharedLocalDatabase.Str(other, "codigoBarras", "").Trim();
+                        if (!string.IsNullOrEmpty(otherCb) && string.Equals(otherCb, cbInput, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return ErrorResp("El código de barras " + cbInput + " ya está asignado a \"" + SharedLocalDatabase.Str(other, "nombre", otherCi) + "\" (" + otherCi + "). No se pueden repetir códigos de barra.");
+                        }
+                    }
                 }
 
                 Dictionary<string, object> existing = null;
@@ -1398,6 +1434,10 @@ namespace SistemaVentasPos
                     }
                 }
 
+                string sucOrigenId = SharedLocalDatabase.Str(body, "sucursalOrigenId", "").Trim();
+                double precioInicial = SharedLocalDatabase.Num(body, "precioInicial");
+                string nowIso = DateTime.UtcNow.ToString("o");
+
                 bool isNew = (existing == null);
                 if (isNew)
                 {
@@ -1405,21 +1445,47 @@ namespace SistemaVentasPos
                     existing["codigoInterno"] = ci;
                     existing["creadoEnPos"] = true;
                     existing["preciosSucursal"] = new Dictionary<string, object>();
+                    existing["preciosUpdatedAt"] = new Dictionary<string, object>();
+                    // Inicializar todas las sucursales de venta en $0 hasta que cada una cargue su precio
+                    foreach (object so in SharedLocalDatabase.GetObjList(db, "sucursales"))
+                    {
+                        var sd = so as Dictionary<string, object>;
+                        if (sd == null) continue;
+                        if (SharedLocalDatabase.Bool(sd, "esProduccion", false) || SharedLocalDatabase.Bool(sd, "esCentroReceptor", false)) continue;
+                        string sid = SharedLocalDatabase.Str(sd, "id", "");
+                        if (!string.IsNullOrEmpty(sid))
+                        {
+                            ((Dictionary<string, object>)existing["preciosSucursal"])[sid] = 0.0;
+                        }
+                    }
                     articulos.Insert(0, existing);
                 }
                 existing["precioModificado"] = true;
 
-                existing["codigoBarras"] = SharedLocalDatabase.Str(body, "codigoBarras", SharedLocalDatabase.Str(existing, "codigoBarras", "")).Trim();
-                existing["nombre"] = nombre;
+                existing["codigoBarras"] = isNew ? cbInput : SharedLocalDatabase.Str(body, "codigoBarras", SharedLocalDatabase.Str(existing, "codigoBarras", "")).Trim();
+                existing["nombre"] = nombre.ToUpperInvariant();
                 existing["rubro"] = rubro;
                 existing["sector"] = SharedLocalDatabase.NormalizeSectorLabel(rubro);
                 existing["esPesable"] = SharedLocalDatabase.Bool(body, "esPesable", false);
                 existing["iva"] = SharedLocalDatabase.Num(body, "iva") > 0 ? SharedLocalDatabase.Num(body, "iva") : 21.0;
-                existing["precioBase"] = SharedLocalDatabase.Num(body, "precioBase");
+                // Si viene desde una sucursal (POS), precioBase queda en 0 para que las otras sucursales arranquen en $0
+                if (!string.IsNullOrEmpty(sucOrigenId) && isNew)
+                    existing["precioBase"] = 0.0;
+                else if (body.ContainsKey("precioBase"))
+                    existing["precioBase"] = SharedLocalDatabase.Num(body, "precioBase");
                 existing["activo"] = SharedLocalDatabase.Bool(body, "activo", true);
 
                 var preciosMap = SharedLocalDatabase.GetDict(existing, "preciosSucursal");
+                var updatedAtMap = SharedLocalDatabase.GetDict(existing, "preciosUpdatedAt");
                 string actor = SharedLocalDatabase.Str(body, "usuario", "Administración");
+
+                if (isNew && !string.IsNullOrEmpty(sucOrigenId))
+                {
+                    double pOrig = precioInicial > 0 ? Math.Round(precioInicial, 2) : 0.0;
+                    preciosMap[sucOrigenId] = pOrig;
+                    updatedAtMap[sucOrigenId] = nowIso;
+                }
+
                 if (body.ContainsKey("preciosSucursal") && body["preciosSucursal"] is Dictionary<string, object>)
                 {
                     var incomingP = (Dictionary<string, object>)body["preciosSucursal"];
@@ -1427,18 +1493,23 @@ namespace SistemaVentasPos
                     {
                         double oldP = SharedLocalDatabase.Num(preciosMap, kv.Key);
                         double newP = Math.Round(Convert.ToDouble(kv.Value, CultureInfo.InvariantCulture), 2);
-                        if (Math.Abs(oldP - newP) > 0.01 && !isNew)
+                        if (newP < 0) newP = 0;
+                        if (Math.Abs(oldP - newP) > 0.01)
                         {
-                            existing["pendienteEtiqueta"] = true;
-                            existing["ultimoCambioPrecio"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-                            LogHistorialPrecio(db, ci, nombre, kv.Key, oldP, newP, actor, "Panel Administrativo");
+                            if (!isNew)
+                            {
+                                existing["pendienteEtiqueta"] = true;
+                                existing["ultimoCambioPrecio"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                                LogHistorialPrecio(db, ci, nombre, kv.Key, oldP, newP, actor, string.IsNullOrEmpty(sucOrigenId) ? "Panel Administrativo" : "Sucursal");
+                            }
+                            updatedAtMap[kv.Key] = nowIso;
                         }
                         preciosMap[kv.Key] = newP;
                     }
                 }
 
                 SharedLocalDatabase.AddAudit(db, actor, isNew ? "ALTA_ARTICULO" : "EDICION_ARTICULO", "Artículos",
-                    string.Format("{0} — {1} (Base: $ {2:N2})", ci, nombre, existing["precioBase"]), null);
+                    string.Format("{0} — {1} (Sector {2})", ci, nombre, existing["sector"]), null);
 
                 if (_cloudSync != null) _cloudSync.PushPosStateAsync(false, false, false, true, false);
                 var r = new Dictionary<string, object>();
@@ -1458,7 +1529,7 @@ namespace SistemaVentasPos
                 string actor = SharedLocalDatabase.Str(body, "usuario", "Sucursal");
                 string origen = SharedLocalDatabase.Str(body, "origen", "Sucursal");
 
-                if (nuevoPrecio <= 0) return ErrorResp("El precio debe ser mayor a cero.");
+                if (nuevoPrecio < 0) return ErrorResp("El precio no puede ser negativo.");
 
                 var articulos = SharedLocalDatabase.GetObjList(db, "articulos");
                 foreach (object o in articulos)
@@ -1468,8 +1539,10 @@ namespace SistemaVentasPos
                     if (string.Equals(SharedLocalDatabase.Str(art, "codigoInterno", ""), ci, StringComparison.OrdinalIgnoreCase))
                     {
                         var precios = SharedLocalDatabase.GetDict(art, "preciosSucursal");
+                        var updatedAtMap = SharedLocalDatabase.GetDict(art, "preciosUpdatedAt");
                         double anterior = SharedLocalDatabase.Num(precios, sucId);
                         precios[sucId] = nuevoPrecio;
+                        updatedAtMap[sucId] = DateTime.UtcNow.ToString("o");
                         art["precioModificado"] = true;
                         art["pendienteEtiqueta"] = true;
                         art["ultimoCambioPrecio"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
