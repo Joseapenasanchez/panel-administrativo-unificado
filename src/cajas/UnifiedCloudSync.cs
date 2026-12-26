@@ -34,6 +34,7 @@ namespace SistemaVentasPos
         public const string KeyOperaciones = "pos_cajas_operaciones";
         public const string KeyCatalogoDelta = "pos_cajas_catalogo_delta";
         public const string KeyOperadores = "pos_cajas_operadores";
+        public const string KeyRetirosPendientes = "pos_cajas_retiros_pendientes";
 
         private readonly SharedLocalDatabase _db;
         private readonly JavaScriptSerializer _json;
@@ -281,7 +282,7 @@ namespace SistemaVentasPos
 
                 // 6. Claves propias de POS y Cajas en sistema_config
                 string cfgUrl = MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.("
-                    + KeyEstadoVivo + "," + KeyCierres + "," + KeyOperaciones + "," + KeyCatalogoDelta + "," + KeyOperadores + ",interpases_correcciones)&select=clave,valor";
+                    + KeyEstadoVivo + "," + KeyCierres + "," + KeyOperaciones + "," + KeyCatalogoDelta + "," + KeyOperadores + "," + KeyRetirosPendientes + ",interpases_correcciones)&select=clave,valor";
                 List<object> posCfgRows = SafeGetList(cfgUrl, MainSupabaseKey, MainSupabaseKey);
                 var cfgMap = new Dictionary<string, Dictionary<string, object>>();
                 var cfgArrMap = new Dictionary<string, List<object>>();
@@ -339,7 +340,20 @@ namespace SistemaVentasPos
                         }
                     }
 
-                    int pvIdx = 1;
+                    var savedPvs = new Dictionary<string, object>();
+                    if (cfgMap.ContainsKey(KeyEstadoVivo) && cfgMap[KeyEstadoVivo].ContainsKey("arcaConfig"))
+                    {
+                        var acRemote = cfgMap[KeyEstadoVivo]["arcaConfig"] as Dictionary<string, object>;
+                        if (acRemote != null && acRemote.ContainsKey("puntosVentaPorSucursal") && acRemote["puntosVentaPorSucursal"] is Dictionary<string, object>)
+                            savedPvs = (Dictionary<string, object>)acRemote["puntosVentaPorSucursal"];
+                    }
+                    else
+                    {
+                        var acLocal = SharedLocalDatabase.GetDict(local, "arcaConfig");
+                        if (acLocal.ContainsKey("puntosVentaPorSucursal") && acLocal["puntosVentaPorSucursal"] is Dictionary<string, object>)
+                            savedPvs = (Dictionary<string, object>)acLocal["puntosVentaPorSucursal"];
+                    }
+
                     foreach (object bo in cloudBranches)
                     {
                         var bd = bo as Dictionary<string, object>;
@@ -352,6 +366,9 @@ namespace SistemaVentasPos
 
                         string nk = NormalizeKey(nom);
                         bool esProd = nk.Contains("frigorifico") || nk.Contains("produccion") || nk.Contains("cocina") || nk.Contains("planta");
+                        bool esCentro = SharedLocalDatabase.IsCentroReceptorName(nom);
+                        int pvFiscal = savedPvs.ContainsKey(id) ? SharedLocalDatabase.IntVal(savedPvs, id) : 0;
+
                         var sObj = new Dictionary<string, object>();
                         sObj["id"] = id;
                         sObj["supabaseId"] = id;
@@ -359,8 +376,10 @@ namespace SistemaVentasPos
                         sObj["interpasesId"] = appsSucMap.ContainsKey(nk) ? appsSucMap[nk] : cod;
                         sObj["nombre"] = nom;
                         sObj["direccion"] = cod;
-                        sObj["puntoVentaArca"] = pvIdx++;
+                        sObj["puntoVentaArca"] = pvFiscal;
                         sObj["esProduccion"] = esProd;
+                        sObj["esCentroReceptor"] = esCentro;
+                        sObj["esSucursalVenta"] = !esCentro;
                         sObj["activa"] = activa;
                         mappedBranches.Add(sObj);
                     }
@@ -545,27 +564,10 @@ namespace SistemaVentasPos
                         local["clientes"] = mappedClients;
                     }
 
-                    // Retiros reflejados en Tesorería
-                    if (cloudRetiros != null)
+                    // Retiros de caja sincronizados con Tesorería (Pendiente por recibir vs Confirmado / Modificado)
+                    if (cfgArrMap.ContainsKey(KeyRetirosPendientes))
                     {
-                        var mappedRets = new List<object>();
-                        foreach (object ro in cloudRetiros)
-                        {
-                            var rd = ro as Dictionary<string, object>;
-                            if (rd == null) continue;
-                            var rm = new Dictionary<string, object>();
-                            rm["id"] = SharedLocalDatabase.Str(rd, "id", "");
-                            rm["numero"] = SharedLocalDatabase.IntVal(rd, "numero_movimiento");
-                            rm["sucursalNombre"] = SharedLocalDatabase.Str(rd, "comprobante_ref", "Sucursal");
-                            rm["fecha"] = SharedLocalDatabase.Str(rd, "fecha", "");
-                            rm["hora"] = "";
-                            rm["monto"] = SharedLocalDatabase.Num(rd, "monto");
-                            rm["responsable"] = SharedLocalDatabase.Str(rd, "responsable", "");
-                            rm["observaciones"] = SharedLocalDatabase.Str(rd, "motivo", "");
-                            rm["estado"] = (rd.ContainsKey("cierre_id") && rd["cierre_id"] != null) ? "CONFIRMADO" : "EN_CAJA_TESORERIA";
-                            mappedRets.Add(rm);
-                        }
-                        local["tesoreriaRetirosPendientes"] = mappedRets;
+                        local["tesoreriaRetirosPendientes"] = cfgArrMap[KeyRetirosPendientes];
                     }
 
                     // Estado de Cajas POS (solo si no hay operaciones offline sin subir para no pisar cambios locales)
@@ -604,6 +606,12 @@ namespace SistemaVentasPos
                         }
                     }
 
+                    // Reconciliar retiros confirmados/modificados por Tesorería sobre cajas abiertas y cerradas
+                    if (cfgArrMap.ContainsKey(KeyRetirosPendientes))
+                    {
+                        ReconcileTesoreriaRetiros(local, cfgArrMap[KeyRetirosPendientes]);
+                    }
+
                     // Interpases desde Apps Script + correcciones auditadas de sistema_config
                     if (appsScriptData != null && appsScriptData.ContainsKey("interpases"))
                     {
@@ -631,20 +639,136 @@ namespace SistemaVentasPos
         {
             var pc = _db.GetPcSettings();
             string curSuc = SharedLocalDatabase.Str(pc, "sucursalDefault", "");
-            bool exists = false;
+            bool existsRetail = false;
             Dictionary<string, object> firstRetail = null;
             foreach (object o in branches)
             {
                 var b = o as Dictionary<string, object>;
                 if (b == null || !SharedLocalDatabase.Bool(b, "activa", true)) continue;
-                if (firstRetail == null && !SharedLocalDatabase.Bool(b, "esProduccion", false)) firstRetail = b;
-                if (SharedLocalDatabase.Str(b, "id", "") == curSuc) exists = true;
+                bool isVenta = SharedLocalDatabase.Bool(b, "esSucursalVenta", !SharedLocalDatabase.Bool(b, "esCentroReceptor", SharedLocalDatabase.Bool(b, "esProduccion", false)));
+                if (isVenta && firstRetail == null) firstRetail = b;
+                if (isVenta && SharedLocalDatabase.Str(b, "id", "") == curSuc) existsRetail = true;
             }
-            if (!exists && firstRetail != null)
+            if (!existsRetail && firstRetail != null)
             {
                 var patch = new Dictionary<string, object>();
                 patch["sucursalDefault"] = SharedLocalDatabase.Str(firstRetail, "id", "");
                 _db.SavePcSettings(patch);
+            }
+        }
+
+        private static void ReconcileTesoreriaRetiros(Dictionary<string, object> local, List<object> cloudPendingList)
+        {
+            if (local == null || cloudPendingList == null || cloudPendingList.Count == 0) return;
+            var byRetId = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            foreach (object ro in cloudPendingList)
+            {
+                var rd = ro as Dictionary<string, object>;
+                if (rd == null) continue;
+                string rid = SharedLocalDatabase.Str(rd, "retiroSucursalId", SharedLocalDatabase.Str(rd, "id", ""));
+                if (!string.IsNullOrEmpty(rid)) byRetId[rid] = rd;
+            }
+            if (byRetId.Count == 0) return;
+
+            var movs = SharedLocalDatabase.GetObjList(local, "movimientosCajaSucursal");
+            var deltaByTurno = new Dictionary<string, double>();
+            foreach (object mo in movs)
+            {
+                var md = mo as Dictionary<string, object>;
+                if (md == null || SharedLocalDatabase.Str(md, "tipo", "") != "RETIRO_TESORERIA") continue;
+                string mid = SharedLocalDatabase.Str(md, "id", "");
+                if (!byRetId.ContainsKey(mid)) continue;
+                var tr = byRetId[mid];
+                string est = SharedLocalDatabase.Str(tr, "estado", "PENDIENTE").ToUpperInvariant();
+                md["estadoTesoreria"] = est;
+
+                if (est == "RECIBIDO")
+                {
+                    double orig = md.ContainsKey("montoOriginal") ? SharedLocalDatabase.Num(md, "montoOriginal") : SharedLocalDatabase.Num(tr, "montoDeclarado");
+                    if (orig <= 0) orig = SharedLocalDatabase.Num(md, "monto");
+                    double conf = SharedLocalDatabase.Num(tr, "montoConfirmado");
+                    if (conf <= 0) conf = orig;
+                    double prevMonto = SharedLocalDatabase.Num(md, "monto");
+                    md["montoOriginal"] = orig;
+                    md["montoConfirmado"] = conf;
+                    md["modificadoPorTesoreria"] = Math.Abs(conf - orig) > 0.009;
+                    md["tesoreriaConfirmadoPor"] = SharedLocalDatabase.Str(tr, "confirmadoPor", "Tesorería");
+                    md["tesoreriaConfirmadoFecha"] = SharedLocalDatabase.Str(tr, "confirmadoFecha", "");
+                    md["tesoreriaObservacion"] = SharedLocalDatabase.Str(tr, "observacionTesoreria", "");
+                    md["monto"] = conf;
+
+                    double delta = Math.Round(conf - prevMonto, 2);
+                    if (Math.Abs(delta) > 0.009)
+                    {
+                        string tid = SharedLocalDatabase.Str(md, "turnoId", "");
+                        if (!string.IsNullOrEmpty(tid))
+                        {
+                            deltaByTurno[tid] = (deltaByTurno.ContainsKey(tid) ? deltaByTurno[tid] : 0) + delta;
+                        }
+                    }
+                }
+            }
+
+            // Reconciliar cierres ya cerrados que contengan retiros actualizados o confirmados por Tesorería
+            var cierres = SharedLocalDatabase.GetObjList(local, "cierresCaja");
+            foreach (object co in cierres)
+            {
+                var cie = co as Dictionary<string, object>;
+                if (cie == null) continue;
+                string tid = SharedLocalDatabase.Str(cie, "turnoId", "");
+                if (string.IsNullOrEmpty(tid)) continue;
+
+                double sumRet = 0;
+                var retLines = new List<object>();
+                bool hasAnyRet = false;
+                bool anyMod = false;
+                int pendCount = 0;
+                foreach (object mo in movs)
+                {
+                    var md = mo as Dictionary<string, object>;
+                    if (md == null) continue;
+                    if (SharedLocalDatabase.Str(md, "tipo", "") != "RETIRO_TESORERIA") continue;
+                    if (SharedLocalDatabase.Str(md, "turnoId", "") != tid) continue;
+                    hasAnyRet = true;
+                    double mAmt = SharedLocalDatabase.Num(md, "monto");
+                    double mOrig = md.ContainsKey("montoOriginal") ? SharedLocalDatabase.Num(md, "montoOriginal") : mAmt;
+                    string estT = SharedLocalDatabase.Str(md, "estadoTesoreria", "PENDIENTE").ToUpperInvariant();
+                    bool modT = SharedLocalDatabase.Bool(md, "modificadoPorTesoreria", false);
+                    sumRet += mAmt;
+                    string tagEst = estT == "RECIBIDO"
+                        ? (modT ? string.Format(" [MODIFICADO POR TESORERIA: era $ {0:N2} -> $ {1:N2}]", mOrig, mAmt) : " [RECIBIDO TESORERIA]")
+                        : " [PENDIENTE POR RECIBIR]";
+                    if (estT != "RECIBIDO") pendCount++;
+                    if (modT) anyMod = true;
+                    retLines.Add(string.Format("[{0}] #{1} {2} - {3}: $ {4:N2}{5}",
+                        SharedLocalDatabase.Str(md, "hora", ""),
+                        SharedLocalDatabase.IntVal(md, "numero"),
+                        SharedLocalDatabase.Str(md, "responsable", ""),
+                        SharedLocalDatabase.Str(md, "concepto", "Retiro"),
+                        mAmt, tagEst));
+                }
+
+                if (hasAnyRet)
+                {
+                    double oldTotRet = SharedLocalDatabase.Num(cie, "totalRetiros");
+                    double deltaRet = Math.Round(sumRet - oldTotRet, 2);
+                    if (Math.Abs(deltaRet) > 0.009)
+                    {
+                        cie["totalRetiros"] = Math.Round(sumRet, 2);
+                        double efEsp = Math.Round(SharedLocalDatabase.Num(cie, "efectivoEsperado") - deltaRet, 2);
+                        double efCont = SharedLocalDatabase.Num(cie, "efectivoContado");
+                        cie["efectivoEsperado"] = efEsp;
+                        cie["diferenciaEfectivo"] = Math.Round(efCont - efEsp, 2);
+                        double totJust = Math.Round(SharedLocalDatabase.Num(cie, "totalJustificado") + deltaRet, 2);
+                        double totVtas = SharedLocalDatabase.Num(cie, "totalVentasMostrador");
+                        cie["totalJustificado"] = totJust;
+                        cie["diferencia"] = Math.Round(totJust - totVtas, 2);
+                    }
+                    cie["retirosPendientesTesoreria"] = pendCount;
+                    cie["retirosModificadosTesoreria"] = anyMod;
+                    var det = SharedLocalDatabase.GetDict(cie, "resumenDetalle");
+                    det["retiros"] = retLines;
+                }
             }
         }
 
@@ -1008,18 +1132,44 @@ namespace SistemaVentasPos
 
                 if (actionType == "RETIRO_TESORERIA")
                 {
-                    var row = new Dictionary<string, object>();
-                    row["fecha"] = SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd"));
-                    row["tipo"] = "ingreso";
-                    row["categoria"] = "retiro_caja";
-                    row["medio_pago"] = "efectivo";
-                    row["monto"] = SharedLocalDatabase.Num(p, "monto");
-                    row["motivo"] = SharedLocalDatabase.Str(p, "motivo", "Retiro de Caja");
-                    row["comprobante_ref"] = SharedLocalDatabase.Str(p, "sucursalNombre", "Sucursal");
-                    row["responsable"] = SharedLocalDatabase.Str(p, "responsable", "");
-                    row["observaciones"] = SharedLocalDatabase.Str(p, "observaciones", "");
-                    HttpJson(MainSupabaseUrl + "/rest/v1/tesoreria_movimientos", "POST", MainSupabaseKey, MainSupabaseKey, _json.Serialize(row), "return=minimal", 8000);
-                    return true;
+                    // NO sumar directamente en tesoreria_movimientos: dejar en bandeja pendiente hasta que Tesorería confirme recepción con monto real
+                    var list = ReadSistemaConfigList(KeyRetirosPendientes);
+                    string retId = SharedLocalDatabase.Str(p, "retiroSucursalId", "RET-" + DateTime.Now.Ticks);
+                    bool found = false;
+                    foreach (object o in list)
+                    {
+                        var d = o as Dictionary<string, object>;
+                        if (d != null && SharedLocalDatabase.Str(d, "retiroSucursalId", "") == retId)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found)
+                    {
+                        var item = new Dictionary<string, object>();
+                        item["id"] = "TP-" + SharedLocalDatabase.IntVal(p, "numero");
+                        item["retiroSucursalId"] = retId;
+                        item["turnoId"] = SharedLocalDatabase.Str(p, "turnoId", "");
+                        item["numero"] = SharedLocalDatabase.IntVal(p, "numero");
+                        item["fecha"] = SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd"));
+                        item["hora"] = SharedLocalDatabase.Str(p, "hora", DateTime.Now.ToString("HH:mm"));
+                        item["sucursalId"] = SharedLocalDatabase.Str(p, "sucursalId", "");
+                        item["sucursalNombre"] = SharedLocalDatabase.Str(p, "sucursalNombre", "Sucursal");
+                        item["cajaNumero"] = SharedLocalDatabase.Str(p, "cajaNumero", "Caja 01");
+                        item["cajero"] = SharedLocalDatabase.Str(p, "cajero", "");
+                        item["responsable"] = SharedLocalDatabase.Str(p, "responsable", "");
+                        item["concepto"] = SharedLocalDatabase.Str(p, "motivo", "Retiro de Caja");
+                        item["montoDeclarado"] = SharedLocalDatabase.Num(p, "monto");
+                        item["monto"] = SharedLocalDatabase.Num(p, "monto");
+                        item["montoConfirmado"] = null;
+                        item["modificadoPorTesoreria"] = false;
+                        item["estado"] = "PENDIENTE";
+                        item["createdAt"] = DateTime.UtcNow.ToString("o");
+                        list.Insert(0, item);
+                        if (list.Count > 250) list.RemoveRange(250, list.Count - 250);
+                    }
+                    return UpsertSistemaConfigRaw(KeyRetirosPendientes, _json.Serialize(list));
                 }
 
                 if (actionType == "RRHH_NOVEDAD")
@@ -1389,6 +1539,24 @@ namespace SistemaVentasPos
                     var r0 = rows[0] as Dictionary<string, object>;
                     string val = SharedLocalDatabase.Str(r0, "valor", "");
                     if (!string.IsNullOrWhiteSpace(val)) return _json.Deserialize<Dictionary<string, object>>(val);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public List<object> ReadSistemaConfigList(string clave)
+        {
+            try
+            {
+                string raw = HttpJson(MainSupabaseUrl + "/rest/v1/sistema_config?clave=eq." + Uri.EscapeDataString(clave) + "&select=valor", "GET", MainSupabaseKey, MainSupabaseKey, null, null, 7000);
+                if (string.IsNullOrWhiteSpace(raw)) return null;
+                var rows = _json.Deserialize<List<object>>(raw);
+                if (rows != null && rows.Count > 0)
+                {
+                    var r0 = rows[0] as Dictionary<string, object>;
+                    string val = SharedLocalDatabase.Str(r0, "valor", "");
+                    if (!string.IsNullOrWhiteSpace(val)) return _json.Deserialize<List<object>>(val);
                 }
             }
             catch { }

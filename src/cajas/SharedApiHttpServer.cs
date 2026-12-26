@@ -238,12 +238,16 @@ namespace SistemaVentasPos
                 {
                     var snap = _db.ReadDbSnapshot();
                     var arcaCfgPing = SharedLocalDatabase.GetDict(snap, "arcaConfig");
+                    var pcPing = _db.GetPcSettings();
+                    string defSucPing = SharedLocalDatabase.Str(pcPing, "sucursalDefault", "");
+                    bool arcaConfPing = SharedLocalDatabase.IsArcaConfigurada(snap, defSucPing);
                     int pendArca = CountPendingArcaInSnapshot(snap);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
                     r["revision"] = snap.ContainsKey("revision") ? snap["revision"] : 1;
                     r["updatedAt"] = snap.ContainsKey("updatedAt") ? snap["updatedAt"] : "";
-                    r["arcaOnline"] = IsArcaOnline(arcaCfgPing);
+                    r["arcaConfigurada"] = arcaConfPing;
+                    r["arcaOnline"] = arcaConfPing && IsArcaOnline(arcaCfgPing);
                     r["arcaColaPendientes"] = pendArca;
                     return r;
                 }
@@ -252,12 +256,16 @@ namespace SistemaVentasPos
                 {
                     var snap = _db.ReadDbSnapshot();
                     var arcaCfgBoot = SharedLocalDatabase.GetDict(snap, "arcaConfig");
+                    var pcBoot = _db.GetPcSettings();
+                    string defSucBoot = SharedLocalDatabase.Str(pcBoot, "sucursalDefault", "");
+                    bool arcaConfBoot = SharedLocalDatabase.IsArcaConfigurada(snap, defSucBoot);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
                     r["db"] = snap;
-                    r["pcSettings"] = _db.GetPcSettings();
+                    r["pcSettings"] = pcBoot;
                     r["printers"] = ThermalPrinterEngine.GetInstalledPrinters();
-                    r["arcaOnline"] = IsArcaOnline(arcaCfgBoot);
+                    r["arcaConfigurada"] = arcaConfBoot;
+                    r["arcaOnline"] = arcaConfBoot && IsArcaOnline(arcaCfgBoot);
                     r["arcaColaPendientes"] = CountPendingArcaInSnapshot(snap);
                     return r;
                 }
@@ -539,6 +547,10 @@ namespace SistemaVentasPos
             if (adminUser == null)
                 return ErrorResp("Se requiere clave PIN, Llavero o clave de ADMINISTRADOR del sistema para cambiar la sucursal asignada a esta PC.");
 
+            string targetSucName = GetSucursalName(snap, sucId);
+            if (SharedLocalDatabase.IsCentroReceptorName(targetSucName))
+                return ErrorResp(targetSucName + " es un centro receptor/producción y no puede asignarse como punto de venta al público.");
+
             var patch = new Dictionary<string, object>();
             patch["sucursalDefault"] = sucId;
             patch["cajaNumero"] = cajaNumero;
@@ -732,32 +744,44 @@ namespace SistemaVentasPos
                     mov["numero"] = nro;
                     mov["grupo"] = "RETIRO";
                     mov["afectaEfectivo"] = true;
+                    mov["estadoTesoreria"] = "PENDIENTE";
+                    mov["montoOriginal"] = monto;
+                    mov["montoConfirmado"] = null;
+                    mov["modificadoPorTesoreria"] = false;
 
-                    // Enlazar automáticamente con Tesorería Central
+                    // Enlazar como PENDIENTE POR RECIBIR en Tesorería Central (no suma hasta confirmación real)
                     var pend = SharedLocalDatabase.GetObjList(db, "tesoreriaRetirosPendientes");
                     var tp = new Dictionary<string, object>();
                     tp["id"] = "TP-" + nro;
                     tp["retiroSucursalId"] = retId;
+                    tp["turnoId"] = turnoId;
                     tp["numero"] = nro;
                     tp["sucursalId"] = sucId;
                     tp["sucursalNombre"] = sucNom;
+                    tp["cajaNumero"] = cajaNumero;
+                    tp["cajero"] = cajero;
                     tp["fecha"] = today;
                     tp["hora"] = hora;
+                    tp["montoDeclarado"] = monto;
                     tp["monto"] = monto;
+                    tp["montoConfirmado"] = null;
+                    tp["modificadoPorTesoreria"] = false;
                     tp["responsable"] = responsable;
-                    tp["observaciones"] = string.IsNullOrWhiteSpace(concepto) ? "Retiro de efectivo de sucursal" : concepto;
+                    tp["concepto"] = string.IsNullOrWhiteSpace(concepto) ? "Retiro de efectivo de sucursal" : concepto;
                     tp["estado"] = "PENDIENTE";
                     pend.Insert(0, tp);
 
                     SharedLocalDatabase.AddAudit(db, cajero, "RETIRO_CAJA", "Tesorería / POS",
-                        string.Format("Retiro #{0} en {1} por $ {2:N2} enviado a Tesorería", nro, sucNom, monto), null);
+                        string.Format("Retiro #{0} en {1} por $ {2:N2} enviado a Tesorería (pendiente de recepción)", nro, sucNom, monto), null);
 
                     cloudActionType = "RETIRO_TESORERIA";
                     cloudActionPayload = new Dictionary<string, object>
                     {
-                        { "fecha", today }, { "monto", monto },
+                        { "retiroSucursalId", retId }, { "turnoId", turnoId }, { "numero", nro },
+                        { "fecha", today }, { "hora", hora }, { "monto", monto },
                         { "motivo", "Retiro de Caja Sobre #" + nro + (string.IsNullOrWhiteSpace(concepto) ? "" : " — " + concepto) },
-                        { "sucursalNombre", sucNom }, { "responsable", responsable }, { "observaciones", "Cajero: " + cajero }
+                        { "sucursalId", sucId }, { "sucursalNombre", sucNom }, { "cajaNumero", cajaNumero },
+                        { "cajero", cajero }, { "responsable", responsable }
                     };
                 }
                 else if (tipo == "ADELANTO_EMPLEADO" || tipo == "MERCADERIA_EMPLEADO")
@@ -1028,6 +1052,10 @@ namespace SistemaVentasPos
 
                 if (tipoComp == "FACTURA_ARCA" || tipoComp == "FACTURA_A" || tipoComp == "FACTURA_B" || tipoComp == "FACTURA_C")
                 {
+                    if (!SharedLocalDatabase.IsArcaConfigurada(db, sucId))
+                    {
+                        return ErrorResp("La facturación fiscal ARCA aún no está configurada legalmente (falta certificado, clave privada o punto de venta fiscal para esta sucursal). Emita el comprobante como Presupuesto.");
+                    }
                     var arcaCfg = SharedLocalDatabase.GetDict(db, "arcaConfig");
                     string letra = (cliIva.IndexOf("Inscripto", StringComparison.OrdinalIgnoreCase) >= 0) ? "A" : "B";
                     if (SharedLocalDatabase.Str(arcaCfg, "condicionIva", "").IndexOf("Monotributo", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1977,6 +2005,10 @@ namespace SistemaVentasPos
         {
             return _db.Mutate(db =>
             {
+                if (!SharedLocalDatabase.Bool(body, "fromAdmin", false))
+                {
+                    return ErrorResp("Los pagos de Cuenta Corriente se registran únicamente desde el Panel Administrativo (módulo Cuentas Corrientes).");
+                }
                 string cliId = SharedLocalDatabase.Str(body, "clienteId", "");
                 double monto = SharedLocalDatabase.Num(body, "monto");
                 string metodo = SharedLocalDatabase.Str(body, "metodo", "EFECTIVO").ToUpperInvariant();
@@ -2331,14 +2363,80 @@ namespace SistemaVentasPos
                 string actor = SharedLocalDatabase.Str(body, "usuario", "Sucursal Destino");
                 string obsRec = SharedLocalDatabase.Str(body, "observacionesRecepcion", "");
                 string nowFull = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+
+                // Procesar diferencias de kilos/cantidades recibidas si la sucursal ajustó cantidades al recibir
+                var diffs = new List<string>();
+                if (body.ContainsKey("itemsRecibidos") && body["itemsRecibidos"] is IEnumerable && !(body["itemsRecibidos"] is string))
+                {
+                    var rawRecList = new List<object>();
+                    foreach (object rawObj in (IEnumerable)body["itemsRecibidos"])
+                    {
+                        var rd = rawObj as Dictionary<string, object>;
+                        if (rd == null) continue;
+                        var copy = new Dictionary<string, object>(rd);
+                        if (copy.ContainsKey("cantidadRecibida") && !copy.ContainsKey("cantidad"))
+                        {
+                            copy["cantidad"] = copy["cantidadRecibida"];
+                        }
+                        rawRecList.Add(copy);
+                    }
+                    double totRec, kgRec, unRec;
+                    var normRec = NormalizeInterpaseItems(rawRecList, out totRec, out kgRec, out unRec);
+                    if (normRec.Count > 0)
+                    {
+                        var envList = SharedLocalDatabase.GetObjList(it, "itemsEnviados");
+                        for (int i = 0; i < normRec.Count; i++)
+                        {
+                            var nr = normRec[i] as Dictionary<string, object>;
+                            var ev = (i < envList.Count) ? (envList[i] as Dictionary<string, object>) : null;
+                            if (nr != null && ev != null)
+                            {
+                                double cEnv = SharedLocalDatabase.Num3(ev, "cantidad");
+                                double cRec = SharedLocalDatabase.Num3(nr, "cantidad");
+                                double dif = Math.Round(cRec - cEnv, 3);
+                                nr["cantidadEnviada"] = cEnv;
+                                nr["diferencia"] = dif;
+                                if (Math.Abs(dif) > 0.0009)
+                                {
+                                    string uni = SharedLocalDatabase.Str(nr, "unidad", "KG");
+                                    diffs.Add(string.Format("{0}: enviado {1} {2} -> recibido {3} {2} ({4}{5} {2})",
+                                        SharedLocalDatabase.Str(nr, "nombre", ""),
+                                        cEnv.ToString("0.###", CultureInfo.InvariantCulture), uni,
+                                        cRec.ToString("0.###", CultureInfo.InvariantCulture),
+                                        dif > 0 ? "+" : "", dif.ToString("0.###", CultureInfo.InvariantCulture)));
+                                }
+                            }
+                        }
+                        it["itemsRecibidos"] = normRec;
+                        it["totalRecibido"] = totRec;
+                        it["totalKgRecibido"] = kgRec;
+                        it["tieneDiferenciaRecepcion"] = diffs.Count > 0;
+                        it["conDiferenciaRecepcion"] = diffs.Count > 0;
+                        if (diffs.Count > 0)
+                        {
+                            it["diferenciasRecepcion"] = string.Join(" | ", diffs.ToArray());
+                            var hist = SharedLocalDatabase.GetObjList(it, "historialModificaciones");
+                            var h = new Dictionary<string, object>();
+                            h["fecha"] = nowFull;
+                            h["accion"] = "RECEPCION_CON_DIFERENCIA";
+                            h["usuario"] = actor;
+                            h["motivo"] = string.IsNullOrWhiteSpace(obsRec) ? "Diferencia de pesaje/cantidad al recibir" : obsRec;
+                            h["resumenCambios"] = string.Join(" | ", diffs.ToArray());
+                            hist.Insert(0, h);
+                            if (string.IsNullOrWhiteSpace(obsRec)) obsRec = "Diferencia al recibir: " + string.Join("; ", diffs.ToArray());
+                            else obsRec = obsRec + " · " + string.Join("; ", diffs.ToArray());
+                        }
+                    }
+                }
+
                 it["estado"] = "RECIBIDO";
                 it["recibidoPor"] = actor;
                 it["horaRecepcion"] = nowFull;
                 it["fechaRecepcion"] = nowFull;
                 if (!string.IsNullOrEmpty(obsRec)) it["observacionesRecepcion"] = obsRec;
 
-                SharedLocalDatabase.AddAudit(db, actor, "RECEPCION_INTERPASE", "Interpases",
-                    "Confirmado " + id + " en " + it["destinoNombre"] + (string.IsNullOrEmpty(obsRec) ? "" : " · Obs: " + obsRec), null);
+                SharedLocalDatabase.AddAudit(db, actor, diffs.Count > 0 ? "RECEPCION_INTERPASE_DIFERENCIA" : "RECEPCION_INTERPASE", "Interpases",
+                    "Confirmado " + id + " en " + it["destinoNombre"] + (string.IsNullOrEmpty(obsRec) ? "" : " · " + obsRec), null);
 
                 if (_cloudSync != null)
                 {
@@ -2346,6 +2444,13 @@ namespace SistemaVentasPos
                     {
                         { "id", id }, { "usuario", actor }, { "observaciones", obsRec }
                     });
+                    if (diffs.Count > 0 && it.ContainsKey("itemsRecibidos"))
+                    {
+                        _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_EDITAR", new Dictionary<string, object>
+                        {
+                            { "id", id }, { "usuario", actor }, { "motivo", obsRec }, { "items", it["itemsRecibidos"] }
+                        });
+                    }
                 }
 
                 var r = new Dictionary<string, object>();
@@ -2733,8 +2838,25 @@ namespace SistemaVentasPos
                 {
                     arca[kv.Key] = kv.Value;
                 }
+
+                // Sincronizar puntos de venta fiscales en el listado de sucursales
+                if (arca.ContainsKey("puntosVentaPorSucursal") && arca["puntosVentaPorSucursal"] is Dictionary<string, object>)
+                {
+                    var pvs = (Dictionary<string, object>)arca["puntosVentaPorSucursal"];
+                    foreach (object o in SharedLocalDatabase.GetObjList(db, "sucursales"))
+                    {
+                        var s = o as Dictionary<string, object>;
+                        if (s == null) continue;
+                        string sid = SharedLocalDatabase.Str(s, "id", "");
+                        if (pvs.ContainsKey(sid))
+                        {
+                            s["puntoVentaArca"] = SharedLocalDatabase.IntVal(pvs, sid);
+                        }
+                    }
+                }
+
                 SharedLocalDatabase.AddAudit(db, "Administrador", "CONFIG_ARCA", "Facturación ARCA",
-                    "Actualizada configuración ARCA (" + SharedLocalDatabase.Str(arca, "modo", "HOMOLOGACION") + " · CUIT " + SharedLocalDatabase.Str(arca, "cuit", "") + ")", null);
+                    "Actualizada configuración ARCA (" + SharedLocalDatabase.Str(arca, "modo", "NO_CONFIGURADO") + " · CUIT " + SharedLocalDatabase.Str(arca, "cuit", "") + " · Habilitada: " + (SharedLocalDatabase.Bool(arca, "habilitadoFiscal", false) ? "Sí" : "No") + ")", null);
 
                 if (_cloudSync != null) _cloudSync.PushPosStateAsync(true, false, false, false, false);
                 var r = new Dictionary<string, object>();

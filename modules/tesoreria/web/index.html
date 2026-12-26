@@ -109,6 +109,36 @@
           <div class="text-sm font-bold text-emerald-700 tabular-nums">Total Ingresos: <span id="sec-tot-ing">$ 0,00</span></div>
         </div>
 
+        <!-- Sub-apartado 0: Retiros de Sucursales Pendientes por Recibir (NO suman a caja hasta confirmar) -->
+        <div id="pos-retiros-pend-box" class="hidden bg-white border border-amber-300 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <h3 class="text-xs font-bold uppercase tracking-wide text-amber-950">Retiros de Sucursales — Pendientes por Recibir</h3>
+              <span id="cnt-pos-retiros-pend" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-950">0</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="text-[11px] font-medium text-amber-900">No suma al saldo hasta confirmar recepción</span>
+              <span class="text-xs font-bold text-amber-950 tabular-nums">Declarado pendiente: <span id="sub-pos-retiros-pend">$ 0,00</span></span>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[700px]">
+              <thead class="bg-amber-50/40 border-b border-amber-200 text-amber-900 text-[11px] uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">Fecha / Hora</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Sucursal / Caja</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Cajero / Responsable</th>
+                  <th class="px-4 py-2.5 text-left font-semibold">Detalle / Sobre</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Declarado</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="pos-retiros-pend-tbody" class="divide-y divide-amber-100"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Sub-apartado 1: Retiros de Caja de Sucursales -->
         <div class="bg-white border border-blue-200 rounded-xl shadow-sm overflow-hidden">
           <div class="px-5 py-3 bg-blue-50/70 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
@@ -630,6 +660,45 @@
     </form>
   </div>
 
+  <!-- Modal Confirmar Recepción de Retiro de Sucursal -->
+  <div id="modal-pos-retiro" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <form onsubmit="confirmarRecepcionPosRetiro(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-amber-50 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Confirmar Recepción de Retiro</h3>
+          <p class="text-[11px] text-amber-900">Al confirmar, el monto real se suma a Tesorería y se sincroniza con la caja de origen.</p>
+        </div>
+        <button type="button" onclick="closePosRetiroModal()" class="p-1 rounded-lg text-slate-400 hover:bg-slate-200">✕</button>
+      </div>
+      <div class="p-6 space-y-3.5 text-xs">
+        <input type="hidden" id="pr-id" />
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
+          <div class="flex justify-between"><span class="text-slate-500">Sucursal / Caja:</span><strong id="pr-suc" class="text-slate-900"></strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">Cajero / Envía:</span><strong id="pr-cajero" class="text-slate-800"></strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">Detalle:</span><span id="pr-detalle" class="text-slate-700 text-right"></span></div>
+          <div class="flex justify-between border-t border-slate-200 pt-1.5 mt-1.5"><span class="font-semibold text-slate-600">Monto Declarado por Caja:</span><strong id="pr-declarado" class="text-sm font-bold text-slate-900 tabular-nums"></strong></div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Monto Real Recibido ($) *</label>
+          <input type="number" step="0.01" min="0" id="pr-monto-real" required oninput="updatePosRetiroDiff()" class="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold text-base tabular-nums focus:border-blue-600 outline-none" />
+          <div id="pr-diff-alert" class="hidden mt-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 font-semibold text-[11px]"></div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Recibido por (Tesorería)</label>
+          <input type="text" id="pr-recibido-por" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Observación (ej: diferencia de billetes)</label>
+          <input type="text" id="pr-obs" placeholder="Opcional" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closePosRetiroModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white">Confirmar Recibido</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Área Imprimible A4 -->
   <div id="print-area" class="hidden p-8 bg-white text-slate-900"></div>
 
@@ -664,6 +733,8 @@
     let histFiltered = [];
     let histInitialized = false;
     let allPendientes = [];
+    let posRetirosPendientes = [];
+    let posRetiroActive = null;
     let frigoClients = [];
     let mayClients = [];
     let carteraChecks = [];
@@ -746,15 +817,23 @@
     }
 
     async function loadAll() {
-      const [movR, cieR, pendR, fcR, mcR, attIds] = await Promise.all([
+      const [movR, cieR, pendR, fcR, mcR, posRetR, attIds] = await Promise.all([
         sb.from('tesoreria_movimientos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
         sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('clients').select('id,name').eq('is_active', true).order('name'),
         sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre'),
+        sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_retiros_pendientes').maybeSingle(),
         window.SuiteAttachments ? window.SuiteAttachments.listIds('tesoreria') : Promise.resolve([])
       ]);
       tesoreriaAdjuntosSet = new Set(Array.isArray(attIds) ? attIds : []);
+      posRetirosPendientes = [];
+      if (posRetR && posRetR.data && posRetR.data.valor) {
+        try {
+          const parsed = JSON.parse(posRetR.data.valor);
+          if (Array.isArray(parsed)) posRetirosPendientes = parsed;
+        } catch {}
+      }
       if (window.SuiteMaster) {
         sucursales = await window.SuiteMaster.getBranches(sb);
         sharedExpenseTypes = await window.SuiteMaster.getExpenseTypes(sb);
@@ -853,6 +932,30 @@
       document.getElementById('cnt-cheques').textContent = cheques.length;
       document.getElementById('sub-chq-propios').textContent = fmtMoney(fChqProp);
       document.getElementById('sub-chq-terceros').textContent = fmtMoney(fChqTerc);
+
+      // Retiros de sucursales pendientes por recibir (NO suman al saldo hasta confirmar)
+      const pendPos = (posRetirosPendientes || []).filter(r => String(r.estado || 'PENDIENTE').toUpperCase() === 'PENDIENTE');
+      const pendBox = document.getElementById('pos-retiros-pend-box');
+      if (pendBox) {
+        pendBox.classList.toggle('hidden', pendPos.length === 0);
+        const totPendPos = pendPos.reduce((a, b) => a + Number(b.montoDeclarado != null ? b.montoDeclarado : (b.monto || 0)), 0);
+        document.getElementById('cnt-pos-retiros-pend').textContent = pendPos.length;
+        document.getElementById('sub-pos-retiros-pend').textContent = fmtMoney(totPendPos);
+        document.getElementById('pos-retiros-pend-tbody').innerHTML = pendPos.map(r => {
+          const decl = Number(r.montoDeclarado != null ? r.montoDeclarado : (r.monto || 0));
+          return `
+            <tr class="hover:bg-amber-50/50">
+              <td class="px-4 py-2.5 whitespace-nowrap text-slate-600">${esc(r.fecha || '')} <span class="text-slate-400">${esc(r.hora || '')}</span></td>
+              <td class="px-4 py-2.5"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-950 border border-amber-300 whitespace-nowrap">${esc(r.sucursalNombre || r.sucursalId || 'Sucursal')}</span> <span class="text-[11px] text-slate-500">${esc(r.cajaNumero || '')}</span></td>
+              <td class="px-4 py-2.5 font-semibold text-slate-800">${esc(r.cajero || r.responsable || '-')}</td>
+              <td class="px-4 py-2.5 text-slate-600">${esc(r.motivo || ('Sobre #' + (r.numero || '')))}</td>
+              <td class="px-4 py-2.5 text-right font-bold text-amber-900 tabular-nums whitespace-nowrap">${fmtMoney(decl)}</td>
+              <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                <button data-edit-only="true" onclick="openPosRetiroModal('${esc(r.id || r.retiroSucursalId)}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">Confirmar Recibido</button>
+              </td>
+            </tr>`;
+        }).join('');
+      }
 
       // Tabla Retiros de Caja
       document.getElementById('retiros-tbody').innerHTML = retiros.length
@@ -1615,6 +1718,135 @@
       if (!confirm('¿Anular este movimiento de caja?')) return;
       await sb.from('tesoreria_movimientos').update({ anulado: true }).eq('id', id);
       if (window.SuiteAudit) window.SuiteAudit.log('Tesorería', 'ANULACIÓN', `Movimiento ${id.slice(0,8)}`, 'Anulación de movimiento en caja abierta');
+      await loadAll();
+    }
+
+    // === CONFIRMACIÓN DE RETIROS DE SUCURSALES PENDIENTES ===
+    function openPosRetiroModal(retId) {
+      const item = (posRetirosPendientes || []).find(r => String(r.id || r.retiroSucursalId) === String(retId));
+      if (!item) return;
+      posRetiroActive = item;
+      const decl = Number(item.montoDeclarado != null ? item.montoDeclarado : (item.monto || 0));
+      document.getElementById('pr-id').value = String(item.id || item.retiroSucursalId);
+      document.getElementById('pr-suc').textContent = `${item.sucursalNombre || item.sucursalId || 'Sucursal'} (${item.cajaNumero || 'Caja 01'})`;
+      document.getElementById('pr-cajero').textContent = item.cajero || item.responsable || '-';
+      document.getElementById('pr-detalle').textContent = item.motivo || ('Sobre #' + (item.numero || ''));
+      document.getElementById('pr-declarado').textContent = fmtMoney(decl);
+      document.getElementById('pr-monto-real').value = decl.toFixed(2);
+      document.getElementById('pr-recibido-por').value = window.SuiteContext ? window.SuiteContext.getUserName() : 'Tesorería';
+      document.getElementById('pr-obs').value = '';
+      updatePosRetiroDiff();
+      document.getElementById('modal-pos-retiro').classList.remove('hidden');
+    }
+
+    function closePosRetiroModal() {
+      posRetiroActive = null;
+      document.getElementById('modal-pos-retiro').classList.add('hidden');
+    }
+
+    function updatePosRetiroDiff() {
+      if (!posRetiroActive) return;
+      const decl = Number(posRetiroActive.montoDeclarado != null ? posRetiroActive.montoDeclarado : (posRetiroActive.monto || 0));
+      const real = Number(document.getElementById('pr-monto-real').value || 0);
+      const diff = Number((real - decl).toFixed(2));
+      const box = document.getElementById('pr-diff-alert');
+      if (Math.abs(diff) > 0.009) {
+        box.classList.remove('hidden');
+        box.textContent = `Diferencia de ${fmtMoney(diff)}: al confirmar se actualizará automáticamente en la caja de origen como "Modificado por Tesorería" (${fmtMoney(decl)} → ${fmtMoney(real)}).`;
+      } else {
+        box.classList.add('hidden');
+      }
+    }
+
+    async function confirmarRecepcionPosRetiro(e) {
+      e.preventDefault();
+      if (!posRetiroActive) return;
+      const item = posRetiroActive;
+      const decl = Number(item.montoDeclarado != null ? item.montoDeclarado : (item.monto || 0));
+      const montoReal = Number(document.getElementById('pr-monto-real').value || 0);
+      if (isNaN(montoReal) || montoReal < 0) { alert('Ingrese un monto real válido.'); return; }
+      const recibidoPor = document.getElementById('pr-recibido-por').value.trim() || 'Tesorería';
+      const obs = document.getElementById('pr-obs').value.trim();
+      const modificado = Math.abs(montoReal - decl) > 0.009;
+      const fechaHoy = todayISO();
+
+      const obsParts = [
+        item.cajaNumero ? `Caja: ${item.cajaNumero}` : '',
+        modificado ? `Modificado por Tesorería (Declarado: ${fmtMoney(decl)} → Recibido: ${fmtMoney(montoReal)})` : 'Recibido conforme',
+        obs
+      ].filter(Boolean);
+
+      // 1. Recién ahora se registra el ingreso en Tesorería
+      const { data: mov, error } = await sb.from('tesoreria_movimientos').insert({
+        fecha: fechaHoy,
+        tipo: 'ingreso',
+        categoria: 'retiro_caja',
+        medio_pago: 'efectivo',
+        monto: montoReal,
+        motivo: item.motivo || (`Retiro de Caja Sobre #${item.numero || ''}`),
+        comprobante_ref: item.sucursalNombre || item.sucursalId || 'Sucursal',
+        responsable: item.cajero || item.responsable || recibidoPor,
+        observaciones: obsParts.join(' · ')
+      }).select().single();
+
+      if (error) { alert('Error al registrar el ingreso en Tesorería: ' + error.message); return; }
+
+      // 2. Actualizar registro en sistema_config (pos_cajas_retiros_pendientes) para que la caja del cajero se actualice sola
+      try {
+        const { data: freshRow } = await sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_retiros_pendientes').maybeSingle();
+        let list = [];
+        if (freshRow && freshRow.valor) {
+          const parsed = JSON.parse(freshRow.valor);
+          if (Array.isArray(parsed)) list = parsed;
+        }
+        const keyId = String(item.id || item.retiroSucursalId);
+        let updated = false;
+        list = list.map(r => {
+          if (String(r.id || r.retiroSucursalId) === keyId) {
+            updated = true;
+            return Object.assign({}, r, {
+              estado: 'RECIBIDO',
+              montoDeclarado: decl,
+              montoConfirmado: montoReal,
+              monto: montoReal,
+              modificadoPorTesoreria: modificado,
+              confirmadoPor: recibidoPor,
+              confirmadoFecha: new Date().toLocaleString('es-AR'),
+              observacionTesoreria: obs,
+              tesoreriaMovId: mov ? mov.id : null
+            });
+          }
+          return r;
+        });
+        if (!updated) {
+          list.unshift(Object.assign({}, item, {
+            estado: 'RECIBIDO',
+            montoDeclarado: decl,
+            montoConfirmado: montoReal,
+            monto: montoReal,
+            modificadoPorTesoreria: modificado,
+            confirmadoPor: recibidoPor,
+            confirmadoFecha: new Date().toLocaleString('es-AR'),
+            observacionTesoreria: obs,
+            tesoreriaMovId: mov ? mov.id : null
+          }));
+        }
+        await sb.from('sistema_config').upsert({
+          clave: 'pos_cajas_retiros_pendientes',
+          valor: JSON.stringify(list.slice(0, 400)),
+          updated_at: new Date().toISOString()
+        });
+      } catch (err) {
+        console.error('Error actualizando pos_cajas_retiros_pendientes:', err);
+      }
+
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log('Tesorería', 'RETIRO_RECIBIDO', `${item.sucursalNombre || 'Sucursal'} · Sobre #${item.numero || ''}`,
+          modificado
+            ? `Modificado por Tesorería: declarado ${fmtMoney(decl)} → recibido ${fmtMoney(montoReal)} (${recibidoPor})`
+            : `Recibido conforme: ${fmtMoney(montoReal)} (${recibidoPor})`);
+      }
+      closePosRetiroModal();
       await loadAll();
     }
 

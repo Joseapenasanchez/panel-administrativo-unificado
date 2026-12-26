@@ -159,6 +159,34 @@ namespace SistemaVentasPos
     {
         private static readonly CultureInfo ArCulture = new CultureInfo("es-AR");
 
+        private static Image TryLoadCompanyLogo()
+        {
+            try
+            {
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                string[] candidates = new string[]
+                {
+                    System.IO.Path.Combine(baseDir, "web", "logo-crop.png"),
+                    System.IO.Path.Combine(baseDir, "modules", "cajas", "web", "logo-crop.png"),
+                    System.IO.Path.Combine(baseDir, "web-pos", "logo-crop.png"),
+                    System.IO.Path.Combine(baseDir, "logo-crop.png")
+                };
+                foreach (string c in candidates)
+                {
+                    if (System.IO.File.Exists(c))
+                    {
+                        byte[] bytes = System.IO.File.ReadAllBytes(c);
+                        using (var ms = new System.IO.MemoryStream(bytes))
+                        {
+                            return Image.FromStream(ms);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public static List<string> GetInstalledPrinters()
         {
             var list = new List<string>();
@@ -336,6 +364,22 @@ namespace SistemaVentasPos
             string titulo = Str(p, "titulo", "");
             string docLetra = Str(p, "docLetra", "");
             string docCodigo = Str(p, "docCodigo", "");
+
+            // Logo oficial de la empresa en la parte superior del ticket / factura
+            using (Image logoImg = TryLoadCompanyLogo())
+            {
+                if (logoImg != null && logoImg.Width > 0 && logoImg.Height > 0)
+                {
+                    float maxLogoW = w * 0.62f;
+                    float maxLogoH = 54f;
+                    float scale = Math.Min(maxLogoW / logoImg.Width, maxLogoH / logoImg.Height);
+                    float drawW = logoImg.Width * scale;
+                    float drawH = logoImg.Height * scale;
+                    float lx = pad + (w - drawW) / 2f;
+                    g.DrawImage(logoImg, lx, y, drawW, drawH);
+                    y += drawH + 5f;
+                }
+            }
 
             // Si es Factura / Nota de Crédito Fiscal ARCA, dibujar recuadro reglamentario de Letra [A / B / C]
             if (!string.IsNullOrWhiteSpace(docLetra))
@@ -595,11 +639,22 @@ namespace SistemaVentasPos
                     StringFormat sfRight = new StringFormat { Alignment = StringAlignment.Far };
                     StringFormat sfCenter = new StringFormat { Alignment = StringAlignment.Center };
 
-                    g.FillRectangle(brRed, x, y, w, 6f);
-                    y += 12f;
-                    g.DrawString(Str(p, "empresa", "MIGNANI — CARNES PREMIADAS"), fH1, Brushes.Black, x, y);
-                    g.DrawString(Str(p, "banner", "PLANILLA DE CIERRE DE CAJA"), fH2, brRed, new RectangleF(x, y + 3f, w, 24f), sfRight);
-                    y += 28f;
+                    g.FillRectangle(brRed, x, y, w, 5f);
+                    y += 10f;
+                    float titleOffsetX = x;
+                    using (Image logoA4 = TryLoadCompanyLogo())
+                    {
+                        if (logoA4 != null && logoA4.Width > 0 && logoA4.Height > 0)
+                        {
+                            float lh = 38f;
+                            float lw = lh * ((float)logoA4.Width / (float)logoA4.Height);
+                            g.DrawImage(logoA4, x, y, lw, lh);
+                            titleOffsetX = x + lw + 12f;
+                        }
+                    }
+                    g.DrawString(Str(p, "empresa", "MIGNANI — CARNES PREMIADAS"), fH1, Brushes.Black, titleOffsetX, y + 4f);
+                    g.DrawString(Str(p, "banner", "PLANILLA DE CIERRE DE CAJA"), fH2, brRed, new RectangleF(x, y + 6f, w, 24f), sfRight);
+                    y += 42f;
 
                     foreach (string ml in GetStrList(p, "metaLines"))
                     {
@@ -652,39 +707,137 @@ namespace SistemaVentasPos
         }
 
         /// <summary>
-        /// Imprime etiquetas de góndola individuales en la comandera térmica (80mm o 58mm).
-        /// Los carteles de oferta/promoción salen de 75 mm exactos de alto (295 centésimas de pulgada)
-        /// con diseño de alto impacto visual para llamar la atención en góndola o mostrador.
+        /// Imprime carteles de oferta y etiquetas de góndola en la impresora térmica.
+        /// Los carteles de oferta se imprimen en formato apaisado panorámico (15 cm de largo x 7,5 cm de alto)
+        /// aprovechando los 75 mm útiles del rollo como altura y 150 mm de avance como largo total.
         /// </summary>
         private static void PrintPhysicalGondolaLabels(Dictionary<string, object> payload, string printerName, string paperFormat, bool escPosCut)
         {
             var labels = GetDictList(payload, "labels");
             if (labels.Count == 0) return;
 
-            int widthHundredths = (paperFormat == "58MM") ? 215 : 305;
+            int rollWidthHundredths = (paperFormat == "58MM") ? 215 : 305;
 
             foreach (var lbl in labels)
             {
                 var currentLbl = lbl;
                 bool esPromo = Bool(currentLbl, "esPromo") || !string.IsNullOrWhiteSpace(Str(currentLbl, "promoCondicion", "")) || !string.IsNullOrWhiteSpace(Str(currentLbl, "promoTexto", ""));
-                // Cartel de oferta: 75 mm exactos de alto (75 / 25.4 * 100 = 295). Etiqueta estándar: ~55 mm (215).
-                int labelHeightHundredths = esPromo ? 295 : 215;
+                // Cartel de oferta panorámico: rollo 75mm alto x 150mm largo (150 / 25.4 * 100 = 590). Etiqueta simple: 55mm.
+                int feedLengthHundredths = esPromo ? 590 : 215;
 
                 using (PrintDocument pd = new PrintDocument())
                 {
                     pd.PrinterSettings.PrinterName = printerName;
-                    pd.DefaultPageSettings.PaperSize = new PaperSize(esPromo ? "GondolaOferta75mm" : "GondolaLabel", widthHundredths, labelHeightHundredths);
+                    pd.DefaultPageSettings.PaperSize = new PaperSize(esPromo ? "CartelOferta" : "EtiquetaGondola", rollWidthHundredths, feedLengthHundredths);
                     pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
                     pd.PrintController = new StandardPrintController();
                     pd.PrintPage += (s, e) =>
                     {
                         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                        RenderSingleGondolaLabel(e.Graphics, widthHundredths - 10f, currentLbl, esPromo);
+                        if (esPromo)
+                        {
+                            // Rotar 90° para usar los 75mm del rollo como ALTO y los 150mm de largo como ANCHO horizontal
+                            GraphicsState st = e.Graphics.Save();
+                            e.Graphics.TranslateTransform(rollWidthHundredths - 4f, 4f);
+                            e.Graphics.RotateTransform(90f);
+                            RenderLandscapePromoSign(e.Graphics, feedLengthHundredths - 12f, rollWidthHundredths - 12f, currentLbl);
+                            e.Graphics.Restore(st);
+                        }
+                        else
+                        {
+                            RenderSingleGondolaLabel(e.Graphics, rollWidthHundredths - 10f, currentLbl, false);
+                        }
                         e.HasMorePages = false;
                     };
                     pd.Print();
                 }
                 if (escPosCut) RawEscPosHelper.SendCut(printerName);
+            }
+        }
+
+        private static void RenderLandscapePromoSign(Graphics g, float w, float h, Dictionary<string, object> lbl)
+        {
+            // w ≈ 578 (15 cm largo), h ≈ 293 (7,5 cm alto)
+            float pad = 4f;
+            float bw = w - pad * 2f;
+            float bh = h - pad * 2f;
+            Pen penOuter = new Pen(Color.Black, 3.5f);
+            Pen penInner = new Pen(Color.Black, 1.5f);
+            StringFormat sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            StringFormat sfLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
+
+            string nombre = Str(lbl, "nombre", "ARTICULO").ToUpperInvariant();
+            string ci = Str(lbl, "codigoInterno", "");
+            string cb = Str(lbl, "codigoBarras", ci);
+            if (string.IsNullOrWhiteSpace(cb)) cb = ci;
+            double precio = Num(lbl, "precio");
+            double precioNormal = Num(lbl, "precioNormal");
+            string unidad = Str(lbl, "unidad", "UN").ToUpperInvariant();
+            string uTxt = (unidad == "KG") ? "KG" : "UN";
+            string promoTitulo = Str(lbl, "promoTitulo", "OFERTA").ToUpperInvariant();
+            string promoCondicion = Str(lbl, "promoCondicion", Str(lbl, "promoTexto", "")).ToUpperInvariant();
+            string promoDestacado = Str(lbl, "promoDestacado", "");
+
+            g.DrawRectangle(penOuter, pad, pad, bw, bh);
+            g.DrawRectangle(penInner, pad + 4f, pad + 4f, bw - 8f, bh - 8f);
+
+            // Banda superior negra de impacto
+            float topBarH = 42f;
+            g.FillRectangle(Brushes.Black, pad + 4f, pad + 4f, bw - 8f, topBarH);
+            using (Font fTop = new Font("Arial", 16f, FontStyle.Bold))
+            {
+                g.DrawString("MIGNANI  ·  " + promoTitulo, fTop, Brushes.White, new RectangleF(pad + 10f, pad + 4f, bw - 20f, topBarH), sfCenter);
+            }
+
+            // Contenido dividido: Izquierda (Producto + Condición + Precio regular) | Derecha (Precio Gigante + Código)
+            float bodyY = pad + 4f + topBarH + 8f;
+            float bodyH = bh - topBarH - 22f;
+            float leftW = bw * 0.50f;
+            float rightX = pad + 12f + leftW + 10f;
+            float rightW = bw - leftW - 30f;
+
+            // Producto grande a la izquierda
+            using (Font fProd = new Font("Arial", nombre.Length > 26 ? 15f : 18.5f, FontStyle.Bold))
+            {
+                g.DrawString(nombre, fProd, Brushes.Black, new RectangleF(pad + 14f, bodyY, leftW - 8f, 76f), sfLeft);
+            }
+
+            // Condición recuadrada ("LLEVANDO 3 KG O MÁS", etc.)
+            if (!string.IsNullOrWhiteSpace(promoCondicion))
+            {
+                float condY = bodyY + 84f;
+                g.FillRectangle(new SolidBrush(Color.FromArgb(232, 232, 232)), pad + 14f, condY, leftW - 14f, 40f);
+                g.DrawRectangle(penInner, pad + 14f, condY, leftW - 14f, 40f);
+                using (Font fCond = new Font("Arial", 12.5f, FontStyle.Bold))
+                {
+                    g.DrawString(promoCondicion, fCond, Brushes.Black, new RectangleF(pad + 16f, condY, leftW - 18f, 40f), sfCenter);
+                }
+            }
+
+            // Precio regular debajo (sin textos de "ahorro por kilo")
+            if (precioNormal > 0 && Math.Abs(precioNormal - precio) > 0.01)
+            {
+                using (Font fReg = new Font("Arial", 12f, FontStyle.Bold))
+                {
+                    g.DrawString(string.Format("Precio regular: {0} /{1}", FmtMoney(precioNormal), uTxt), fReg, Brushes.Black, new RectangleF(pad + 14f, bodyY + 134f, leftW - 8f, 28f), sfLeft);
+                }
+            }
+
+            // Separador vertical sutil
+            g.DrawLine(new Pen(Color.Black, 1.2f), rightX - 6f, bodyY + 4f, rightX - 6f, bodyY + bodyH - 4f);
+
+            // Precio promocional GIGANTE a la derecha
+            string bigCenter = !string.IsNullOrWhiteSpace(promoDestacado) ? promoDestacado : (FmtMoney(precio) + " /" + uTxt);
+            float giantSz = bigCenter.Length > 15 ? 24f : (bigCenter.Length > 12 ? 28f : 33f);
+            using (Font fGiant = new Font("Arial", giantSz, FontStyle.Bold))
+            {
+                g.DrawString(bigCenter, fGiant, Brushes.Black, new RectangleF(rightX, bodyY + 10f, rightW, 96f), sfCenter);
+            }
+
+            // Código de barras limpio debajo del precio
+            if (!string.IsNullOrWhiteSpace(cb))
+            {
+                Code128BarcodeDrawer.DrawBarcode(g, cb, rightX + 8f, bodyY + 114f, rightW - 16f, 34f);
             }
         }
 

@@ -364,6 +364,54 @@ namespace SistemaVentasPos
             return next;
         }
 
+        public static bool IsCentroReceptorName(string nombre)
+        {
+            if (string.IsNullOrWhiteSpace(nombre)) return false;
+            string k = nombre.Trim().ToLowerInvariant()
+                .Replace("á", "a").Replace("é", "e").Replace("í", "i")
+                .Replace("ó", "o").Replace("ú", "u").Replace("ñ", "n");
+            return k.Contains("casa central")
+                || k.Contains("cocina")
+                || k.Contains("decomiso")
+                || k.Contains("frigorifico")
+                || k.Contains("produccion")
+                || k.Contains("planta");
+        }
+
+        public static bool IsArcaConfigurada(Dictionary<string, object> db, string sucursalId)
+        {
+            if (db == null) return false;
+            var arca = GetDict(db, "arcaConfig");
+            if (!Bool(arca, "habilitadoFiscal", false)) return false;
+            string modo = Str(arca, "modo", "NO_CONFIGURADO").ToUpperInvariant();
+            if (modo != "HOMOLOGACION" && modo != "PRODUCCION") return false;
+            string cuit = Str(arca, "cuit", "").Replace("-", "").Trim();
+            if (cuit.Length != 11) return false;
+            string cert = Str(arca, "certificadoRuta", Str(arca, "certificadoAlias", "")).Trim();
+            if (string.IsNullOrEmpty(cert)) return false;
+            if (!Bool(arca, "clavePrivadaCargada", false)) return false;
+
+            if (!string.IsNullOrEmpty(sucursalId))
+            {
+                var pvs = GetDict(arca, "puntosVentaPorSucursal");
+                int pv = IntVal(pvs, sucursalId);
+                if (pv <= 0)
+                {
+                    foreach (object o in GetObjList(db, "sucursales"))
+                    {
+                        var s = o as Dictionary<string, object>;
+                        if (s != null && Str(s, "id", "") == sucursalId)
+                        {
+                            pv = IntVal(s, "puntoVentaArca");
+                            break;
+                        }
+                    }
+                }
+                if (pv <= 0) return false;
+            }
+            return true;
+        }
+
         // ==================== SEED INITIAL DATABASE ====================
         private Dictionary<string, object> BuildInitialDatabase(bool includeDemoDayMovements)
         {
@@ -385,19 +433,23 @@ namespace SistemaVentasPos
             seqs["interpase"] = 900;
             db["secuencias"] = seqs;
 
-            // Configuración ARCA
+            // Configuración ARCA (deshabilitada legalmente hasta cargar certificado, clave privada y punto de venta fiscal)
             var arca = new Dictionary<string, object>();
-            arca["modo"] = "HOMOLOGACION";
+            arca["modo"] = "NO_CONFIGURADO";
+            arca["habilitadoFiscal"] = false;
             arca["razonSocial"] = "CARNES MIGNANI S.R.L.";
             arca["nombreFantasia"] = "MIGNANI — Carnes Premiadas";
-            arca["cuit"] = "30-71654321-9";
+            arca["cuit"] = "";
             arca["condicionIva"] = "IVA Responsable Inscripto";
-            arca["ingresosBrutos"] = "901-284719-3";
-            arca["inicioActividades"] = "01/03/2021";
-            arca["domicilioFiscal"] = "Av. San Martín 1450, Buenos Aires";
-            arca["certificadoAlias"] = "homologacion_wsfe_2026.crt";
-            arca["clavePrivadaCargada"] = true;
+            arca["ingresosBrutos"] = "";
+            arca["inicioActividades"] = "";
+            arca["domicilioFiscal"] = "";
+            arca["certificadoAlias"] = "";
+            arca["certificadoRuta"] = "";
+            arca["clavePrivadaRuta"] = "";
+            arca["clavePrivadaCargada"] = false;
             arca["simularSinConexion"] = false;
+            arca["puntosVentaPorSucursal"] = new Dictionary<string, object>();
             db["arcaConfig"] = arca;
 
             // Sucursales

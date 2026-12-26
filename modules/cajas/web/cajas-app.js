@@ -1,11 +1,22 @@
 // ============================================================================
-// MIGNANI — Módulo Administrativo "Cajas y Punto de Venta" (Panel Unificado)
-// Monitor en tiempo real de cajas abiertas/cerradas, Arqueadora, Cajeros y Faltantes,
-// Artículos con precios por sucursal, Promociones automáticas y Carteles Góndola 75mm.
+// Módulo Administrativo "Cajas y Control de Sucursales" — Panel Unificado
+// Diseño alineado al sistema administrativo (slate-50 / rounded-xl / Inter).
 // ============================================================================
 (function () {
   const fmtAr = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const SECTORES = ['Carne', 'Fiambre', 'Verduras', 'Panadería', 'Almacén'];
+
+  function normalizeCenterKey(s) {
+    return String(s || '').trim().toLowerCase()
+      .replace(/á/g, 'a').replace(/é/g, 'e').replace(/í/g, 'i')
+      .replace(/ó/g, 'o').replace(/ú/g, 'u').replace(/ñ/g, 'n');
+  }
+
+  function isCentroReceptorName(nombre) {
+    const k = normalizeCenterKey(nombre);
+    return k.includes('casa central') || k.includes('cocina') || k.includes('decomiso')
+      || k.includes('frigorifico') || k.includes('produccion') || k.includes('planta');
+  }
 
   window.CajasApp = {
     db: null,
@@ -20,13 +31,25 @@
     cajasFilter: 'TODAS',
     cajasSucFilter: 'TODAS',
     cajasCajeroFilter: '',
+    ventasSucFilter: 'TODAS',
+    ventasFechaFilter: 'HOY',
+    ventasCanalFilter: 'TODOS',
+    ventasSearch: '',
     secTab: 'auditoria',
-    arcaOnline: true,
+    arcaConfigurada: false,
+    arcaOnline: false,
     arcaColaPendientes: 0,
     cloudOnline: true,
     currentA4Payload: null,
 
+    todayISO() { return new Date().toISOString().slice(0, 10); },
     fmtMoney(n) { return '$ ' + fmtAr.format(Number(n) || 0); },
+    fmtQty(q, u) {
+      const n = Number(q) || 0;
+      return u === 'KG'
+        ? new Intl.NumberFormat('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(n)
+        : String(Math.round(n * 100) / 100);
+    },
     esc(s) {
       return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -42,10 +65,10 @@
       const box = document.getElementById('adm-toast');
       if (!box) return;
       const el = document.createElement('div');
-      el.className = `px-4 py-2.5 rounded shadow-xl text-xs font-bold border-l-4 ${ok ? 'bg-zinc-900 border-emerald-500 text-white' : 'bg-red-800 border-white text-white'}`;
+      el.className = `px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold border ${ok ? 'bg-slate-900 border-slate-700 text-white' : 'bg-rose-600 border-rose-700 text-white'}`;
       el.textContent = msg;
       box.appendChild(el);
-      setTimeout(() => el.remove(), 2700);
+      setTimeout(() => el.remove(), 2800);
     },
 
     async api(path, body = null) {
@@ -72,10 +95,20 @@
         await this.api('/api/cloud/sync-now', {});
         await this.reload();
         this.render();
-        this.toast('Datos de cajas y sucursales sincronizados con la base unificada');
+        this.toast('Datos de cajas y sucursales sincronizados');
       } catch (err) {
         this.toast(err.message, false);
       }
+    },
+
+    getRetailBranches() {
+      return ((this.db && this.db.sucursales) || []).filter(s =>
+        s && s.activa !== false
+        && !s.esProduccion
+        && !s.esCentroReceptor
+        && s.esSucursalVenta !== false
+        && !isCentroReceptorName(s.nombre)
+      );
     },
 
     getPendingArqueosCount() {
@@ -109,24 +142,32 @@
 
       const cloudPill = document.getElementById('cajas-cloud-pill');
       if (cloudPill) {
-        cloudPill.textContent = this.cloudOnline ? 'BD Unificada Activa' : 'Modo Local';
+        cloudPill.textContent = this.cloudOnline ? 'Base unificada activa' : 'Modo local';
         cloudPill.className = this.cloudOnline
-          ? 'px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300 text-[10px] font-bold uppercase'
-          : 'px-2 py-0.5 rounded bg-amber-400 text-black text-[10px] font-bold uppercase';
+          ? 'px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold'
+          : 'px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-semibold';
       }
 
-      ['cajas', 'articulos', 'seguridad'].forEach(id => {
+      ['cajas', 'ventas', 'articulos', 'seguridad'].forEach(id => {
         const btn = document.getElementById('tab-btn-' + id);
         if (!btn) return;
         const active = this.currentMod === id;
-        btn.className = `px-3 py-1.5 rounded text-xs font-bold cursor-pointer flex items-center gap-1.5 ${active ? 'btn-mignani' : 'text-zinc-300 hover:bg-zinc-800 hover:text-white'}`;
+        btn.className = active
+          ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white inline-flex items-center gap-1.5 cursor-pointer'
+          : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5 cursor-pointer';
       });
     },
 
     async poll() {
       try {
         const p = await this.api('/api/ping');
-        if (p.revision && p.revision !== this.revision) {
+        const newConf = p.arcaConfigurada === true;
+        const newOnline = p.arcaOnline === true;
+        const newPend = Number(p.arcaColaPendientes) || 0;
+        const revChanged = (p.revision && p.revision !== this.revision)
+          || newConf !== this.arcaConfigurada || newOnline !== this.arcaOnline || newPend !== this.arcaColaPendientes;
+
+        if (revChanged) {
           const activeEl = document.activeElement;
           const activeTag = activeEl ? activeEl.tagName : '';
           const modalOpen = !document.getElementById('adm-modal-overlay').classList.contains('hidden');
@@ -134,7 +175,13 @@
           const typingInput = (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT');
           await this.reload();
           if (!modalOpen && !a4Open && !typingInput) {
-            this.render();
+            if (this.currentMod === 'ventas' && document.getElementById('ventas-suc-tbody')) {
+              this.paintVentasSucursalBody();
+            } else if (this.currentMod === 'articulos' && this.artTab === 'matriz' && document.getElementById('adm-art-tbody')) {
+              this.paintArticulosTableBody();
+            } else {
+              this.render();
+            }
           }
         }
       } catch (e) {}
@@ -146,7 +193,8 @@
       this.pcSettings = boot.pcSettings || {};
       this.printers = boot.printers || ['SIMULADOR_VIRTUAL'];
       this.revision = boot.db.revision || 1;
-      this.arcaOnline = boot.arcaOnline !== false;
+      this.arcaConfigurada = boot.arcaConfigurada === true;
+      this.arcaOnline = boot.arcaOnline === true;
       this.arcaColaPendientes = Number(boot.arcaColaPendientes) || 0;
       this.cloudOnline = boot.cloudOnline !== false;
       if (!this.artLabelSucId) {
@@ -159,7 +207,7 @@
     openModal(title, html, maxW = 'max-w-xl') {
       document.getElementById('adm-modal-title').textContent = title;
       document.getElementById('adm-modal-body').innerHTML = html;
-      document.getElementById('adm-modal-card').className = `w-full ${maxW} bg-white rounded-md shadow-2xl border border-zinc-300 overflow-hidden max-h-[94vh] flex flex-col`;
+      document.getElementById('adm-modal-card').className = `w-full ${maxW} bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col`;
       document.getElementById('adm-modal-overlay').classList.remove('hidden');
     },
 
@@ -174,24 +222,45 @@
       this.render();
     },
 
-    getRetailBranches() {
-      return ((this.db && this.db.sucursales) || []).filter(s => s.activa !== false && !s.esProduccion);
-    },
-
     isWarningAudit(accion) {
-      return /INTENTO_|RECHAZADA|BLOQUEADO|ANULA|NOTA_DE_CREDITO|CANCELADO|PAUSA|EN_CONTRA/.test(String(accion || ''));
+      return /INTENTO_|RECHAZADA|BLOQUEADO|ANULA|NOTA_DE_CREDITO|CANCELADO|PAUSA|EN_CONTRA|DIFERENCIA/.test(String(accion || ''));
     },
 
     render() {
       const box = document.getElementById('adm-content');
       if (!box || !this.db) return;
       if (this.currentMod === 'cajas') this.renderCajasArqueo(box);
+      else if (this.currentMod === 'ventas') this.renderVentasSucursal(box);
       else if (this.currentMod === 'articulos') this.renderArticulos(box);
       else if (this.currentMod === 'seguridad') this.renderSeguridad(box);
 
       if (window.SuiteContext && typeof window.SuiteContext.applyReadOnlyGuard === 'function') {
         window.SuiteContext.applyReadOnlyGuard('cajas');
       }
+    },
+
+    formatRetiroEstadoBadge(r) {
+      if (!r || typeof r === 'string') return '';
+      if (r.modificadoPorTesoreria) {
+        const orig = Number(r.montoOriginal != null ? r.montoOriginal : r.monto);
+        return `<span class="inline-block ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-semibold">Modificado por Tesorería (era ${this.fmtMoney(orig)})</span>`;
+      }
+      if (String(r.estadoTesoreria || '').toUpperCase() === 'RECIBIDO') {
+        return `<span class="inline-block ml-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">Recibido Tesorería</span>`;
+      }
+      return `<span class="inline-block ml-1 px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-semibold">Pendiente por recibir</span>`;
+    },
+
+    formatRetiroPlainText(r) {
+      if (!r) return '';
+      if (typeof r === 'string') return r;
+      const base = `[${r.hora || ''}] #${r.numero || ''} ${r.concepto || 'Retiro'}: ${this.fmtMoney(r.monto)}`;
+      if (r.modificadoPorTesoreria) {
+        const orig = Number(r.montoOriginal != null ? r.montoOriginal : r.monto);
+        return `${base} [Modificado por Tesorería · Era ${this.fmtMoney(orig)}]`;
+      }
+      if (String(r.estadoTesoreria || '').toUpperCase() === 'RECIBIDO') return `${base} [Recibido Tesorería]`;
+      return `${base} [Pendiente por recibir]`;
     },
 
     computeLiveCajaStats(caja) {
@@ -207,15 +276,20 @@
       const egresos = movs.filter(m => m.tipo !== 'RETIRO_TESORERIA' && m.grupo !== 'COBRO_CTACTE');
 
       let efvoVentas = 0, tarjVentas = 0, transfVentas = 0, ctaCteVentas = 0;
+      const ctaCteList = [];
       vMostrador.forEach(v => {
+        let ccAmt = 0;
         (v.pagos || []).forEach(p => {
-          const m = String(p.metodo || '').toUpperInvariant ? String(p.metodo || '').toUpperCase() : String(p.metodo || '').toUpperCase();
+          const m = String(p.metodo || '').toUpperCase();
           const imp = Number(p.monto) || 0;
           if (m === 'EFECTIVO') efvoVentas += imp;
           else if (m === 'TARJETA' || m === 'DEBITO' || m === 'CREDITO') tarjVentas += imp;
           else if (m === 'TRANSFERENCIA' || m === 'QR') transfVentas += imp;
-          else if (m === 'CUENTA_CORRIENTE') ctaCteVentas += imp;
+          else if (m === 'CUENTA_CORRIENTE') { ctaCteVentas += imp; ccAmt += imp; }
         });
+        if (ccAmt > 0.009) {
+          ctaCteList.push({ hora: v.hora || '', numero: v.numero || '', clienteNombre: v.clienteNombre || 'Cliente', monto: ccAmt });
+        }
       });
 
       const totRetiros = retiros.reduce((a, r) => a + (Number(r.monto) || 0), 0);
@@ -231,7 +305,7 @@
         totalMostrador: vMostrador.reduce((a, v) => a + (Number(v.total) || 0), 0),
         totalDelivery: vDelivery.reduce((a, v) => a + (Number(v.total) || 0), 0),
         deliveryCount: vDelivery.length,
-        efvoVentas, tarjVentas, transfVentas, ctaCteVentas, cobrosCtaEfvo,
+        efvoVentas, tarjVentas, transfVentas, ctaCteVentas, cobrosCtaEfvo, ctaCteList,
         totRetiros, retirosCount: retiros.length,
         totEgresos, egrEfvo, egresosCount: egresos.length,
         efvoEsperado,
@@ -246,26 +320,26 @@
     renderArqueoBadge(c) {
       const est = c.estadoArqueo || 'PENDIENTE_REVISION';
       if (est !== 'ARQUEADA') {
-        return `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold uppercase">Pendiente Revisión</span>`;
+        return `<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold uppercase">Pendiente revisión</span>`;
       }
       const res = c.resultadoArqueo || 'CONTROLADA';
       if (res === 'CONTROLADA') {
-        return `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-bold uppercase">Arqueada · Controlada</span>`;
+        return `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold uppercase">Controlada</span>`;
       }
       if (res === 'A_FAVOR') {
-        return `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-bold uppercase">Arqueada · A Favor</span>`;
+        return `<span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold uppercase">A favor</span>`;
       }
-      return `<span class="px-2 py-0.5 rounded bg-red-100 text-red-900 border border-red-300 text-[10px] font-bold uppercase">Arqueada · En Contra</span>`;
+      return `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold uppercase">En contra</span>`;
     },
 
     // =========================================================================
-    // 1. MONITOR DE CAJAS ABIERTAS / CERRADAS, ARQUEADORA Y FALTANTES DE CAJEROS
+    // 1. CAJAS Y ARQUEOS (Estética Panel Administrativo)
     // =========================================================================
     renderCajasArqueo(box) {
       const branches = this.getRetailBranches();
       const openList = this.getOpenCajasList();
       const allCierres = this.db.cierresCaja || [];
-      const today = new Date().toISOString().slice(0, 10);
+      const today = this.todayISO();
 
       const pendCount = allCierres.filter(c => (c.estadoArqueo || 'PENDIENTE_REVISION') !== 'ARQUEADA').length;
       const arqCount = allCierres.filter(c => c.estadoArqueo === 'ARQUEADA').length;
@@ -298,15 +372,10 @@
         row.cierres++;
         if (c.estadoArqueo === 'ARQUEADA') row.arqueadas++;
         else row.pendientes++;
-
         const dif = Number(c.diferencia) || 0;
         if (Math.abs(dif) <= 0.01) row.controladas++;
-        else if (dif < -0.01) {
-          row.vecesFaltante++;
-          row.totalFaltante += Math.abs(dif);
-        } else {
-          row.totalSobrante += dif;
-        }
+        else if (dif < -0.01) { row.vecesFaltante++; row.totalFaltante += Math.abs(dif); }
+        else row.totalSobrante += dif;
         row.balanceNeto += dif;
       });
       const cajerosRanking = Object.values(cajeroMap)
@@ -316,237 +385,215 @@
       const ventasHoy = (this.db.ventas || []).filter(v => v.estado === 'ACTIVA' && !v.esDelivery && v.fecha === today);
       const totVendidoHoy = ventasHoy.reduce((a, v) => a + (Number(v.total) || 0), 0);
 
+      const fiscalTitle = !this.arcaConfigurada
+        ? 'Sin configurar'
+        : (this.arcaOnline ? 'ARCA en línea' : 'Sin conexión');
+      const fiscalSub = !this.arcaConfigurada
+        ? 'Solo presupuestos habilitados'
+        : `En cola: ${this.arcaColaPendientes} comprobante(s)`;
+      const fiscalCls = !this.arcaConfigurada
+        ? 'text-slate-600'
+        : (this.arcaOnline ? 'text-emerald-700' : 'text-amber-700');
+
       box.innerHTML = `
-        <div class="max-w-7xl mx-auto space-y-5">
-          <!-- KPIs RÁPIDOS DE CAJAS -->
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div class="bg-zinc-900 text-white p-4 rounded border-l-4 border-red-700">
-              <div class="text-[11px] font-bold uppercase text-zinc-400">Cajas Abiertas Ahora</div>
-              <div class="mono text-2xl font-bold mt-1 text-emerald-400">${openList.length}</div>
-              <div class="text-[11px] text-zinc-400 mt-0.5">En ${branches.length} sucursales activas</div>
-            </div>
-            <div class="bg-white p-4 rounded border-2 ${pendCount > 0 ? 'border-amber-400 bg-amber-50/40' : 'border-zinc-300'}">
-              <div class="text-[11px] font-bold uppercase text-zinc-600">Cajas Cerradas por Arquear</div>
-              <div class="mono text-2xl font-bold mt-1 ${pendCount > 0 ? 'text-amber-800' : 'text-emerald-700'}">${pendCount}</div>
-              <div class="text-[11px] text-zinc-500 mt-0.5">${arqCount} caja(s) ya arqueadas</div>
-            </div>
-            <div class="bg-white p-4 rounded border border-zinc-300">
-              <div class="text-[11px] font-bold uppercase text-zinc-500">Facturación POS Hoy</div>
-              <div class="mono text-2xl font-bold text-zinc-900 mt-1">${this.fmtMoney(totVendidoHoy)}</div>
-              <div class="text-[11px] text-zinc-500 mt-0.5">${ventasHoy.length} tickets emitidos hoy</div>
-            </div>
-            <div class="bg-white p-4 rounded border border-zinc-300">
-              <div class="text-[11px] font-bold uppercase text-zinc-500">Estado Conexión ARCA</div>
-              <div class="text-sm font-bold mt-1.5 ${this.arcaOnline ? 'text-emerald-700' : 'text-amber-700'}">${this.arcaOnline ? 'ARCA EN LÍNEA' : 'CONTINGENCIA OFFLINE'}</div>
-              <div class="text-[11px] text-zinc-500 mt-0.5">En cola: <b class="mono">${this.arcaColaPendientes}</b> comprobante(s)</div>
-            </div>
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Cajas Abiertas Ahora</div>
+            <div class="text-xl font-bold text-emerald-700 mt-1 tabular-nums">${openList.length}</div>
+            <div class="text-[11px] text-slate-500 mt-1">En ${branches.length} sucursal(es) de venta</div>
           </div>
-
-          <!-- 1. MONITOR DE SUCURSALES EN TIEMPO REAL -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            ${branches.map(b => {
-              const abSuc = openList.filter(c => c.sucursalId === b.id);
-              const pendSuc = allCierres.filter(c => c.sucursalId === b.id && (c.estadoArqueo || 'PENDIENTE_REVISION') !== 'ARQUEADA');
-              const arqHoy = allCierres.filter(c => c.sucursalId === b.id && c.estadoArqueo === 'ARQUEADA' && c.fechaCierre === today);
-
-              let statusBadge = `<span class="px-2 py-0.5 rounded bg-zinc-200 text-zinc-700 text-[10px] font-bold uppercase">Sin Apertura Hoy</span>`;
-              if (abSuc.length > 0) {
-                statusBadge = `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold uppercase">${abSuc.length} Abierta(s) — Debe llegar</span>`;
-              } else if (pendSuc.length > 0) {
-                statusBadge = `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold uppercase">${pendSuc.length} Cerrada(s) — Por Arquear</span>`;
-              } else if (arqHoy.length > 0) {
-                statusBadge = `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-bold uppercase">Arqueada Hoy (${arqHoy.length})</span>`;
-              }
-
-              return `
-                <div class="bg-white rounded border ${pendSuc.length > 0 ? 'border-amber-400' : (abSuc.length > 0 ? 'border-emerald-400' : 'border-zinc-300')} p-4 flex flex-col justify-between gap-3">
-                  <div class="flex items-start justify-between gap-2">
-                    <div>
-                      <div class="text-sm font-bold text-zinc-900">${this.esc(b.nombre)}</div>
-                      <div class="mono text-[10px] text-zinc-400">${this.esc(b.codigo || b.id)}</div>
-                    </div>
-                    ${statusBadge}
-                  </div>
-                  <div class="text-xs space-y-1.5 border-t border-zinc-100 pt-2.5">
-                    ${abSuc.map(ca => {
-                      const st = this.computeLiveCajaStats(ca);
-                      return `
-                        <div class="flex items-center justify-between bg-emerald-50/60 border border-emerald-200 rounded px-2.5 py-1.5">
-                          <div>
-                            <div class="font-bold text-emerald-950">${this.esc(ca.cajaNumero || 'Caja 01')} · ${this.esc(ca.cajeroNombre)}</div>
-                            <div class="text-[10px] text-emerald-800">Abierta ${this.esc(ca.horaApertura)} · ${st.ventasCount} tkt · ${st.egresosCount} gastos · ${st.retirosCount} retiros</div>
-                          </div>
-                          <div class="text-right">
-                            <div class="mono font-bold text-emerald-950">${this.fmtMoney(st.totalMostrador)}</div>
-                            <button onclick="CajasApp.openLiveCajaModal('${this.esc(ca.turnoId)}')" class="text-[10px] font-bold text-red-800 hover:underline cursor-pointer">Ver en vivo</button>
-                          </div>
-                        </div>`;
-                    }).join('')}
-                    ${pendSuc.map(c => `
-                      <div class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
-                        <div>
-                          <div class="font-bold text-amber-950">Cierre #${c.numero} · ${this.esc(c.cajaNumero || 'Caja 01')}</div>
-                          <div class="text-[10px] text-amber-800">${this.esc(c.cajero)} · Cerró ${this.esc(c.horaCierre)}</div>
-                        </div>
-                        <button onclick="CajasApp.openArqueoModal('${this.esc(c.id)}')" class="px-2.5 py-1 rounded btn-mignani text-[11px] font-bold uppercase cursor-pointer">Arquear</button>
-                      </div>
-                    `).join('')}
-                    ${abSuc.length === 0 && pendSuc.length === 0 ? `<div class="text-[11px] text-zinc-400 py-1">Sin cajas abiertas ni pendientes de revisión.</div>` : ''}
-                  </div>
-                </div>`;
-            }).join('')}
+          <div class="bg-white border ${pendCount > 0 ? 'border-amber-300' : 'border-slate-200'} rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Por Arquear</div>
+            <div class="text-xl font-bold ${pendCount > 0 ? 'text-amber-600' : 'text-slate-900'} mt-1 tabular-nums">${pendCount}</div>
+            <div class="text-[11px] text-slate-500 mt-1">${arqCount} cierre(s) ya arqueado(s)</div>
           </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Ventas Mostrador Hoy</div>
+            <div class="text-xl font-bold text-slate-900 mt-1 tabular-nums truncate">${this.fmtMoney(totVendidoHoy)}</div>
+            <div class="text-[11px] text-slate-500 mt-1">${ventasHoy.length} tickets emitidos hoy</div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Facturación Fiscal (ARCA)</div>
+            <div class="text-base font-bold ${fiscalCls} mt-1.5">${fiscalTitle}</div>
+            <div class="text-[11px] text-slate-500 mt-1">${fiscalSub}</div>
+          </div>
+        </section>
 
-          <!-- 2. BANDEJA DE ARQUEO DE CAJAS CERRADAS -->
-          <div class="bg-white rounded border border-zinc-300 overflow-hidden">
-            <div class="px-4 py-3 bg-zinc-900 text-white flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-bold uppercase tracking-wide">Bandeja de Arqueo de Cajas Cerradas</span>
-                ${pendCount > 0 ? `<span class="mono px-2 py-0.5 rounded bg-amber-400 text-black text-[11px] font-bold">${pendCount} por revisar</span>` : `<span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold uppercase">Todo al día</span>`}
-              </div>
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <div class="inline-flex rounded bg-zinc-800 p-0.5 border border-zinc-700">
-                  <button onclick="CajasApp.cajasFilter='TODAS'; CajasApp.render();" class="px-3 py-1 rounded font-bold cursor-pointer ${this.cajasFilter === 'TODAS' ? 'btn-mignani' : 'text-zinc-300'}">Todas (${allCierres.length})</button>
-                  <button onclick="CajasApp.cajasFilter='PENDIENTES'; CajasApp.render();" class="px-3 py-1 rounded font-bold cursor-pointer ${this.cajasFilter === 'PENDIENTES' ? 'btn-mignani' : 'text-zinc-300'}">Por Arquear (${pendCount})</button>
-                  <button onclick="CajasApp.cajasFilter='ARQUEADAS'; CajasApp.render();" class="px-3 py-1 rounded font-bold cursor-pointer ${this.cajasFilter === 'ARQUEADAS' ? 'btn-mignani' : 'text-zinc-300'}">Arqueadas (${arqCount})</button>
+        <!-- Estado de Sucursales de Venta -->
+        <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${branches.map(b => {
+            const abSuc = openList.filter(c => c.sucursalId === b.id);
+            const pendSuc = allCierres.filter(c => c.sucursalId === b.id && (c.estadoArqueo || 'PENDIENTE_REVISION') !== 'ARQUEADA');
+            const arqHoy = allCierres.filter(c => c.sucursalId === b.id && c.estadoArqueo === 'ARQUEADA' && c.fechaCierre === today);
+
+            let badge = `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold uppercase">Sin apertura</span>`;
+            if (abSuc.length > 0) badge = `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold uppercase">${abSuc.length} abierta(s)</span>`;
+            else if (pendSuc.length > 0) badge = `<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold uppercase">${pendSuc.length} por arquear</span>`;
+            else if (arqHoy.length > 0) badge = `<span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold uppercase">Arqueada hoy</span>`;
+
+            return `
+              <div class="bg-white border ${pendSuc.length > 0 ? 'border-amber-300' : (abSuc.length > 0 ? 'border-emerald-200' : 'border-slate-200')} rounded-xl p-4 shadow-sm flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-slate-900 truncate">${this.esc(b.nombre)}</div>
+                    <div class="text-[11px] text-slate-400">${this.esc(b.codigo || b.id)}</div>
+                  </div>
+                  ${badge}
                 </div>
-                <select onchange="CajasApp.cajasSucFilter=this.value; CajasApp.render();" class="px-2.5 py-1 rounded bg-zinc-800 border border-zinc-700 text-white font-bold">
-                  <option value="TODAS">Todas las Sucursales</option>
-                  ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.cajasSucFilter === b.id ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-
-            <div class="overflow-x-auto">
-              <table class="w-full text-xs">
-                <thead class="bg-zinc-100 text-zinc-700 uppercase border-b border-zinc-200">
-                  <tr>
-                    <th class="text-left px-4 py-2.5">Cierre / Puesto</th>
-                    <th class="text-left px-3 py-2.5">Cajero y Horario</th>
-                    <th class="text-left px-3 py-2.5">Estado Arqueo</th>
-                    <th class="text-right px-3 py-2.5">Ventas Sist.</th>
-                    <th class="text-right px-3 py-2.5">Efectivo</th>
-                    <th class="text-right px-3 py-2.5">Tarjetas</th>
-                    <th class="text-right px-3 py-2.5">Retiros + Gastos</th>
-                    <th class="text-right px-3 py-2.5">Diferencia Caja</th>
-                    <th class="text-right px-4 py-2.5">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-200">
-                  ${filteredCierres.map(c => {
-                    const isArq = c.estadoArqueo === 'ARQUEADA';
-                    const dif = Number(c.diferencia) || 0;
-                    const efDecl = c.efectivoDeclaradoCajero != null ? Number(c.efectivoDeclaradoCajero) : Number(c.efectivoContado);
-                    const taDecl = c.tarjetaDeclaradaCajero != null ? Number(c.tarjetaDeclaradaCajero) : Number(c.tarjetaContada || 0);
-                    const efChanged = isArq && Math.abs(efDecl - Number(c.efectivoContado)) > 0.01;
-                    const taChanged = isArq && Math.abs(taDecl - Number(c.tarjetaContada || 0)) > 0.01;
-
+                <div class="space-y-2 border-t border-slate-100 pt-2.5 text-xs">
+                  ${abSuc.map(ca => {
+                    const st = this.computeLiveCajaStats(ca);
                     return `
-                      <tr class="${!isArq ? 'bg-amber-50/35' : ''} hover:bg-zinc-50">
-                        <td class="px-4 py-3">
-                          <div class="font-bold text-zinc-900">#${c.numero} · ${this.esc(c.sucursalNombre)}</div>
-                          <div class="mono text-[11px] text-zinc-500">${this.esc(c.cajaNumero || 'Caja 01')}</div>
-                        </td>
-                        <td class="px-3 py-3">
-                          <div class="font-bold text-zinc-800">${this.esc(c.cajero)}</div>
-                          <div class="mono text-[11px] text-zinc-500">${this.esc(c.fechaCierre)} · ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
-                        </td>
-                        <td class="px-3 py-3">
-                          ${this.renderArqueoBadge(c)}
-                          ${isArq && c.arqueadoPor ? `<div class="text-[10px] text-zinc-500 mt-0.5">Por ${this.esc(c.arqueadoPor)}</div>` : ''}
-                        </td>
-                        <td class="mono px-3 py-3 text-right font-bold">${this.fmtMoney(c.totalVentasMostrador)}</td>
-                        <td class="mono px-3 py-3 text-right">
-                          <div class="font-bold">${this.fmtMoney(c.efectivoContado)}</div>
-                          ${efChanged ? `<div class="text-[10px] text-amber-700">Cajero: ${this.fmtMoney(efDecl)}</div>` : `<div class="text-[10px] ${Number(c.diferenciaEfectivo) < -0.01 ? 'text-red-700' : 'text-zinc-400'}">Dif: ${this.fmtMoney(c.diferenciaEfectivo)}</div>`}
-                        </td>
-                        <td class="mono px-3 py-3 text-right">
-                          <div class="font-bold">${this.fmtMoney(c.tarjetaContada || 0)}</div>
-                          ${taChanged ? `<div class="text-[10px] text-amber-700">Cajero: ${this.fmtMoney(taDecl)}</div>` : `<div class="text-[10px] ${Number(c.diferenciaTarjeta) < -0.01 ? 'text-red-700' : 'text-zinc-400'}">Dif: ${this.fmtMoney(c.diferenciaTarjeta)}</div>`}
-                        </td>
-                        <td class="mono px-3 py-3 text-right">${this.fmtMoney((Number(c.totalRetiros) || 0) + (Number(c.egresosEfectivo) || 0))}</td>
-                        <td class="mono px-3 py-3 text-right font-bold text-sm ${dif < -0.01 ? 'text-red-700' : (dif > 0.01 ? 'text-sky-700' : 'text-emerald-700')}">
-                          ${dif > 0.01 ? '+ ' : ''}${this.fmtMoney(dif)}
-                        </td>
-                        <td class="px-4 py-3 text-right whitespace-nowrap">
-                          <button onclick="CajasApp.openArqueoModal('${this.esc(c.id)}')"
-                            class="px-3 py-1.5 rounded ${!isArq ? 'btn-mignani' : 'btn-carbon'} font-bold uppercase text-[11px] cursor-pointer">
-                            ${!isArq ? 'Revisar y Arquear' : 'Ver / Editar Arqueo'}
-                          </button>
-                          <button onclick="CajasApp.openA4ForCierre('${this.esc(c.id)}')" title="Hoja A4 / Carta"
-                            class="ml-1 px-2.5 py-1.5 rounded bg-zinc-100 hover:bg-zinc-200 border border-zinc-300 font-bold text-[11px] cursor-pointer">
-                            A4
-                          </button>
-                        </td>
-                      </tr>`;
-                  }).join('') || `<tr><td colspan="9" class="p-8 text-center text-zinc-400">No hay cierres de caja registrados para el filtro seleccionado.</td></tr>`}
-                </tbody>
-              </table>
+                      <div class="flex items-center justify-between gap-2 bg-emerald-50/60 border border-emerald-200 rounded-lg px-3 py-2">
+                        <div class="min-w-0">
+                          <div class="font-semibold text-slate-900 truncate">${this.esc(ca.cajaNumero || 'Caja 01')} · ${this.esc(ca.cajeroNombre)}</div>
+                          <div class="text-[11px] text-slate-600">Desde ${this.esc(ca.horaApertura)} · ${st.ventasCount} tkt · ${st.retirosCount} retiro(s)</div>
+                        </div>
+                        <div class="text-right shrink-0">
+                          <div class="font-bold text-emerald-800 tabular-nums">${this.fmtMoney(st.totalMostrador)}</div>
+                          <button onclick="CajasApp.openLiveCajaModal('${this.esc(ca.turnoId)}')" class="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer">Ver movimientos</button>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                  ${pendSuc.map(c => `
+                    <div class="flex items-center justify-between gap-2 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-slate-900">Cierre #${c.numero} · ${this.esc(c.cajaNumero || 'Caja 01')}</div>
+                        <div class="text-[11px] text-slate-600">${this.esc(c.cajero)} · ${this.esc(c.horaCierre)}</div>
+                      </div>
+                      <button onclick="CajasApp.openArqueoModal('${this.esc(c.id)}')" class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer">Arquear</button>
+                    </div>`).join('')}
+                  ${abSuc.length === 0 && pendSuc.length === 0 ? `<div class="text-[11px] text-slate-400">Sin cajas abiertas ni pendientes de revisión.</div>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
+        </section>
+
+        <!-- Bandeja de Cierres y Arqueos -->
+        <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-xs font-bold uppercase tracking-wide text-slate-800">Cierres de Caja y Arqueos</h2>
+              ${pendCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">${pendCount} por revisar</span>` : `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Al día</span>`}
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 gap-0.5">
+                <button onclick="CajasApp.cajasFilter='TODAS'; CajasApp.render();" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer ${this.cajasFilter === 'TODAS' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Todas (${allCierres.length})</button>
+                <button onclick="CajasApp.cajasFilter='PENDIENTES'; CajasApp.render();" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer ${this.cajasFilter === 'PENDIENTES' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Por arquear (${pendCount})</button>
+                <button onclick="CajasApp.cajasFilter='ARQUEADAS'; CajasApp.render();" class="px-2.5 py-1 rounded-md font-semibold cursor-pointer ${this.cajasFilter === 'ARQUEADAS' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Arqueadas (${arqCount})</button>
+              </div>
+              <select onchange="CajasApp.cajasSucFilter=this.value; CajasApp.render();" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700">
+                <option value="TODAS">Todas las sucursales</option>
+                ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.cajasSucFilter === b.id ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
+              </select>
             </div>
           </div>
 
-          <!-- 3. CONTROL DE CAJEROS Y FALTANTES ACUMULADOS -->
-          <div class="bg-white rounded border border-zinc-300 overflow-hidden">
-            <div class="px-4 py-2.5 bg-zinc-900 text-white flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-bold uppercase tracking-wide">Control de Cajeros y Faltantes Acumulados</span>
-                <span class="text-[11px] text-zinc-400">Historial consolidado de diferencias por operador</span>
-              </div>
-              ${this.cajasCajeroFilter ? `
-                <button onclick="CajasApp.cajasCajeroFilter=''; CajasApp.render();" class="px-2.5 py-1 rounded bg-amber-400 text-black text-[11px] font-bold cursor-pointer">
-                  Filtrando: ${this.esc(this.cajasCajeroFilter)} ✕ (Ver todos)
-                </button>` : ''}
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-xs">
-                <thead class="bg-zinc-100 text-zinc-700 uppercase border-b border-zinc-200">
-                  <tr>
-                    <th class="text-left px-4 py-2.5">Cajero / Operador</th>
-                    <th class="text-center px-3 py-2.5">Cierres</th>
-                    <th class="text-center px-3 py-2.5">Exactas ($0)</th>
-                    <th class="text-center px-3 py-2.5">Turnos c/ Faltante</th>
-                    <th class="text-right px-3 py-2.5">Total Faltantes (En Contra)</th>
-                    <th class="text-right px-3 py-2.5">Sobrantes (A Favor)</th>
-                    <th class="text-right px-3 py-2.5">Balance Neto</th>
-                    <th class="text-right px-4 py-2.5">Detalle</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-200">
-                  ${cajerosRanking.map(r => {
-                    const activeFilter = this.cajasCajeroFilter === r.nombre;
-                    return `
-                      <tr class="${r.totalFaltante > 0.01 ? 'bg-red-50/40' : ''} ${activeFilter ? 'ring-2 ring-inset ring-red-700' : ''} hover:bg-zinc-50">
-                        <td class="px-4 py-2.5">
-                          <div class="font-bold text-zinc-900">${this.esc(r.nombre)}</div>
-                          <div class="text-[10px] text-zinc-500">${r.arqueadas} arqueada(s) ${r.pendientes > 0 ? `· <b class="text-amber-700">${r.pendientes} pendiente(s)</b>` : ''}</div>
-                        </td>
-                        <td class="mono px-3 py-2.5 text-center font-bold">${r.cierres}</td>
-                        <td class="mono px-3 py-2.5 text-center text-emerald-700 font-bold">${r.controladas}</td>
-                        <td class="mono px-3 py-2.5 text-center">
-                          ${r.vecesFaltante > 0 ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 font-bold">${r.vecesFaltante}</span>` : '<span class="text-zinc-400">0</span>'}
-                        </td>
-                        <td class="mono px-3 py-2.5 text-right font-bold ${r.totalFaltante > 0.01 ? 'text-red-700 text-sm' : 'text-zinc-400'}">
-                          ${r.totalFaltante > 0.01 ? '- ' + this.fmtMoney(r.totalFaltante) : '$ 0,00'}
-                        </td>
-                        <td class="mono px-3 py-2.5 text-right font-semibold ${r.totalSobrante > 0.01 ? 'text-sky-700' : 'text-zinc-400'}">
-                          ${r.totalSobrante > 0.01 ? '+ ' + this.fmtMoney(r.totalSobrante) : '$ 0,00'}
-                        </td>
-                        <td class="mono px-3 py-2.5 text-right font-bold ${r.balanceNeto < -0.01 ? 'text-red-700' : (r.balanceNeto > 0.01 ? 'text-sky-700' : 'text-emerald-700')}">
-                          ${r.balanceNeto > 0.01 ? '+ ' : ''}${this.fmtMoney(r.balanceNeto)}
-                        </td>
-                        <td class="px-4 py-2.5 text-right">
-                          <button onclick="CajasApp.cajasCajeroFilter = (CajasApp.cajasCajeroFilter === '${this.esc(r.nombre)}' ? '' : '${this.esc(r.nombre)}'); CajasApp.render();"
-                            class="px-2.5 py-1 rounded ${activeFilter ? 'btn-mignani' : 'bg-zinc-100 hover:bg-zinc-200 border border-zinc-300'} font-bold text-[11px] cursor-pointer">
-                            ${activeFilter ? 'Quitar Filtro' : 'Ver Cierres'}
-                          </button>
-                        </td>
-                      </tr>`;
-                  }).join('') || `<tr><td colspan="8" class="p-6 text-center text-zinc-400">Sin cierres registrados aún</td></tr>`}
-                </tbody>
-              </table>
-            </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[880px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="text-left px-4 py-2.5 font-semibold">Cierre / Puesto</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Cajero y Horario</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Estado</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Ventas</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Efectivo</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Tarjetas</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Retiros + Gastos</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Diferencia</th>
+                  <th class="text-right px-4 py-2.5 font-semibold">Acciones</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${filteredCierres.map(c => {
+                  const isArq = c.estadoArqueo === 'ARQUEADA';
+                  const dif = Number(c.diferencia) || 0;
+                  const efDecl = c.efectivoDeclaradoCajero != null ? Number(c.efectivoDeclaradoCajero) : Number(c.efectivoContado);
+                  const taDecl = c.tarjetaDeclaradaCajero != null ? Number(c.tarjetaDeclaradaCajero) : Number(c.tarjetaContada || 0);
+                  const efChanged = isArq && Math.abs(efDecl - Number(c.efectivoContado)) > 0.01;
+                  const taChanged = isArq && Math.abs(taDecl - Number(c.tarjetaContada || 0)) > 0.01;
+                  return `
+                    <tr class="${!isArq ? 'bg-amber-50/30' : ''} hover:bg-slate-50">
+                      <td class="px-4 py-2.5">
+                        <div class="font-semibold text-slate-900">#${c.numero} · ${this.esc(c.sucursalNombre)}</div>
+                        <div class="text-[11px] text-slate-500">${this.esc(c.cajaNumero || 'Caja 01')}</div>
+                      </td>
+                      <td class="px-3 py-2.5">
+                        <div class="font-medium text-slate-800">${this.esc(c.cajero)}</div>
+                        <div class="text-[11px] text-slate-500 tabular-nums">${this.esc(c.fechaCierre)} · ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
+                      </td>
+                      <td class="px-3 py-2.5">
+                        ${this.renderArqueoBadge(c)}
+                        ${isArq && c.arqueadoPor ? `<div class="text-[10px] text-slate-400 mt-0.5">Por ${this.esc(c.arqueadoPor)}</div>` : ''}
+                      </td>
+                      <td class="px-3 py-2.5 text-right font-semibold tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">
+                        <div class="font-semibold">${this.fmtMoney(c.efectivoContado)}</div>
+                        ${efChanged ? `<div class="text-[10px] text-amber-700">Cajero: ${this.fmtMoney(efDecl)}</div>` : `<div class="text-[10px] ${Number(c.diferenciaEfectivo) < -0.01 ? 'text-rose-700' : 'text-slate-400'}">Dif: ${this.fmtMoney(c.diferenciaEfectivo)}</div>`}
+                      </td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">
+                        <div class="font-semibold">${this.fmtMoney(c.tarjetaContada || 0)}</div>
+                        ${taChanged ? `<div class="text-[10px] text-amber-700">Cajero: ${this.fmtMoney(taDecl)}</div>` : `<div class="text-[10px] ${Number(c.diferenciaTarjeta) < -0.01 ? 'text-rose-700' : 'text-slate-400'}">Dif: ${this.fmtMoney(c.diferenciaTarjeta)}</div>`}
+                      </td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">${this.fmtMoney((Number(c.totalRetiros) || 0) + (Number(c.egresosEfectivo) || 0))}</td>
+                      <td class="px-3 py-2.5 text-right font-bold tabular-nums ${dif < -0.01 ? 'text-rose-700' : (dif > 0.01 ? 'text-blue-700' : 'text-emerald-700')}">
+                        ${dif > 0.01 ? '+ ' : ''}${this.fmtMoney(dif)}
+                      </td>
+                      <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                        <button onclick="CajasApp.openArqueoModal('${this.esc(c.id)}')" class="px-2.5 py-1 rounded-lg ${!isArq ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-slate-900 hover:bg-slate-800 text-white'} text-xs font-semibold cursor-pointer">${!isArq ? 'Arquear' : 'Ver'}</button>
+                        <button onclick="CajasApp.openA4ForCierre('${this.esc(c.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">A4</button>
+                      </td>
+                    </tr>`;
+                }).join('') || `<tr><td colspan="9" class="p-8 text-center text-slate-400">No hay cierres de caja registrados para el filtro seleccionado.</td></tr>`}
+              </tbody>
+            </table>
           </div>
-        </div>`;
+        </section>
+
+        <!-- Control de Cajeros -->
+        <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xs font-bold uppercase tracking-wide text-slate-800">Resumen por Cajero y Diferencias</h2>
+            ${this.cajasCajeroFilter ? `<button onclick="CajasApp.cajasCajeroFilter=''; CajasApp.render();" class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-semibold cursor-pointer">Filtrando: ${this.esc(this.cajasCajeroFilter)} ✕</button>` : ''}
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[760px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="text-left px-4 py-2.5 font-semibold">Cajero</th>
+                  <th class="text-center px-3 py-2.5 font-semibold">Cierres</th>
+                  <th class="text-center px-3 py-2.5 font-semibold">Exactas</th>
+                  <th class="text-center px-3 py-2.5 font-semibold">Con Faltante</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Total Faltante</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Sobrantes</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Balance Neto</th>
+                  <th class="text-right px-4 py-2.5 font-semibold">Filtro</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${cajerosRanking.map(r => {
+                  const activeFilter = this.cajasCajeroFilter === r.nombre;
+                  return `
+                    <tr class="${r.totalFaltante > 0.01 ? 'bg-rose-50/30' : ''} hover:bg-slate-50">
+                      <td class="px-4 py-2.5">
+                        <div class="font-semibold text-slate-900">${this.esc(r.nombre)}</div>
+                        <div class="text-[11px] text-slate-500">${r.arqueadas} arqueada(s)${r.pendientes > 0 ? ` · ${r.pendientes} pendiente(s)` : ''}</div>
+                      </td>
+                      <td class="px-3 py-2.5 text-center font-semibold tabular-nums">${r.cierres}</td>
+                      <td class="px-3 py-2.5 text-center text-emerald-700 font-semibold tabular-nums">${r.controladas}</td>
+                      <td class="px-3 py-2.5 text-center tabular-nums">${r.vecesFaltante > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold">${r.vecesFaltante}</span>` : '<span class="text-slate-400">0</span>'}</td>
+                      <td class="px-3 py-2.5 text-right font-semibold tabular-nums ${r.totalFaltante > 0.01 ? 'text-rose-700' : 'text-slate-400'}">${r.totalFaltante > 0.01 ? '- ' + this.fmtMoney(r.totalFaltante) : '$ 0,00'}</td>
+                      <td class="px-3 py-2.5 text-right font-semibold tabular-nums ${r.totalSobrante > 0.01 ? 'text-blue-700' : 'text-slate-400'}">${r.totalSobrante > 0.01 ? '+ ' + this.fmtMoney(r.totalSobrante) : '$ 0,00'}</td>
+                      <td class="px-3 py-2.5 text-right font-bold tabular-nums ${r.balanceNeto < -0.01 ? 'text-rose-700' : (r.balanceNeto > 0.01 ? 'text-blue-700' : 'text-emerald-700')}">${r.balanceNeto > 0.01 ? '+ ' : ''}${this.fmtMoney(r.balanceNeto)}</td>
+                      <td class="px-4 py-2.5 text-right">
+                        <button onclick="CajasApp.cajasCajeroFilter = (CajasApp.cajasCajeroFilter === '${this.esc(r.nombre)}' ? '' : '${this.esc(r.nombre)}'); CajasApp.render();" class="px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${activeFilter ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">${activeFilter ? 'Quitar' : 'Ver cierres'}</button>
+                      </td>
+                    </tr>`;
+                }).join('') || `<tr><td colspan="8" class="p-6 text-center text-slate-400">Sin cierres registrados aún</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>`;
     },
 
     openLiveCajaModal(turnoId) {
@@ -554,83 +601,64 @@
       if (!ca) return;
       const st = this.computeLiveCajaStats(ca);
 
-      this.openModal(`Caja en Vivo — ${ca.sucursalNombre} (${ca.cajaNumero || 'Caja 01'})`, `
+      this.openModal(`Caja en vivo — ${ca.sucursalNombre} (${ca.cajaNumero || 'Caja 01'})`, `
         <div class="space-y-4 text-xs">
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-            <div class="bg-zinc-50 p-3 rounded border border-zinc-200">
-              <div class="text-[10px] font-bold uppercase text-zinc-500">Cajero Actual</div>
-              <div class="font-bold text-sm mt-0.5">${this.esc(ca.cajeroNombre)}</div>
-              <div class="text-[11px] text-zinc-500">Desde ${this.esc(ca.horaApertura)}</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[10px] font-semibold uppercase text-slate-500">Cajero actual</div>
+              <div class="font-bold text-sm text-slate-900 mt-0.5">${this.esc(ca.cajeroNombre)}</div>
+              <div class="text-[11px] text-slate-500">Desde ${this.esc(ca.horaApertura)}</div>
             </div>
-            <div class="bg-zinc-900 text-white p-3 rounded border-l-4 border-red-700">
-              <div class="text-[10px] font-bold uppercase text-zinc-400">Ventas Mostrador (${st.ventasCount})</div>
-              <div class="mono font-bold text-base mt-0.5">${this.fmtMoney(st.totalMostrador)}</div>
+            <div class="bg-blue-50 p-3 rounded-xl border border-blue-200">
+              <div class="text-[10px] font-semibold uppercase text-blue-700">Ventas mostrador (${st.ventasCount})</div>
+              <div class="font-bold text-base text-blue-950 mt-0.5 tabular-nums">${this.fmtMoney(st.totalMostrador)}</div>
             </div>
-            <div class="bg-emerald-50 p-3 rounded border border-emerald-200">
-              <div class="text-[10px] font-bold uppercase text-emerald-800">Efectivo Teórico en Cajón</div>
-              <div class="mono font-bold text-base text-emerald-950 mt-0.5">${this.fmtMoney(st.efvoEsperado)}</div>
-              <div class="text-[10px] text-emerald-700">Fondo Ini: ${this.fmtMoney(ca.fondoInicial)}</div>
+            <div class="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
+              <div class="text-[10px] font-semibold uppercase text-emerald-700">Efectivo teórico</div>
+              <div class="font-bold text-base text-emerald-900 mt-0.5 tabular-nums">${this.fmtMoney(st.efvoEsperado)}</div>
+              <div class="text-[10px] text-emerald-700">Fondo ini.: ${this.fmtMoney(ca.fondoInicial)}</div>
             </div>
-            <div class="bg-zinc-50 p-3 rounded border border-zinc-200">
-              <div class="text-[10px] font-bold uppercase text-zinc-500">Tarjetas / Posnet</div>
-              <div class="mono font-bold text-base mt-0.5">${this.fmtMoney(st.tarjVentas)}</div>
-              <div class="text-[10px] text-zinc-500">Transf: ${this.fmtMoney(st.transfVentas)}</div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[10px] font-semibold uppercase text-slate-500">Tarjetas / Transf.</div>
+              <div class="font-bold text-base text-slate-900 mt-0.5 tabular-nums">${this.fmtMoney(st.tarjVentas)}</div>
+              <div class="text-[10px] text-slate-500">Transf: ${this.fmtMoney(st.transfVentas)}</div>
             </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div class="border border-zinc-200 rounded overflow-hidden">
-              <div class="px-3 py-2 bg-zinc-900 text-white font-bold uppercase text-[11px]">Gastos y Empleados (${st.egresosList.length}) — ${this.fmtMoney(st.totEgresos)}</div>
-              <div class="divide-y divide-zinc-200 max-h-44 overflow-y-auto">
-                ${st.egresosList.map(e => `
-                  <div class="px-3 py-2 flex justify-between gap-2">
-                    <div><span class="mono text-zinc-400">${this.esc(e.hora)}</span> <b>${this.esc(e.concepto)}</b></div>
-                    <span class="mono font-bold text-red-800 shrink-0">${this.fmtMoney(e.monto)}</span>
-                  </div>`).join('') || `<div class="p-4 text-center text-zinc-400">Sin gastos en este turno</div>`}
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-800 flex justify-between">
+                <span>Egresos y personal (${st.egresosList.length})</span><span class="tabular-nums text-rose-700">${this.fmtMoney(st.totEgresos)}</span>
+              </div>
+              <div class="divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                ${st.egresosList.map(e => `<div class="px-3.5 py-2 flex justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(e.hora)}</span> <b class="text-slate-800">${this.esc(e.concepto)}</b></div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${this.fmtMoney(e.monto)}</span></div>`).join('') || `<div class="p-4 text-center text-slate-400">Sin egresos</div>`}
               </div>
             </div>
-            <div class="border border-zinc-200 rounded overflow-hidden">
-              <div class="px-3 py-2 bg-zinc-900 text-white font-bold uppercase text-[11px]">Retiros a Tesorería (${st.retirosList.length}) — ${this.fmtMoney(st.totRetiros)}</div>
-              <div class="divide-y divide-zinc-200 max-h-44 overflow-y-auto">
-                ${st.retirosList.map(r => `
-                  <div class="px-3 py-2 flex justify-between gap-2">
-                    <div><span class="mono text-zinc-400">${this.esc(r.hora)}</span> <b>Sobre #${r.numero}</b> · ${this.esc(r.concepto)}</div>
-                    <span class="mono font-bold shrink-0">${this.fmtMoney(r.monto)}</span>
-                  </div>`).join('') || `<div class="p-4 text-center text-zinc-400">Sin retiros en este turno</div>`}
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-800 flex justify-between">
+                <span>Retiros a Tesorería (${st.retirosList.length})</span><span class="tabular-nums">${this.fmtMoney(st.totRetiros)}</span>
+              </div>
+              <div class="divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                ${st.retirosList.map(r => `<div class="px-3.5 py-2 flex justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(r.hora)}</span> <b>Sobre #${r.numero}</b> · ${this.esc(r.concepto)} ${this.formatRetiroEstadoBadge(r)}</div><span class="font-semibold tabular-nums shrink-0">${this.fmtMoney(r.monto)}</span></div>`).join('') || `<div class="p-4 text-center text-slate-400">Sin retiros</div>`}
               </div>
             </div>
           </div>
 
-          <div class="border border-zinc-200 rounded overflow-hidden">
-            <div class="px-3 py-2 bg-zinc-100 font-bold uppercase text-[11px] text-zinc-700">Últimos Tickets del Turno (${st.ventasList.length})</div>
-            <div class="divide-y divide-zinc-200 max-h-48 overflow-y-auto">
-              ${st.ventasList.slice(0, 25).map(v => `
-                <div class="px-3 py-1.5 flex justify-between">
-                  <div><span class="mono text-zinc-500">${this.esc(v.hora)}</span> <b class="mono ml-1">${this.esc(v.numero)}</b> · ${this.esc(v.clienteNombre)} <span class="text-zinc-500">(${this.esc(v.metodoPagoResumen)})</span></div>
-                  <span class="mono font-bold">${this.fmtMoney(v.total)}</span>
-                </div>`).join('') || `<div class="p-4 text-center text-zinc-400">Sin tickets emitidos</div>`}
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <div class="px-3.5 py-2 bg-blue-50 border-b border-blue-200 font-bold text-blue-900 flex justify-between">
+              <span>Ventas en Cuenta Corriente del turno (${st.ctaCteList.length})</span><span class="tabular-nums">${this.fmtMoney(st.ctaCteVentas)}</span>
+            </div>
+            <div class="divide-y divide-slate-100 max-h-36 overflow-y-auto">
+              ${st.ctaCteList.map(cc => `<div class="px-3.5 py-1.5 flex justify-between"><div><span class="text-slate-400 tabular-nums">${this.esc(cc.hora)}</span> <b class="ml-1">${this.esc(cc.numero)}</b> · ${this.esc(cc.clienteNombre)}</div><span class="font-semibold text-blue-800 tabular-nums">${this.fmtMoney(cc.monto)}</span></div>`).join('') || `<div class="p-3 text-center text-slate-400">Sin ventas en cuenta corriente</div>`}
             </div>
           </div>
 
-          ${(st.anuladasList && st.anuladasList.length > 0) ? `
-            <div class="border border-red-300 rounded overflow-hidden bg-red-50/30">
-              <div class="px-3 py-2 bg-red-900 text-white font-bold uppercase text-[11px] flex justify-between">
-                <span>Tickets Anulados / Notas de Crédito en este Turno (${st.anuladasList.length})</span>
-                <span class="mono">${this.fmtMoney(st.anuladasList.reduce((a, x) => a + (Number(x.total) || 0), 0))}</span>
-              </div>
-              <div class="divide-y divide-red-200 max-h-36 overflow-y-auto">
-                ${st.anuladasList.map(a => `
-                  <div class="px-3 py-1.5 flex justify-between gap-2">
-                    <div>
-                      <span class="mono text-zinc-500">${this.esc(a.anuladaHora || a.hora || '')}</span>
-                      <b class="mono text-red-900 ml-1">${this.esc(a.numero)}</b>
-                      <span class="font-semibold text-zinc-800 ml-1">— Motivo: ${this.esc(a.anuladaMotivo || 'Sin motivo especificado')}</span>
-                      ${a.anuladaPor ? `<span class="text-[10px] text-zinc-500 ml-1">(Autorizó: ${this.esc(a.anuladaPor)})</span>` : ''}
-                    </div>
-                    <span class="mono font-bold text-red-800 shrink-0">${this.fmtMoney(a.total)}</span>
-                  </div>`).join('')}
-              </div>
-            </div>` : ''}
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 font-bold text-slate-700">Últimos tickets del turno (${st.ventasList.length})</div>
+            <div class="divide-y divide-slate-100 max-h-44 overflow-y-auto">
+              ${st.ventasList.slice(0, 30).map(v => `<div class="px-3.5 py-1.5 flex justify-between"><div><span class="text-slate-400 tabular-nums">${this.esc(v.hora)}</span> <b class="ml-1">${this.esc(v.numero)}</b> · ${this.esc(v.clienteNombre)} <span class="text-slate-500">(${this.esc(v.metodoPagoResumen)})</span></div><span class="font-semibold tabular-nums">${this.fmtMoney(v.total)}</span></div>`).join('') || `<div class="p-4 text-center text-slate-400">Sin tickets emitidos</div>`}
+            </div>
+          </div>
         </div>`, 'max-w-4xl');
     },
 
@@ -646,6 +674,12 @@
       const anuladas = ventasShift.filter(v => v.estado !== 'ACTIVA');
       const deliveries = ventasShift.filter(v => v.esDelivery && v.estado === 'ACTIVA');
 
+      const ctaCteLive = [];
+      mostrador.forEach(v => {
+        const ccAmt = (v.pagos || []).filter(p => String(p.metodo || '').toUpperCase() === 'CUENTA_CORRIENTE').reduce((a, p) => a + (Number(p.monto) || 0), 0);
+        if (ccAmt > 0.009) ctaCteLive.push(`[${v.hora || ''}] #${v.numero || ''} ${v.clienteNombre || 'Cliente'}: ${this.fmtMoney(ccAmt)}`);
+      });
+
       const anuladosUnified = anuladas.length > 0
         ? anuladas.map(a => ({
             hora: a.anuladaHora || a.hora || '',
@@ -655,27 +689,16 @@
             autorizadoPor: a.anuladaPor || '',
             rawLine: ''
           }))
-        : ((rd.anulados || []).map(item => {
-            if (typeof item === 'string') {
-              return { hora: '', numero: '', total: null, motivo: '', autorizadoPor: '', rawLine: item };
-            }
-            return {
-              hora: item.hora || '',
-              numero: item.numero || '',
-              total: item.total != null ? Number(item.total) : null,
-              motivo: item.motivo || 'Anulación autorizada',
-              autorizadoPor: item.autorizadoPor || '',
-              rawLine: ''
-            };
-          }));
+        : ((rd.anulados || []).map(item => typeof item === 'string'
+            ? { hora: '', numero: '', total: null, motivo: '', autorizadoPor: '', rawLine: item }
+            : { hora: item.hora || '', numero: item.numero || '', total: item.total != null ? Number(item.total) : null, motivo: item.motivo || 'Anulación autorizada', autorizadoPor: item.autorizadoPor || '', rawLine: '' }));
 
       return {
         retiros: retiros.length ? retiros : (rd.retiros || []),
         egresos: egresos.length ? egresos : (rd.egresos || []),
+        cuentasCorrientes: ctaCteLive.length ? ctaCteLive : (rd.cuentasCorrientes || []),
         deliveries: deliveries.length ? deliveries : (rd.delivery || rd.deliveries || []),
-        mostrador,
-        anuladas,
-        anuladosUnified
+        mostrador, anuladas, anuladosUnified
       };
     },
 
@@ -683,172 +706,105 @@
       const c = (this.db.cierresCaja || []).find(x => x.id === cierreId);
       if (!c) return;
       const det = this.getShiftDetailsForCierre(c);
-
       const efDecl = c.efectivoDeclaradoCajero != null ? Number(c.efectivoDeclaradoCajero) : Number(c.efectivoContado);
       const taDecl = c.tarjetaDeclaradaCajero != null ? Number(c.tarjetaDeclaradaCajero) : Number(c.tarjetaContada || 0);
-      const difOrig = c.diferenciaOriginalCajero != null ? Number(c.diferenciaOriginalCajero) : Number(c.diferencia || 0);
       const transfVal = c.transferenciaContada != null ? Number(c.transferenciaContada) : Number(c.transferenciaEsperada || 0);
 
-      this.openModal(`Revisión y Arqueo — Cierre #${c.numero} · ${c.sucursalNombre} (${c.cajaNumero || 'Caja 01'})`, `
+      this.openModal(`Revisión y Arqueo — Cierre #${c.numero} · ${c.sucursalNombre}`, `
         <div class="space-y-4 text-xs">
-          <div class="bg-zinc-100 border border-zinc-300 rounded p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-bold text-sm text-zinc-900">${this.esc(c.sucursalNombre)} · ${this.esc(c.cajaNumero || 'Caja 01')} — Cajero: <span class="text-red-800">${this.esc(c.cajero)}</span></div>
-              <div class="mono text-[11px] text-zinc-600">Fecha: ${this.esc(c.fechaCierre)} · Horario: ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)} · Turno: ${this.esc(c.turnoId || '-')}</div>
-              ${c.observaciones ? `<div class="text-[11px] text-amber-900 font-semibold mt-0.5">Nota del cajero: "${this.esc(c.observaciones)}"</div>` : ''}
+              <div class="font-bold text-sm text-slate-900">${this.esc(c.sucursalNombre)} · ${this.esc(c.cajaNumero || 'Caja 01')} — Cajero: <span class="text-blue-700">${this.esc(c.cajero)}</span></div>
+              <div class="text-[11px] text-slate-500 tabular-nums">Fecha: ${this.esc(c.fechaCierre)} · Horario: ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
+              ${c.observaciones ? `<div class="text-[11px] text-amber-800 font-medium mt-0.5">Nota del cajero: "${this.esc(c.observaciones)}"</div>` : ''}
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               ${this.renderArqueoBadge(c)}
-              <button type="button" onclick="CajasApp.openA4ForCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded bg-white hover:bg-zinc-50 border border-zinc-300 font-bold cursor-pointer">Hoja A4 / Carta</button>
-              <button type="button" onclick="CajasApp.printThermalCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded btn-carbon font-bold cursor-pointer">Térmica 80mm</button>
+              <button type="button" onclick="CajasApp.openA4ForCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 font-semibold cursor-pointer">Hoja A4</button>
+              <button type="button" onclick="CajasApp.printThermalCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Comandera</button>
             </div>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div class="lg:col-span-7 space-y-3">
-              <div class="grid grid-cols-4 gap-2">
-                <div class="bg-zinc-50 p-2.5 rounded border border-zinc-200">
-                  <div class="text-[10px] font-bold uppercase text-zinc-500">Fondo Inicial</div>
-                  <div class="mono font-bold text-sm mt-0.5">${this.fmtMoney(c.fondoInicial)}</div>
-                </div>
-                <div class="bg-zinc-50 p-2.5 rounded border border-zinc-200">
-                  <div class="text-[10px] font-bold uppercase text-zinc-500">Ventas Mostrador</div>
-                  <div class="mono font-bold text-sm mt-0.5">${this.fmtMoney(c.totalVentasMostrador)}</div>
-                </div>
-                <div class="bg-zinc-50 p-2.5 rounded border border-zinc-200">
-                  <div class="text-[10px] font-bold uppercase text-zinc-500">Efvo. Esperado</div>
-                  <div class="mono font-bold text-sm text-zinc-900 mt-0.5">${this.fmtMoney(c.efectivoEsperado)}</div>
-                </div>
-                <div class="bg-zinc-50 p-2.5 rounded border border-zinc-200">
-                  <div class="text-[10px] font-bold uppercase text-zinc-500">Tarj. Esperada</div>
-                  <div class="mono font-bold text-sm text-zinc-900 mt-0.5">${this.fmtMoney(c.tarjetaEsperada)}</div>
-                </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Fondo Ini.</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.fondoInicial)}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Ventas</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Efvo. Sist.</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.efectivoEsperado)}</div></div>
+                <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200"><div class="text-[10px] font-semibold uppercase text-slate-500">Tarj. Sist.</div><div class="font-bold text-sm tabular-nums">${this.fmtMoney(c.tarjetaEsperada)}</div></div>
               </div>
 
-              <div class="border border-zinc-300 rounded overflow-hidden">
-                <div class="px-3 py-2 bg-zinc-900 text-white flex justify-between font-bold uppercase text-[11px]">
-                  <span>Gastos, Adelantos y Mercadería (${det.egresos.length})</span>
-                  <span class="mono">Efvo: ${this.fmtMoney(c.egresosEfectivo)} / Total: ${this.fmtMoney(c.totalEgresos)}</span>
-                </div>
-                <div class="divide-y divide-zinc-200 max-h-36 overflow-y-auto bg-white">
-                  ${det.egresos.map(e => typeof e === 'string'
-                    ? `<div class="px-3 py-1.5 text-[11px]">${this.esc(e)}</div>`
-                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2">
-                        <div>
-                          <span class="mono text-zinc-400">${this.esc(e.hora || '')}</span>
-                          <span class="px-1.5 py-0.2 rounded bg-zinc-200 text-[10px] font-bold uppercase ml-1">${this.esc(e.tipo || e.categoria || 'GASTO')}</span>
-                          <span class="font-semibold ml-1">${this.esc(e.concepto || e.detalle || '')}</span>
-                          ${e.afectaEfectivo === false ? `<span class="text-[10px] text-amber-700 font-bold ml-1">(Mercadería - no resta billetes)</span>` : ''}
-                        </div>
-                        <span class="mono font-bold text-red-800 shrink-0">${this.fmtMoney(e.monto)}</span>
-                      </div>`).join('') || `<div class="p-3 text-center text-zinc-400">Sin gastos ni adelantos en esta caja</div>`}
-                </div>
-              </div>
-
-              <div class="border border-zinc-300 rounded overflow-hidden">
-                <div class="px-3 py-2 bg-zinc-900 text-white flex justify-between font-bold uppercase text-[11px]">
-                  <span>Retiros de Efectivo a Tesorería (${det.retiros.length})</span>
-                  <span class="mono">${this.fmtMoney(c.totalRetiros)}</span>
-                </div>
-                <div class="divide-y divide-zinc-200 max-h-32 overflow-y-auto bg-white">
+              <div class="border border-slate-200 rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex justify-between font-bold text-slate-800"><span>Retiros a Tesorería (${det.retiros.length})</span><span class="tabular-nums">${this.fmtMoney(c.totalRetiros)}</span></div>
+                <div class="divide-y divide-slate-100 max-h-32 overflow-y-auto bg-white">
                   ${det.retiros.map(r => typeof r === 'string'
                     ? `<div class="px-3 py-1.5 text-[11px]">${this.esc(r)}</div>`
-                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2">
-                        <div><span class="mono text-zinc-400">${this.esc(r.hora || '')}</span> <b class="ml-1">${r.numero ? 'Sobre #' + r.numero : 'Retiro'}</b> · ${this.esc(r.concepto || r.observaciones || '')}</div>
-                        <span class="mono font-bold shrink-0">${this.fmtMoney(r.monto)}</span>
-                      </div>`).join('') || `<div class="p-3 text-center text-zinc-400">Sin retiros a Tesorería</div>`}
+                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(r.hora || '')}</span> <b class="ml-1">${r.numero ? 'Sobre #' + r.numero : 'Retiro'}</b> ${this.esc(r.concepto || '')} ${this.formatRetiroEstadoBadge(r)}</div><span class="font-semibold tabular-nums shrink-0">${this.fmtMoney(r.monto)}</span></div>`).join('') || `<div class="p-3 text-center text-slate-400">Sin retiros</div>`}
                 </div>
               </div>
 
-              <div class="border border-red-300 rounded overflow-hidden bg-white">
-                <div class="px-3 py-1.5 bg-red-900 text-white flex justify-between font-bold uppercase text-[10.5px]">
-                  <span>Tickets Anulados y Motivo (${det.anuladosUnified.length})</span>
-                  ${Number(c.totalAnuladosMonto) > 0 ? `<span class="mono">${this.fmtMoney(c.totalAnuladosMonto)}</span>` : ''}
-                </div>
-                <div class="divide-y divide-red-100 max-h-32 overflow-y-auto">
-                  ${det.anuladosUnified.map(a => a.rawLine
-                    ? `<div class="px-3 py-1.5 text-[11px] font-semibold text-red-950">${this.esc(a.rawLine)}</div>`
-                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                        <div>
-                          <span class="mono text-zinc-500">${this.esc(a.hora)}</span>
-                          <b class="mono text-red-900 ml-1">${this.esc(a.numero)}</b>
-                          <span class="font-semibold text-zinc-800 ml-1">— Motivo: ${this.esc(a.motivo)}</span>
-                          ${a.autorizadoPor ? `<span class="text-[10px] text-zinc-500 ml-1">(Sup: ${this.esc(a.autorizadoPor)})</span>` : ''}
-                        </div>
-                        ${a.total != null ? `<span class="mono font-bold text-red-800 shrink-0">${this.fmtMoney(a.total)}</span>` : ''}
-                      </div>`
-                  ).join('') || `<div class="p-2.5 text-center text-zinc-400">Sin tickets anulados en este turno</div>`}
+              <div class="border border-slate-200 rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex justify-between font-bold text-slate-800"><span>Gastos y personal (${det.egresos.length})</span><span class="tabular-nums text-rose-700">${this.fmtMoney(c.totalEgresos)}</span></div>
+                <div class="divide-y divide-slate-100 max-h-32 overflow-y-auto bg-white">
+                  ${det.egresos.map(e => typeof e === 'string'
+                    ? `<div class="px-3 py-1.5 text-[11px]">${this.esc(e)}</div>`
+                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(e.hora || '')}</span> <b class="ml-1">${this.esc(e.concepto || '')}</b></div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${this.fmtMoney(e.monto)}</span></div>`).join('') || `<div class="p-3 text-center text-slate-400">Sin egresos</div>`}
                 </div>
               </div>
+
+              <div class="border border-blue-200 rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-blue-50 border-b border-blue-200 flex justify-between font-bold text-blue-900"><span>Ventas en Cuenta Corriente (${det.cuentasCorrientes.length})</span><span class="tabular-nums">${this.fmtMoney(c.ventasCtaCte || 0)}</span></div>
+                <div class="divide-y divide-slate-100 max-h-28 overflow-y-auto bg-white">
+                  ${det.cuentasCorrientes.map(l => `<div class="px-3 py-1.5 text-[11px] tabular-nums">${this.esc(l)}</div>`).join('') || `<div class="p-3 text-center text-slate-400">Sin ventas en cuenta corriente</div>`}
+                </div>
+              </div>
+
+              ${det.anuladosUnified.length ? `
+                <div class="border border-rose-200 rounded-xl overflow-hidden">
+                  <div class="px-3 py-2 bg-rose-50 border-b border-rose-200 flex justify-between font-bold text-rose-900"><span>Tickets anulados (${det.anuladosUnified.length})</span><span class="tabular-nums">${this.fmtMoney(c.totalAnuladosMonto || 0)}</span></div>
+                  <div class="divide-y divide-slate-100 max-h-28 overflow-y-auto bg-white">
+                    ${det.anuladosUnified.map(a => a.rawLine ? `<div class="px-3 py-1.5 text-[11px]">${this.esc(a.rawLine)}</div>` : `<div class="px-3 py-1.5 flex justify-between gap-2"><div><b class="text-rose-800">${this.esc(a.numero)}</b> · ${this.esc(a.motivo)}</div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${a.total != null ? this.fmtMoney(a.total) : ''}</span></div>`).join('')}
+                  </div>
+                </div>` : ''}
             </div>
 
-            <!-- PANEL DE ARQUEADORA -->
-            <form id="adm-arqueo-form" class="lg:col-span-5 bg-zinc-50 border-2 border-zinc-300 rounded p-4 flex flex-col justify-between space-y-3">
+            <form id="adm-arqueo-form" class="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 flex flex-col justify-between">
               <div class="space-y-3">
-                <div class="border-b border-zinc-300 pb-2">
-                  <div class="text-xs font-bold uppercase tracking-wide text-red-800">Planilla de Arqueadora</div>
-                  <div class="text-[11px] text-zinc-600">Puede corregir efectivo o tarjetas si hubo un error al anotar la rendición.</div>
-                </div>
-
-                <div class="bg-white border border-zinc-200 rounded p-2.5 text-[11px] space-y-1">
-                  <div class="font-bold uppercase text-zinc-500 text-[10px]">Declarado originalmente por el cajero</div>
-                  <div class="flex justify-between"><span>Efectivo anotado cajero:</span><b class="mono">${this.fmtMoney(efDecl)}</b></div>
-                  <div class="flex justify-between"><span>Tarjetas anotadas cajero:</span><b class="mono">${this.fmtMoney(taDecl)}</b></div>
-                  <div class="flex justify-between"><span>Dif. original cajero:</span><b class="mono ${difOrig < -0.01 ? 'text-red-700' : 'text-zinc-800'}">${this.fmtMoney(difOrig)}</b></div>
-                </div>
-
+                <div class="text-xs font-bold text-slate-900 border-b border-slate-200 pb-2">Valores verificados en arqueo</div>
+                <div class="text-[11px] text-slate-500">Declarado por cajero — Efvo: <b>${this.fmtMoney(efDecl)}</b> · Tarj: <b>${this.fmtMoney(taDecl)}</b></div>
                 <div>
-                  <label class="block text-[11px] font-bold uppercase text-zinc-700 mb-1">Efectivo Real Contado en Arqueo ($)</label>
+                  <label class="block text-[11px] font-semibold text-slate-700 mb-1">Efectivo real contado ($)</label>
                   <div class="flex gap-1.5">
-                    <input id="arq-inp-efvo" name="efectivoArqueado" type="number" step="0.01" required value="${Number(c.efectivoContado).toFixed(2)}"
-                      oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')"
-                      class="mono flex-1 px-3 py-2 rounded border-2 border-zinc-300 focus:border-red-800 bg-white font-bold text-base outline-none" />
-                    <button type="button" title="Igualar al esperado del sistema"
-                      onclick="document.getElementById('arq-inp-efvo').value='${Number(c.efectivoEsperado).toFixed(2)}'; CajasApp.recalcArqueoPreview('${this.esc(c.id)}');"
-                      class="px-2.5 rounded bg-zinc-200 hover:bg-zinc-300 font-bold text-[10px] uppercase cursor-pointer">Exacto</button>
+                    <input id="arq-inp-efvo" name="efectivoArqueado" type="number" step="0.01" required value="${Number(c.efectivoContado).toFixed(2)}" oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-600 bg-white font-bold text-sm tabular-nums outline-none" />
+                    <button type="button" onclick="document.getElementById('arq-inp-efvo').value='${Number(c.efectivoEsperado).toFixed(2)}'; CajasApp.recalcArqueoPreview('${this.esc(c.id)}');" class="px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold cursor-pointer">Exacto</button>
                   </div>
-                  <div id="arq-dif-efvo" class="mono text-[11px] mt-0.5 text-zinc-600"></div>
+                  <div id="arq-dif-efvo" class="text-[11px] mt-0.5 font-semibold tabular-nums"></div>
                 </div>
-
                 <div>
-                  <label class="block text-[11px] font-bold uppercase text-zinc-700 mb-1">Tarjetas / Lote Posnet Real ($)</label>
+                  <label class="block text-[11px] font-semibold text-slate-700 mb-1">Tarjetas / Lote Posnet real ($)</label>
                   <div class="flex gap-1.5">
-                    <input id="arq-inp-tarj" name="tarjetaArqueada" type="number" step="0.01" required value="${Number(c.tarjetaContada || 0).toFixed(2)}"
-                      oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')"
-                      class="mono flex-1 px-3 py-2 rounded border-2 border-zinc-300 focus:border-red-800 bg-white font-bold text-base outline-none" />
-                    <button type="button" title="Igualar a tarjetas del sistema"
-                      onclick="document.getElementById('arq-inp-tarj').value='${Number(c.tarjetaEsperada || 0).toFixed(2)}'; CajasApp.recalcArqueoPreview('${this.esc(c.id)}');"
-                      class="px-2.5 rounded bg-zinc-200 hover:bg-zinc-300 font-bold text-[10px] uppercase cursor-pointer">Exacto</button>
+                    <input id="arq-inp-tarj" name="tarjetaArqueada" type="number" step="0.01" required value="${Number(c.tarjetaContada || 0).toFixed(2)}" oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-600 bg-white font-bold text-sm tabular-nums outline-none" />
+                    <button type="button" onclick="document.getElementById('arq-inp-tarj').value='${Number(c.tarjetaEsperada || 0).toFixed(2)}'; CajasApp.recalcArqueoPreview('${this.esc(c.id)}');" class="px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold cursor-pointer">Exacto</button>
                   </div>
-                  <div id="arq-dif-tarj" class="mono text-[11px] mt-0.5 text-zinc-600"></div>
+                  <div id="arq-dif-tarj" class="text-[11px] mt-0.5 font-semibold tabular-nums"></div>
                 </div>
-
                 <div class="grid grid-cols-2 gap-2">
                   <div>
-                    <label class="block text-[10px] font-bold uppercase text-zinc-600 mb-1">Transferencias ($)</label>
-                    <input id="arq-inp-transf" name="transferenciaArqueada" type="number" step="0.01" value="${Number(transfVal).toFixed(2)}"
-                      oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')"
-                      class="mono w-full px-2.5 py-1.5 rounded border border-zinc-300 bg-white font-bold" />
+                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Transferencias ($)</label>
+                    <input id="arq-inp-transf" name="transferenciaArqueada" type="number" step="0.01" value="${Number(transfVal).toFixed(2)}" oninput="CajasApp.recalcArqueoPreview('${this.esc(c.id)}')" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold tabular-nums" />
                   </div>
                   <div>
-                    <label class="block text-[10px] font-bold uppercase text-zinc-600 mb-1">Arqueadora / Revisó</label>
-                    <input name="arqueadoPor" required value="${this.esc(c.arqueadoPor || this.getAdminActorName())}"
-                      class="w-full px-2.5 py-1.5 rounded border border-zinc-300 bg-white font-bold" />
+                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Revisó</label>
+                    <input name="arqueadoPor" required value="${this.esc(c.arqueadoPor || this.getAdminActorName())}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-medium" />
                   </div>
                 </div>
-
                 <div>
-                  <label class="block text-[10px] font-bold uppercase text-zinc-600 mb-1">Observaciones del Arqueo</label>
-                  <input name="notasArqueo" value="${this.esc(c.notasArqueo || '')}" placeholder="Ej: Cupón Posnet estaba anotado en efectivo, corregido OK..."
-                    class="w-full px-2.5 py-1.5 rounded border border-zinc-300 bg-white" />
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Observaciones</label>
+                  <input name="notasArqueo" value="${this.esc(c.notasArqueo || '')}" placeholder="Nota opcional del arqueo..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
                 </div>
-
-                <div id="arq-live-result" class="p-3 rounded border-2 text-center"></div>
+                <div id="arq-live-result" class="p-3 rounded-xl border text-center"></div>
               </div>
-
-              <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded btn-mignani font-bold uppercase tracking-wide text-xs cursor-pointer shadow">
-                Guardar y Marcar Caja como Arqueada
-              </button>
+              <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm cursor-pointer">Guardar y marcar como arqueada</button>
             </form>
           </div>
         </div>`, 'max-w-6xl');
@@ -872,10 +828,7 @@
         this.closeModal();
         await this.reload();
         this.render();
-        const outLbl = res.cierre.resultadoArqueo === 'CONTROLADA'
-          ? 'CONTROLADA ($ 0,00)'
-          : (res.cierre.resultadoArqueo === 'A_FAVOR' ? 'A FAVOR' : 'EN CONTRA');
-        this.toast(`Caja #${c.numero} marcada como ARQUEADA · ${outLbl}`);
+        this.toast(`Caja #${c.numero} marcada como arqueada`);
       };
     },
 
@@ -905,23 +858,23 @@
       const elRes = document.getElementById('arq-live-result');
 
       if (elEf) {
-        elEf.textContent = `Esperado sistema: ${this.fmtMoney(efvoSist)} · Dif. Efectivo: ${difEf > 0.01 ? '+ ' : ''}${this.fmtMoney(difEf)}`;
-        elEf.className = `mono text-[11px] mt-0.5 font-bold ${difEf < -0.01 ? 'text-red-700' : (difEf > 0.01 ? 'text-sky-700' : 'text-emerald-700')}`;
+        elEf.textContent = `Esperado: ${this.fmtMoney(efvoSist)} · Dif.: ${difEf > 0.01 ? '+ ' : ''}${this.fmtMoney(difEf)}`;
+        elEf.className = `text-[11px] mt-0.5 font-semibold tabular-nums ${difEf < -0.01 ? 'text-rose-700' : (difEf > 0.01 ? 'text-blue-700' : 'text-emerald-700')}`;
       }
       if (elTa) {
-        elTa.textContent = `Esperado sistema: ${this.fmtMoney(tarjSist)} · Dif. Tarjetas: ${difTa > 0.01 ? '+ ' : ''}${this.fmtMoney(difTa)}`;
-        elTa.className = `mono text-[11px] mt-0.5 font-bold ${difTa < -0.01 ? 'text-red-700' : (difTa > 0.01 ? 'text-sky-700' : 'text-emerald-700')}`;
+        elTa.textContent = `Esperado: ${this.fmtMoney(tarjSist)} · Dif.: ${difTa > 0.01 ? '+ ' : ''}${this.fmtMoney(difTa)}`;
+        elTa.className = `text-[11px] mt-0.5 font-semibold tabular-nums ${difTa < -0.01 ? 'text-rose-700' : (difTa > 0.01 ? 'text-blue-700' : 'text-emerald-700')}`;
       }
       if (elRes) {
         if (Math.abs(difFinal) <= 0.01) {
-          elRes.className = 'p-3 rounded border-2 border-emerald-500 bg-emerald-50 text-emerald-950 text-center';
-          elRes.innerHTML = `<div class="text-[11px] font-bold uppercase">Resultado de Arqueo</div><div class="mono text-lg font-bold mt-0.5">CAJA CONTROLADA ($ 0,00)</div>`;
+          elRes.className = 'p-3 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-center';
+          elRes.innerHTML = `<div class="text-[10px] font-semibold uppercase">Resultado</div><div class="text-base font-bold mt-0.5 tabular-nums">Caja controlada ($ 0,00)</div>`;
         } else if (difFinal > 0.01) {
-          elRes.className = 'p-3 rounded border-2 border-sky-500 bg-sky-50 text-sky-950 text-center';
-          elRes.innerHTML = `<div class="text-[11px] font-bold uppercase">Resultado de Arqueo · Sobrante A Favor</div><div class="mono text-lg font-bold mt-0.5">+ ${this.fmtMoney(difFinal)}</div>`;
+          elRes.className = 'p-3 rounded-xl border border-blue-300 bg-blue-50 text-blue-900 text-center';
+          elRes.innerHTML = `<div class="text-[10px] font-semibold uppercase">Sobrante a favor</div><div class="text-base font-bold mt-0.5 tabular-nums">+ ${this.fmtMoney(difFinal)}</div>`;
         } else {
-          elRes.className = 'p-3 rounded border-2 border-red-600 bg-red-50 text-red-950 text-center';
-          elRes.innerHTML = `<div class="text-[11px] font-bold uppercase">Resultado de Arqueo · Faltante En Contra</div><div class="mono text-lg font-bold mt-0.5">${this.fmtMoney(difFinal)}</div>`;
+          elRes.className = 'p-3 rounded-xl border border-rose-300 bg-rose-50 text-rose-900 text-center';
+          elRes.innerHTML = `<div class="text-[10px] font-semibold uppercase">Faltante en contra</div><div class="text-base font-bold mt-0.5 tabular-nums">${this.fmtMoney(difFinal)}</div>`;
         }
       }
     },
@@ -930,12 +883,6 @@
       const det = this.getShiftDetailsForCierre(c);
       const isArq = c.estadoArqueo === 'ARQUEADA';
       const resTxt = !isArq ? 'PENDIENTE DE ARQUEO' : (c.resultadoArqueo === 'CONTROLADA' ? 'CAJA CONTROLADA' : (c.resultadoArqueo === 'A_FAVOR' ? 'ARQUEADA - A FAVOR' : 'ARQUEADA - EN CONTRA'));
-
-      const metaLines = [
-        `SUCURSAL: ${c.sucursalNombre} (${c.cajaNumero || 'Caja 01'})`,
-        `CAJERO: ${c.cajero || ''}   FECHA: ${c.fechaCierre} (${c.horaApertura || '--'} a ${c.horaCierre})`,
-        `ESTADO: ${resTxt}`
-      ];
 
       const sections = [
         {
@@ -958,12 +905,20 @@
             `Egresos Efectivo:    ${this.fmtMoney(c.egresosEfectivo)}`,
             `Total Justificado:   ${this.fmtMoney(c.totalJustificado)}`
           ]
+        },
+        {
+          title: `3. RETIROS A TESORERÍA (${det.retiros.length})`,
+          lines: det.retiros.length ? det.retiros.map(r => this.formatRetiroPlainText(r)) : ['Sin retiros en el turno']
+        },
+        {
+          title: `4. VENTAS EN CUENTA CORRIENTE (${det.cuentasCorrientes.length})`,
+          lines: det.cuentasCorrientes.length ? det.cuentasCorrientes : ['Sin ventas en cuenta corriente']
         }
       ];
 
       if (det.anuladosUnified && det.anuladosUnified.length > 0) {
         sections.push({
-          title: `3. TICKETS ANULADOS Y MOTIVO (${det.anuladosUnified.length})`,
+          title: `5. TICKETS ANULADOS (${det.anuladosUnified.length})`,
           lines: det.anuladosUnified.map(a => a.rawLine ? a.rawLine : `[${a.hora || '--:--'}] #${a.numero} ${a.total != null ? this.fmtMoney(a.total) : ''} - Motivo: ${a.motivo}`)
         });
       }
@@ -972,7 +927,11 @@
         format,
         empresa: `MIGNANI — ${c.sucursalNombre}`,
         banner: `PLANILLA DE CIERRE Y ARQUEO #${c.numero}`,
-        metaLines,
+        metaLines: [
+          `SUCURSAL: ${c.sucursalNombre} (${c.cajaNumero || 'Caja 01'})`,
+          `CAJERO: ${c.cajero || ''}   FECHA: ${c.fechaCierre} (${c.horaApertura || '--'} a ${c.horaCierre})`,
+          `ESTADO: ${resTxt}`
+        ],
         sections,
         totals: [{ label: 'DIFERENCIA FINAL CAJA:', value: this.fmtMoney(c.diferencia), highlight: true }],
         signatures: [`Firma Cajero (${c.cajero || ''})`, `Arqueo (${c.arqueadoPor || 'Administración'})`],
@@ -985,7 +944,7 @@
       if (!c) return;
       await this.api('/api/print', this.buildCierrePrintPayload(c, 'THERMAL'));
       await this.reload();
-      this.toast('Cierre / Arqueo enviado a impresora térmica 80mm');
+      this.toast('Cierre enviado a comandera');
     },
 
     openA4ForCierre(cierreId) {
@@ -995,226 +954,331 @@
       const dif = Number(c.diferencia) || 0;
       const efDecl = c.efectivoDeclaradoCajero != null ? Number(c.efectivoDeclaradoCajero) : Number(c.efectivoContado);
       const taDecl = c.tarjetaDeclaradaCajero != null ? Number(c.tarjetaDeclaradaCajero) : Number(c.tarjetaContada || 0);
-
       this.currentA4Payload = this.buildCierrePrintPayload(c, 'A4');
 
       document.getElementById('adm-a4-sheet').innerHTML = `
-        <div class="space-y-5 text-xs">
-          <div class="flex items-center justify-between border-b-2 border-zinc-900 pb-4">
+        <div class="space-y-3 text-[11px] leading-snug">
+          <div class="flex items-center justify-between border-b-2 border-slate-900 pb-2.5">
             <div class="flex items-center gap-3">
-              <img src="logo-crop.png" alt="Mignani" class="h-12 object-contain" />
+              <img src="logo-crop.png" alt="Logo" class="h-11 object-contain" />
               <div>
-                <div class="text-base font-bold uppercase tracking-wide">Planilla de Cierre y Arqueo de Caja #${c.numero}</div>
-                <div class="text-xs text-zinc-600">${this.esc(c.sucursalNombre)} · <b>${this.esc(c.cajaNumero || 'Caja 01')}</b> · Cajero: <b>${this.esc(c.cajero)}</b></div>
+                <div class="text-sm font-bold uppercase tracking-wide">Planilla de Cierre y Arqueo de Caja #${c.numero}</div>
+                <div class="text-slate-600">${this.esc(c.sucursalNombre)} · <b>${this.esc(c.cajaNumero || 'Caja 01')}</b> · Cajero: <b>${this.esc(c.cajero)}</b></div>
               </div>
             </div>
-            <div class="text-right">
-              <div class="mono font-bold text-sm">${this.esc(c.fechaCierre)} · ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
-              <div class="mt-1">${this.renderArqueoBadge(c)}</div>
+            <div class="text-right tabular-nums">
+              <div class="font-bold">${this.esc(c.fechaCierre)} · ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
+              <div class="mt-0.5">${this.renderArqueoBadge(c)}</div>
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-5">
-            <div class="border border-zinc-300 rounded p-3.5 space-y-1.5">
-              <div class="font-bold uppercase text-zinc-700 border-b border-zinc-200 pb-1 mb-1">1. Ventas y Movimientos del Sistema</div>
-              <div class="flex justify-between"><span>Fondo Inicial de Apertura:</span><b class="mono">${this.fmtMoney(c.fondoInicial)}</b></div>
-              <div class="flex justify-between"><span>Total Ventas Mostrador:</span><b class="mono">${this.fmtMoney(c.totalVentasMostrador)}</b></div>
-              <div class="flex justify-between"><span>Ventas en Cuenta Corriente:</span><b class="mono">${this.fmtMoney(c.ventasCtaCte)}</b></div>
-              <div class="flex justify-between"><span>Transferencias / QR:</span><b class="mono">${this.fmtMoney(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada)}</b></div>
-              <div class="flex justify-between"><span>Retiros a Tesorería (${det.retiros.length}):</span><b class="mono">${this.fmtMoney(c.totalRetiros)}</b></div>
-              <div class="flex justify-between"><span>Gastos / Adelantos en Efectivo (${det.egresos.length}):</span><b class="mono">${this.fmtMoney(c.egresosEfectivo)}</b></div>
-              <div class="flex justify-between pt-1 border-t border-zinc-200 text-amber-900"><span>Ventas Delivery (Informativo aparte):</span><b class="mono">${this.fmtMoney(c.totalVentasDelivery)}</b></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="border border-slate-300 rounded-lg p-2.5 space-y-1">
+              <div class="font-bold uppercase text-slate-700 border-b border-slate-200 pb-0.5 text-[10px]">1. Ventas y Movimientos del Sistema</div>
+              <div class="flex justify-between"><span>Fondo inicial:</span><b class="tabular-nums">${this.fmtMoney(c.fondoInicial)}</b></div>
+              <div class="flex justify-between"><span>Total ventas mostrador:</span><b class="tabular-nums">${this.fmtMoney(c.totalVentasMostrador)}</b></div>
+              <div class="flex justify-between"><span>Ventas en cuenta corriente:</span><b class="tabular-nums">${this.fmtMoney(c.ventasCtaCte)}</b></div>
+              <div class="flex justify-between"><span>Transferencias / QR:</span><b class="tabular-nums">${this.fmtMoney(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada)}</b></div>
+              <div class="flex justify-between"><span>Retiros a Tesorería (${det.retiros.length}):</span><b class="tabular-nums">${this.fmtMoney(c.totalRetiros)}</b></div>
+              <div class="flex justify-between"><span>Gastos / adelantos efectivo (${det.egresos.length}):</span><b class="tabular-nums">${this.fmtMoney(c.egresosEfectivo)}</b></div>
+              <div class="flex justify-between pt-0.5 border-t border-slate-200 text-amber-900"><span>Delivery (informativo aparte):</span><b class="tabular-nums">${this.fmtMoney(c.totalVentasDelivery)}</b></div>
             </div>
 
-            <div class="border border-zinc-300 rounded p-3.5 space-y-1.5">
-              <div class="font-bold uppercase text-zinc-700 border-b border-zinc-200 pb-1 mb-1">2. Conciliación y Arqueo Final</div>
-              <div class="flex justify-between text-zinc-500"><span>Declarado Cajero (Efvo / Tarj):</span><span class="mono">${this.fmtMoney(efDecl)} / ${this.fmtMoney(taDecl)}</span></div>
-              <div class="flex justify-between"><span>Efectivo Esperado vs. Arqueado:</span><b class="mono">${this.fmtMoney(c.efectivoEsperado)} → ${this.fmtMoney(c.efectivoContado)}</b></div>
-              <div class="flex justify-between"><span>Diferencia Efectivo:</span><b class="mono ${Number(c.diferenciaEfectivo) < -0.01 ? 'text-red-700' : ''}">${this.fmtMoney(c.diferenciaEfectivo)}</b></div>
-              <div class="flex justify-between"><span>Tarjetas Esperadas vs. Arqueadas:</span><b class="mono">${this.fmtMoney(c.tarjetaEsperada)} → ${this.fmtMoney(c.tarjetaContada || 0)}</b></div>
-              <div class="flex justify-between"><span>Diferencia Tarjetas:</span><b class="mono ${Number(c.diferenciaTarjeta) < -0.01 ? 'text-red-700' : ''}">${this.fmtMoney(c.diferenciaTarjeta)}</b></div>
-              <div class="flex justify-between pt-1.5 border-t-2 border-zinc-900 text-sm">
-                <span class="font-bold uppercase">Diferencia Final Caja:</span>
-                <b class="mono ${dif < -0.01 ? 'text-red-700' : 'text-emerald-800'}">${dif > 0.01 ? '+ ' : ''}${this.fmtMoney(dif)}</b>
+            <div class="border border-slate-300 rounded-lg p-2.5 space-y-1 flex flex-col justify-between">
+              <div class="space-y-1">
+                <div class="font-bold uppercase text-slate-700 border-b border-slate-200 pb-0.5 text-[10px]">2. Conciliación y Arqueo Final</div>
+                <div class="flex justify-between text-slate-500"><span>Declarado cajero (Efvo / Tarj):</span><span class="tabular-nums">${this.fmtMoney(efDecl)} / ${this.fmtMoney(taDecl)}</span></div>
+                <div class="flex justify-between"><span>Efectivo esperado vs. arqueado:</span><b class="tabular-nums">${this.fmtMoney(c.efectivoEsperado)} → ${this.fmtMoney(c.efectivoContado)}</b></div>
+                <div class="flex justify-between"><span>Diferencia efectivo:</span><b class="tabular-nums ${Number(c.diferenciaEfectivo) < -0.01 ? 'text-rose-700' : ''}">${this.fmtMoney(c.diferenciaEfectivo)}</b></div>
+                <div class="flex justify-between"><span>Tarjetas esperadas vs. arqueadas:</span><b class="tabular-nums">${this.fmtMoney(c.tarjetaEsperada)} → ${this.fmtMoney(c.tarjetaContada || 0)}</b></div>
+                <div class="flex justify-between"><span>Diferencia tarjetas:</span><b class="tabular-nums ${Number(c.diferenciaTarjeta) < -0.01 ? 'text-rose-700' : ''}">${this.fmtMoney(c.diferenciaTarjeta)}</b></div>
+              </div>
+              <div class="flex justify-between pt-1 border-t-2 border-slate-900 text-xs font-bold">
+                <span class="uppercase">Diferencia final caja:</span>
+                <span class="tabular-nums ${dif < -0.01 ? 'text-rose-700' : 'text-emerald-800'}">${dif > 0.01 ? '+ ' : ''}${this.fmtMoney(dif)}</span>
               </div>
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-5">
-            <div class="border border-zinc-300 rounded overflow-hidden">
-              <div class="px-3 py-1.5 bg-zinc-100 font-bold uppercase text-[11px] border-b border-zinc-300">Detalle de Retiros a Tesorería (${det.retiros.length})</div>
-              <table class="w-full text-[11px]">
-                <tbody class="divide-y divide-zinc-200">
-                  ${det.retiros.map(r => typeof r === 'string'
-                    ? `<tr><td class="px-2.5 py-1.5">${this.esc(r)}</td></tr>`
-                    : `<tr><td class="mono px-2.5 py-1.5">${this.esc(r.hora || '')}</td><td class="px-2 py-1.5">${this.esc(r.concepto || r.observaciones || 'Sobre Retiro')}</td><td class="mono px-2.5 py-1.5 text-right font-bold">${this.fmtMoney(r.monto)}</td></tr>`).join('') || `<tr><td class="p-3 text-center text-zinc-400">Sin retiros</td></tr>`}
-                </tbody>
-              </table>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="border border-slate-300 rounded-lg overflow-hidden">
+              <div class="px-2.5 py-1 bg-slate-100 font-bold uppercase text-[10px] border-b border-slate-300">3. Retiros a Tesorería (${det.retiros.length})</div>
+              <div class="p-2 space-y-0.5 text-[10px]">
+                ${det.retiros.length ? det.retiros.map(r => `<div>${this.esc(this.formatRetiroPlainText(r))}</div>`).join('') : '<div class="text-slate-400">Sin retiros</div>'}
+              </div>
             </div>
-
-            <div class="border border-zinc-300 rounded overflow-hidden">
-              <div class="px-3 py-1.5 bg-zinc-100 font-bold uppercase text-[11px] border-b border-zinc-300">Detalle de Gastos y Empleados (${det.egresos.length})</div>
-              <table class="w-full text-[11px]">
-                <tbody class="divide-y divide-zinc-200">
-                  ${det.egresos.map(e => typeof e === 'string'
-                    ? `<tr><td class="px-2.5 py-1.5">${this.esc(e)}</td></tr>`
-                    : `<tr><td class="mono px-2.5 py-1.5">${this.esc(e.hora || '')}</td><td class="px-2 py-1.5">${this.esc(e.concepto || e.detalle || '')}</td><td class="mono px-2.5 py-1.5 text-right font-bold">${this.fmtMoney(e.monto)}</td></tr>`).join('') || `<tr><td class="p-3 text-center text-zinc-400">Sin egresos</td></tr>`}
-                </tbody>
-              </table>
+            <div class="border border-slate-300 rounded-lg overflow-hidden">
+              <div class="px-2.5 py-1 bg-slate-100 font-bold uppercase text-[10px] border-b border-slate-300">4. Gastos y personal (${det.egresos.length})</div>
+              <div class="p-2 space-y-0.5 text-[10px]">
+                ${det.egresos.length ? det.egresos.map(e => typeof e === 'string' ? `<div>${this.esc(e)}</div>` : `<div class="flex justify-between gap-2"><span>${this.esc(e.hora || '')} ${this.esc(e.concepto || '')}</span><b class="tabular-nums shrink-0">${this.fmtMoney(e.monto)}</b></div>`).join('') : '<div class="text-slate-400">Sin egresos</div>'}
+              </div>
             </div>
           </div>
 
-          <div class="border border-red-300 rounded overflow-hidden">
-            <div class="px-3 py-1.5 bg-red-50 font-bold uppercase text-[11px] text-red-950 border-b border-red-200 flex justify-between">
-              <span>Detalle de Tickets Anulados y Motivo (${det.anuladosUnified.length})</span>
-              ${Number(c.totalAnuladosMonto) > 0 ? `<span class="mono">${this.fmtMoney(c.totalAnuladosMonto)}</span>` : ''}
+          <div class="grid grid-cols-2 gap-3">
+            <div class="border border-blue-200 rounded-lg overflow-hidden">
+              <div class="px-2.5 py-1 bg-blue-50 font-bold uppercase text-[10px] text-blue-900 border-b border-blue-200 flex justify-between">
+                <span>5. Detalle Cuentas Corrientes (${det.cuentasCorrientes.length})</span>
+                <span class="tabular-nums">${this.fmtMoney(c.ventasCtaCte || 0)}</span>
+              </div>
+              <div class="p-2 space-y-0.5 text-[10px] tabular-nums">
+                ${det.cuentasCorrientes.length ? det.cuentasCorrientes.map(l => `<div>${this.esc(l)}</div>`).join('') : '<div class="text-slate-400">Sin ventas en cuenta corriente</div>'}
+              </div>
             </div>
-            <table class="w-full text-[11px]">
-              <tbody class="divide-y divide-zinc-200">
-                ${det.anuladosUnified.map(a => a.rawLine
-                  ? `<tr><td class="px-2.5 py-1.5 font-semibold text-zinc-800">${this.esc(a.rawLine)}</td></tr>`
-                  : `<tr>
-                      <td class="mono px-2.5 py-1.5 w-16">${this.esc(a.hora)}</td>
-                      <td class="mono px-2 py-1.5 font-bold text-red-900 w-36">${this.esc(a.numero)}</td>
-                      <td class="px-2 py-1.5"><b>Motivo:</b> ${this.esc(a.motivo)} ${a.autorizadoPor ? `<span class="text-zinc-500">(Autorizó: ${this.esc(a.autorizadoPor)})</span>` : ''}</td>
-                      <td class="mono px-2.5 py-1.5 text-right font-bold text-red-800 w-28">${a.total != null ? this.fmtMoney(a.total) : ''}</td>
-                    </tr>`
-                ).join('') || `<tr><td class="p-2.5 text-center text-zinc-400">Sin tickets anulados en este cierre</td></tr>`}
-              </tbody>
-            </table>
+            <div class="border border-rose-200 rounded-lg overflow-hidden">
+              <div class="px-2.5 py-1 bg-rose-50 font-bold uppercase text-[10px] text-rose-900 border-b border-rose-200 flex justify-between">
+                <span>6. Tickets anulados (${det.anuladosUnified.length})</span>
+                <span class="tabular-nums">${this.fmtMoney(c.totalAnuladosMonto || 0)}</span>
+              </div>
+              <div class="p-2 space-y-0.5 text-[10px]">
+                ${det.anuladosUnified.length ? det.anuladosUnified.map(a => a.rawLine ? `<div>${this.esc(a.rawLine)}</div>` : `<div><b>${this.esc(a.numero)}</b> · ${this.esc(a.motivo)} ${a.total != null ? this.fmtMoney(a.total) : ''}</div>`).join('') : '<div class="text-slate-400">Sin tickets anulados</div>'}
+              </div>
+            </div>
           </div>
 
-          ${c.notasArqueo || c.observaciones ? `
-            <div class="border border-zinc-300 rounded p-3 bg-zinc-50 text-[11px] space-y-1">
-              ${c.observaciones ? `<div><b>Observación Cajero:</b> ${this.esc(c.observaciones)}</div>` : ''}
-              ${c.notasArqueo ? `<div><b>Observación Arqueadora (${this.esc(c.arqueadoPor || '')}):</b> ${this.esc(c.notasArqueo)}</div>` : ''}
-            </div>` : ''}
+          ${c.notasArqueo || c.observaciones ? `<div class="border border-slate-200 rounded-lg p-2 bg-slate-50 text-[10px]">${c.observaciones ? `<div><b>Obs. cajero:</b> ${this.esc(c.observaciones)}</div>` : ''}${c.notasArqueo ? `<div><b>Obs. arqueo:</b> ${this.esc(c.notasArqueo)}</div>` : ''}</div>` : ''}
 
-          <div class="grid grid-cols-2 gap-12 pt-10 pb-2 text-center text-[11px] text-zinc-600">
-            <div class="border-t border-zinc-400 pt-1.5">Firma Cajero (${this.esc(c.cajero)})</div>
-            <div class="border-t border-zinc-400 pt-1.5">Firma Arqueadora / Administración (${this.esc(c.arqueadoPor || 'Control de Cajas')})</div>
+          <div class="grid grid-cols-2 gap-12 pt-7 pb-1 text-center text-[10.5px] text-slate-600">
+            <div class="border-t border-slate-400 pt-1">Firma Cajero (${this.esc(c.cajero)})</div>
+            <div class="border-t border-slate-400 pt-1">Firma Administración (${this.esc(c.arqueadoPor || 'Control de Cajas')})</div>
           </div>
         </div>`;
 
       document.getElementById('adm-a4-overlay').classList.remove('hidden');
     },
 
-    closeA4Sheet() {
-      document.getElementById('adm-a4-overlay').classList.add('hidden');
-    },
+    closeA4Sheet() { document.getElementById('adm-a4-overlay').classList.add('hidden'); },
 
     async sendCurrentA4ToBackendPrinter() {
       if (!this.currentA4Payload) return;
       await this.api('/api/print', this.currentA4Payload);
-      this.toast('Planilla enviada a impresora A4 / Carta configurada');
+      this.toast('Planilla enviada a impresora A4');
     },
 
     // =========================================================================
-    // 2. ARTÍCULOS, PRECIOS POR SUCURSAL Y CARTELES DE OFERTA GÓNDOLA (75MM)
+    // 2. VENTAS POR SUCURSAL EN TIEMPO REAL (Total + Tickets / Clientes)
+    // =========================================================================
+    renderVentasSucursal(box) {
+      const branches = this.getRetailBranches();
+      if (this.ventasFechaFilter === 'HOY') {
+        // Mantener filtro rápido por fecha
+      }
+      box.innerHTML = `
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end gap-3 text-xs">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Sucursal</label>
+            <select id="vs-suc" onchange="CajasApp.ventasSucFilter=this.value; CajasApp.paintVentasSucursalBody();" class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800">
+              <option value="TODAS" ${this.ventasSucFilter === 'TODAS' ? 'selected' : ''}>Todas las sucursales</option>
+              ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.ventasSucFilter === b.id ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Fecha</label>
+            <select id="vs-fecha" onchange="CajasApp.ventasFechaFilter=this.value; CajasApp.paintVentasSucursalBody();" class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800">
+              <option value="HOY" ${this.ventasFechaFilter === 'HOY' ? 'selected' : ''}>Hoy (${this.todayISO()})</option>
+              <option value="TODAS" ${this.ventasFechaFilter === 'TODAS' ? 'selected' : ''}>Todo el historial</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Canal / Estado</label>
+            <select id="vs-canal" onchange="CajasApp.ventasCanalFilter=this.value; CajasApp.paintVentasSucursalBody();" class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800">
+              <option value="TODOS" ${this.ventasCanalFilter === 'TODOS' ? 'selected' : ''}>Todas</option>
+              <option value="MOSTRADOR" ${this.ventasCanalFilter === 'MOSTRADOR' ? 'selected' : ''}>Mostrador</option>
+              <option value="DELIVERY" ${this.ventasCanalFilter === 'DELIVERY' ? 'selected' : ''}>Delivery</option>
+              <option value="ANULADAS" ${this.ventasCanalFilter === 'ANULADAS' ? 'selected' : ''}>Anuladas</option>
+            </select>
+          </div>
+          <div class="flex-1 min-w-[200px]">
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Buscar</label>
+            <input id="vs-search" type="text" value="${this.esc(this.ventasSearch)}" oninput="CajasApp.ventasSearch=this.value; CajasApp.paintVentasSucursalBody();" placeholder="N° ticket, cliente, cajero o artículo..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none" />
+          </div>
+        </section>
+
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Total Vendido</div>
+            <div id="vs-kpi-total" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
+            <div id="vs-kpi-sub" class="text-[11px] text-slate-500 mt-1">Ventas activas</div>
+          </div>
+          <div class="bg-white border border-blue-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-blue-700">Tickets Emitidos / Clientes</div>
+            <div id="vs-kpi-tickets" class="text-xl font-bold text-blue-700 mt-1 tabular-nums">0</div>
+            <div class="text-[11px] text-slate-500 mt-1">Cantidad de compras registradas</div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Ticket Promedio</div>
+            <div id="vs-kpi-prom" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
+            <div class="text-[11px] text-slate-500 mt-1">Promedio por ticket activo</div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-slate-500">Delivery / Anulados</div>
+            <div id="vs-kpi-del" class="text-base font-bold text-amber-700 mt-1 tabular-nums">0 envíos · $ 0,00</div>
+            <div id="vs-kpi-anu" class="text-[11px] text-rose-700 mt-1 tabular-nums">0 anulados</div>
+          </div>
+        </section>
+
+        <section class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[840px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="text-left px-4 py-2.5 font-semibold">Fecha / Hora</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Sucursal / Caja</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Ticket</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Cliente</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Pago</th>
+                  <th class="text-center px-3 py-2.5 font-semibold">Ítems</th>
+                  <th class="text-right px-3 py-2.5 font-semibold">Total</th>
+                  <th class="text-right px-4 py-2.5 font-semibold">Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="ventas-suc-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>`;
+      this.paintVentasSucursalBody();
+    },
+
+    paintVentasSucursalBody() {
+      const tb = document.getElementById('ventas-suc-tbody');
+      if (!tb) return;
+      const today = this.todayISO();
+      const q = (this.ventasSearch || '').trim().toUpperCase();
+      const all = (this.db.ventas || []).filter(v => {
+        if (this.ventasSucFilter !== 'TODAS' && v.sucursalId !== this.ventasSucFilter) return false;
+        if (this.ventasFechaFilter === 'HOY' && v.fecha !== today) return false;
+        if (this.ventasCanalFilter === 'MOSTRADOR' && (v.esDelivery || v.estado !== 'ACTIVA')) return false;
+        if (this.ventasCanalFilter === 'DELIVERY' && (!v.esDelivery || v.estado !== 'ACTIVA')) return false;
+        if (this.ventasCanalFilter === 'ANULADAS' && v.estado === 'ACTIVA') return false;
+        if (!q) return true;
+        return String(v.numero || '').toUpperCase().includes(q)
+          || String(v.clienteNombre || '').toUpperCase().includes(q)
+          || String(v.cajero || '').toUpperCase().includes(q)
+          || (v.items || []).some(it => String(it.nombre || '').toUpperCase().includes(q));
+      });
+
+      const activas = all.filter(v => v.estado === 'ACTIVA');
+      const total = activas.reduce((a, v) => a + (Number(v.total) || 0), 0);
+      const prom = activas.length ? total / activas.length : 0;
+      const del = activas.filter(v => v.esDelivery);
+      const delTot = del.reduce((a, v) => a + (Number(v.total) || 0), 0);
+      const anu = all.filter(v => v.estado !== 'ACTIVA');
+
+      document.getElementById('vs-kpi-total').textContent = this.fmtMoney(total);
+      document.getElementById('vs-kpi-sub').textContent = this.ventasSucFilter === 'TODAS' ? 'Todas las sucursales' : (this.getRetailBranches().find(b => b.id === this.ventasSucFilter)?.nombre || this.ventasSucFilter);
+      document.getElementById('vs-kpi-tickets').textContent = String(activas.length);
+      document.getElementById('vs-kpi-prom').textContent = this.fmtMoney(prom);
+      document.getElementById('vs-kpi-del').textContent = `${del.length} envíos · ${this.fmtMoney(delTot)}`;
+      document.getElementById('vs-kpi-anu').textContent = `${anu.length} anulado(s)`;
+
+      tb.innerHTML = all.slice(0, 300).map(v => {
+        const anulada = v.estado !== 'ACTIVA';
+        return `
+          <tr class="${anulada ? 'bg-rose-50/40 text-slate-500' : 'hover:bg-slate-50'}">
+            <td class="px-4 py-2.5 whitespace-nowrap tabular-nums">${this.esc(v.fecha)} <span class="text-slate-400">${this.esc(v.hora || '')}</span></td>
+            <td class="px-3 py-2.5"><div class="font-medium text-slate-800">${this.esc(v.sucursalNombre || v.sucursalId)}</div><div class="text-[11px] text-slate-400">${this.esc(v.cajaNumero || 'Caja 01')} · ${this.esc(v.cajero || '')}</div></td>
+            <td class="px-3 py-2.5 font-semibold whitespace-nowrap">${this.esc(v.numero)} ${v.esDelivery ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Delivery</span>' : ''} ${anulada ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Anulado</span>' : ''}</td>
+            <td class="px-3 py-2.5">${this.esc(v.clienteNombre || 'Consumidor Final')}</td>
+            <td class="px-3 py-2.5 text-xs text-slate-600">${this.esc(v.metodoPagoResumen || '')}</td>
+            <td class="px-3 py-2.5 text-center tabular-nums">${(v.items || []).length}</td>
+            <td class="px-3 py-2.5 text-right font-bold tabular-nums ${anulada ? 'line-through text-rose-700' : 'text-slate-900'}">${this.fmtMoney(v.total)}</td>
+            <td class="px-4 py-2.5 text-right"><button onclick="CajasApp.openSaleDetailModal('${this.esc(v.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Ver</button></td>
+          </tr>`;
+      }).join('') || `<tr><td colspan="8" class="p-8 text-center text-slate-400">Sin ventas registradas con estos filtros.</td></tr>`;
+    },
+
+    openSaleDetailModal(ventaId) {
+      const v = (this.db.ventas || []).find(x => x.id === ventaId);
+      if (!v) return;
+      this.openModal(`Detalle de venta — ${v.numero}`, `
+        <div class="space-y-3 text-xs">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap justify-between gap-2">
+            <div><div class="font-bold text-slate-900">${this.esc(v.clienteNombre || 'Consumidor Final')}</div><div class="text-slate-500">${this.esc(v.sucursalNombre)} · ${this.esc(v.cajaNumero || '')} · ${this.esc(v.cajero || '')}</div></div>
+            <div class="text-right tabular-nums"><div class="font-semibold">${this.esc(v.fecha)} ${this.esc(v.hora || '')}</div><div class="text-slate-500">${this.esc(v.metodoPagoResumen || '')}</div></div>
+          </div>
+          ${v.estado !== 'ACTIVA' ? `<div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-semibold">Anulado — Motivo: ${this.esc(v.anuladaMotivo || 'S/D')} (${this.esc(v.anuladaPor || '')})</div>` : ''}
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                <tr><th class="text-left px-3 py-2">Artículo</th><th class="text-right px-3 py-2">Cant.</th><th class="text-right px-3 py-2">Unit.</th><th class="text-right px-3 py-2">Subtotal</th></tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${(v.items || []).map(it => `<tr><td class="px-3 py-2 font-semibold">${this.esc(it.nombre)}</td><td class="px-3 py-2 text-right tabular-nums">${this.fmtQty(it.cantidad, it.unidad)} ${this.esc(it.unidad)}</td><td class="px-3 py-2 text-right tabular-nums">${this.fmtMoney(it.precioUnitario)}</td><td class="px-3 py-2 text-right font-semibold tabular-nums">${this.fmtMoney(it.subtotal)}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <div class="text-base font-bold text-slate-900 tabular-nums">Total: ${this.fmtMoney(v.total)}</div>
+            <button onclick="CajasApp.closeModal()" class="px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">Cerrar</button>
+          </div>
+        </div>`, 'max-w-lg');
+    },
+
+    // =========================================================================
+    // 3. PRECIOS, OFERTAS Y CARTELES
     // =========================================================================
     renderArticulos(box) {
       const branches = this.getRetailBranches();
-      const q = this.artSearch.trim().toUpperCase();
       const all = this.db.articulos || [];
       const promos = this.db.promociones || [];
       const pendEtq = all.filter(a => a.activo !== false && a.pendienteEtiqueta);
-      const filtered = all.filter(a => {
-        if (this.artSector !== 'TODOS' && a.sector !== this.artSector) return false;
-        if (!q) return true;
-        return a.nombre.toUpperCase().includes(q) || a.codigoInterno.includes(q) || String(a.codigoBarras || '').includes(q);
-      }).slice(0, 80);
 
       box.innerHTML = `
-        <div class="max-w-7xl mx-auto space-y-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="inline-flex rounded bg-white border border-zinc-300 p-0.5 text-xs font-bold">
-                <button onclick="CajasApp.artTab='matriz'; CajasApp.render();" class="px-3.5 py-1.5 rounded cursor-pointer ${this.artTab === 'matriz' ? 'btn-mignani' : 'text-zinc-700'}">Precios por Sucursal (${all.length})</button>
-                <button onclick="CajasApp.artTab='promos'; CajasApp.render();" class="px-3.5 py-1.5 rounded cursor-pointer ${this.artTab === 'promos' ? 'btn-mignani' : 'text-zinc-700'}">Ofertas y Cartel 75mm (${promos.length})</button>
-                <button onclick="CajasApp.artTab='historial'; CajasApp.render();" class="px-3.5 py-1.5 rounded cursor-pointer ${this.artTab === 'historial' ? 'btn-mignani' : 'text-zinc-700'}">Historial</button>
-              </div>
-              ${this.artTab === 'matriz' ? `
-                <input type="text" value="${this.esc(this.artSearch)}" oninput="CajasApp.artSearch=this.value; CajasApp.render();"
-                  placeholder="Buscar artículo o código..." class="w-60 px-3.5 py-1.5 rounded bg-white border border-zinc-300 text-xs font-bold outline-none" />
-                <select onchange="CajasApp.artSector=this.value; CajasApp.render();" class="px-3 py-1.5 rounded bg-white border border-zinc-300 text-xs font-bold">
-                  <option value="TODOS">Todos</option>
-                  ${SECTORES.map(s => `<option value="${s}" ${this.artSector === s ? 'selected' : ''}>${s}</option>`).join('')}
-                </select>` : ''}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm text-xs font-semibold gap-0.5">
+              <button onclick="CajasApp.artTab='matriz'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'matriz' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Precios (${all.length})</button>
+              <button onclick="CajasApp.artTab='promos'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'promos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Ofertas y Carteles (${promos.length})</button>
+              <button onclick="CajasApp.artTab='historial'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'historial' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Historial</button>
             </div>
-            <div class="flex flex-wrap gap-2 items-center">
-              <select onchange="CajasApp.artLabelSucId=this.value;" title="Sucursal para precio de etiqueta/cartel" class="px-2.5 py-1.5 rounded bg-white border border-zinc-300 text-xs font-bold">
-                ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.artLabelSucId === b.id ? 'selected' : ''}>Góndola: ${this.esc(b.nombre)}</option>`).join('')}
-              </select>
-              ${pendEtq.length > 0 ? `
-                <button onclick="CajasApp.printGondolaBatchChanged()" class="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-black text-xs font-bold uppercase cursor-pointer">
-                  Imprimir ${pendEtq.length} Etiqueta(s) Góndola
-                </button>` : ''}
-              <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null)" class="px-3.5 py-1.5 rounded btn-carbon text-xs font-bold uppercase cursor-pointer">+ Nueva Promo / Cantidad</button>
-              <button data-edit-only="true" onclick="CajasApp.openBulkPriceModal()" class="px-3.5 py-1.5 rounded bg-white border border-zinc-300 text-xs font-bold uppercase cursor-pointer">% Ajuste Masivo</button>
-              <button data-edit-only="true" onclick="CajasApp.openArticuloModal(null)" class="px-4 py-1.5 rounded btn-mignani text-xs font-bold uppercase cursor-pointer">+ Nuevo Artículo</button>
-            </div>
+            ${this.artTab === 'matriz' ? `
+              <input id="adm-art-search" type="text" value="${this.esc(this.artSearch)}" oninput="CajasApp.artSearch=this.value; CajasApp.paintArticulosTableBody();" placeholder="Buscar artículo o código..." class="w-60 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs focus:border-blue-600 outline-none" />
+              <select onchange="CajasApp.artSector=this.value; CajasApp.paintArticulosTableBody();" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium">
+                <option value="TODOS">Todos los sectores</option>
+                ${SECTORES.map(s => `<option value="${s}" ${this.artSector === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>` : ''}
           </div>
+          <div class="flex flex-wrap gap-2 items-center">
+            <select onchange="CajasApp.artLabelSucId=this.value;" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium">
+              ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.artLabelSucId === b.id ? 'selected' : ''}>Góndola: ${this.esc(b.nombre)}</option>`).join('')}
+            </select>
+            ${pendEtq.length > 0 ? `<button onclick="CajasApp.printGondolaBatchChanged()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer">Imprimir ${pendEtq.length} pendiente(s)</button>` : ''}
+            <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">+ Nueva Oferta</button>
+            <button data-edit-only="true" onclick="CajasApp.openBulkPriceModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">% Ajuste Masivo</button>
+            <button data-edit-only="true" onclick="CajasApp.openArticuloModal(null)" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nuevo Artículo</button>
+          </div>
+        </div>
 
-          ${this.artTab === 'matriz' ? `
-            <div class="bg-white rounded border border-zinc-300 overflow-x-auto">
-              <table class="w-full text-xs">
-                <thead class="bg-zinc-900 text-white uppercase">
+        ${this.artTab === 'matriz' ? `
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[780px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr>
+                  <th class="text-left px-4 py-2.5 font-semibold">Código</th>
+                  <th class="text-left px-3 py-2.5 font-semibold min-w-[220px]">Artículo</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Sector</th>
+                  ${branches.map(b => `<th class="text-right px-3 py-2.5 font-semibold whitespace-nowrap">${this.esc(b.nombre)}</th>`).join('')}
+                  <th class="text-right px-4 py-2.5 font-semibold">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="adm-art-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        ` : this.artTab === 'promos' ? `
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">Ofertas por cantidad y carteles de góndola</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs sm:text-sm min-w-[740px]">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
                   <tr>
-                    <th class="text-left px-4 py-2.5">Código</th>
-                    <th class="text-left px-3 py-2.5 min-w-[220px]">Artículo</th>
-                    <th class="text-left px-3 py-2.5">Sector</th>
-                    ${branches.map(b => `<th class="text-right px-3 py-2.5 whitespace-nowrap">${this.esc(b.nombre)}</th>`).join('')}
-                    <th class="text-right px-4 py-2.5">Góndola / Editar</th>
+                    <th class="text-left px-4 py-2.5 font-semibold">Oferta</th>
+                    <th class="text-left px-3 py-2.5 font-semibold">Artículo</th>
+                    <th class="text-left px-3 py-2.5 font-semibold">Regla</th>
+                    <th class="text-left px-3 py-2.5 font-semibold">Sucursal</th>
+                    <th class="text-right px-4 py-2.5 font-semibold">Acciones</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-zinc-200">
-                  ${filtered.map(a => {
-                    const ps = a.preciosSucursal || {};
-                    const artPromos = promos.filter(p => p.activa !== false && String(p.codigoInterno).toUpperCase() === String(a.codigoInterno).toUpperCase());
-                    return `
-                      <tr class="${a.pendienteEtiqueta ? 'bg-amber-50/40' : 'hover:bg-zinc-50'}">
-                        <td class="mono px-4 py-2 text-zinc-500">${this.esc(a.codigoInterno)}</td>
-                        <td class="px-3 py-2 font-bold">
-                          ${this.esc(a.nombre)} <span class="text-[10px] text-zinc-400">/${a.esPesable ? 'kg' : 'un'}</span>
-                          ${a.pendienteEtiqueta ? `<span class="ml-1 px-1.5 py-0.2 rounded bg-amber-300 text-amber-950 text-[9.5px] uppercase">Etiqueta pend.</span>` : ''}
-                          ${artPromos.length ? `<span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-bold uppercase">OFERTA: ${this.esc(artPromos[0].nombre)}</span>` : ''}
-                        </td>
-                        <td class="px-3 py-2 text-zinc-500">${this.esc(a.sector)}</td>
-                        ${branches.map(b => {
-                          const val = ps[b.id] != null ? ps[b.id] : a.precioBase;
-                          return `
-                            <td class="px-3 py-1.5 text-right">
-                              <input type="number" step="0.01" value="${val}"
-                                onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(b.id)}', this.value)"
-                                class="inline-price-inp mono w-24 px-2 py-1 text-right font-bold rounded border border-zinc-300 focus:border-red-800 outline-none bg-zinc-50 focus:bg-white" />
-                            </td>`;
-                        }).join('')}
-                        <td class="px-4 py-2 text-right whitespace-nowrap space-x-1">
-                          <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded btn-carbon font-bold cursor-pointer" title="Imprimir fleje o cartel de 75mm en comandera">${artPromos.length ? 'Cartel 75mm' : 'Góndola'}</button>
-                          <button data-edit-only="true" onclick="CajasApp.openArticuloModal('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded bg-zinc-100 border border-zinc-300 font-bold cursor-pointer">Editar</button>
-                        </td>
-                      </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
-          ` : this.artTab === 'promos' ? `
-            <div class="bg-white rounded border border-zinc-300 overflow-hidden">
-              <div class="px-4 py-2.5 bg-zinc-900 text-white flex justify-between items-center text-xs font-bold uppercase">
-                <span>Promociones Automáticas y Carteles de Oferta para Góndola (80 × 75 mm)</span>
-                <span class="text-[11px] font-normal text-zinc-400">El cartel de oferta sale de 75 mm de alto en la comandera térmica</span>
-              </div>
-              <table class="w-full text-xs">
-                <thead class="bg-zinc-100 text-zinc-600 uppercase border-b border-zinc-200">
-                  <tr>
-                    <th class="text-left px-4 py-2.5">Promoción</th>
-                    <th class="text-left px-3 py-2.5">Artículo</th>
-                    <th class="text-left px-3 py-2.5">Regla Automática</th>
-                    <th class="text-left px-3 py-2.5">Sucursal / Autorizó</th>
-                    <th class="text-right px-4 py-2.5">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-200">
+                <tbody class="divide-y divide-slate-100">
                   ${promos.map(pr => {
                     const sucObj = branches.find(b => b.id === pr.sucursalId);
                     let regla = '';
@@ -1222,45 +1286,75 @@
                     else if (pr.tipoPromo === 'SEGUNDA_UNIDAD_PCT') regla = `2da unidad -${pr.pctDescuento}%`;
                     else regla = `Desde ${pr.cantidadMinima} ${pr.unidad} → ${this.fmtMoney(pr.nuevoPrecioUnitario)} /${(pr.unidad || 'un').toLowerCase()}`;
                     return `
-                      <tr>
-                        <td class="px-4 py-2.5 font-bold">${this.esc(pr.nombre)} ${pr.activa === false ? '<span class="text-red-700">(Pausada)</span>' : ''}</td>
-                        <td class="px-3 py-2.5 font-bold">${this.esc(pr.articuloNombre)} <span class="mono text-zinc-400">(${this.esc(pr.codigoInterno)})</span></td>
-                        <td class="px-3 py-2.5 font-bold text-red-800">${this.esc(regla)}</td>
-                        <td class="px-3 py-2.5 text-zinc-500">${pr.sucursalId === 'TODAS' ? 'Todas las sucursales' : this.esc(sucObj ? sucObj.nombre : pr.sucursalId)} · ${this.esc(pr.autorizadoPor || 'Admin')}</td>
+                      <tr class="hover:bg-slate-50">
+                        <td class="px-4 py-2.5 font-semibold text-slate-900">${this.esc(pr.nombre)} ${pr.activa === false ? '<span class="text-rose-700 text-[11px]">(Pausada)</span>' : ''}</td>
+                        <td class="px-3 py-2.5">${this.esc(pr.articuloNombre)} <span class="text-slate-400">(${this.esc(pr.codigoInterno)})</span></td>
+                        <td class="px-3 py-2.5 font-semibold text-blue-700">${this.esc(regla)}</td>
+                        <td class="px-3 py-2.5 text-slate-500">${pr.sucursalId === 'TODAS' ? 'Todas' : this.esc(sucObj ? sucObj.nombre : pr.sucursalId)}</td>
                         <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
-                          <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(pr.codigoInterno)}')" class="px-2.5 py-1 rounded btn-carbon font-bold cursor-pointer">Cartel 75mm</button>
-                          <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded bg-zinc-100 border border-zinc-300 font-bold cursor-pointer">Editar</button>
-                          <button data-edit-only="true" onclick="CajasApp.deletePromoAdmin('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded bg-red-50 border border-red-200 text-red-800 font-bold cursor-pointer">Eliminar</button>
+                          <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(pr.codigoInterno)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">Cartel Oferta</button>
+                          <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Editar</button>
+                          <button data-edit-only="true" onclick="CajasApp.deletePromoAdmin('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer">Eliminar</button>
                         </td>
                       </tr>`;
-                  }).join('') || `<tr><td colspan="5" class="py-8 text-center text-zinc-400">Sin promociones configuradas</td></tr>`}
+                  }).join('') || `<tr><td colspan="5" class="py-8 text-center text-slate-400">Sin ofertas configuradas</td></tr>`}
                 </tbody>
               </table>
             </div>
-          ` : `
-            <div class="bg-white rounded border border-zinc-300 overflow-hidden">
-              <table class="w-full text-xs">
-                <thead class="bg-zinc-900 text-white uppercase">
-                  <tr><th class="text-left px-4 py-2.5">Fecha</th><th class="text-left px-3 py-2.5">Artículo</th><th class="text-left px-3 py-2.5">Sucursal</th><th class="text-right px-3 py-2.5">Anterior</th><th class="text-right px-3 py-2.5">Nuevo</th><th class="text-left px-4 py-2.5">Usuario</th></tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-200">
-                  ${(this.db.historialPrecios || []).map(h => {
-                    const sb = branches.find(b => b.id === h.sucursalId);
-                    return `
-                    <tr>
-                      <td class="mono px-4 py-2.5 text-zinc-500">${this.esc(h.fechaHora)}</td>
-                      <td class="px-3 py-2.5 font-bold">${this.esc(h.nombre)}</td>
-                      <td class="px-3 py-2.5 font-bold">${this.esc(sb ? sb.nombre : h.sucursalId)}</td>
-                      <td class="mono px-3 py-2.5 text-right text-zinc-500">${this.fmtMoney(h.precioAnterior)}</td>
-                      <td class="mono px-3 py-2.5 text-right font-bold text-red-800">${this.fmtMoney(h.precioNuevo)}</td>
-                      <td class="px-4 py-2.5">${this.esc(h.usuario)}</td>
-                    </tr>`;
-                  }).join('') || `<tr><td colspan="6" class="py-8 text-center text-zinc-400">Sin cambios registrados</td></tr>`}
-                </tbody>
-              </table>
-            </div>
-          `}
-        </div>`;
+          </div>
+        ` : `
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[700px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr><th class="text-left px-4 py-2.5 font-semibold">Fecha</th><th class="text-left px-3 py-2.5 font-semibold">Artículo</th><th class="text-left px-3 py-2.5 font-semibold">Sucursal</th><th class="text-right px-3 py-2.5 font-semibold">Anterior</th><th class="text-right px-3 py-2.5 font-semibold">Nuevo</th><th class="text-left px-4 py-2.5 font-semibold">Usuario</th></tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${(this.db.historialPrecios || []).map(h => {
+                  const sb = branches.find(b => b.id === h.sucursalId);
+                  return `<tr><td class="px-4 py-2.5 text-slate-500 tabular-nums">${this.esc(h.fechaHora)}</td><td class="px-3 py-2.5 font-semibold">${this.esc(h.nombre)}</td><td class="px-3 py-2.5">${this.esc(sb ? sb.nombre : h.sucursalId)}</td><td class="px-3 py-2.5 text-right text-slate-500 tabular-nums">${this.fmtMoney(h.precioAnterior)}</td><td class="px-3 py-2.5 text-right font-bold text-blue-700 tabular-nums">${this.fmtMoney(h.precioNuevo)}</td><td class="px-4 py-2.5">${this.esc(h.usuario)}</td></tr>`;
+                }).join('') || `<tr><td colspan="6" class="py-8 text-center text-slate-400">Sin cambios registrados</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        `}`;
+
+      if (this.artTab === 'matriz') this.paintArticulosTableBody();
+    },
+
+    paintArticulosTableBody() {
+      const tb = document.getElementById('adm-art-tbody');
+      if (!tb) return;
+      const branches = this.getRetailBranches();
+      const q = (this.artSearch || '').trim().toUpperCase();
+      const promos = this.db.promociones || [];
+      const filtered = (this.db.articulos || []).filter(a => {
+        if (this.artSector !== 'TODOS' && a.sector !== this.artSector) return false;
+        if (!q) return true;
+        return a.nombre.toUpperCase().includes(q) || a.codigoInterno.includes(q) || String(a.codigoBarras || '').includes(q);
+      }).slice(0, 80);
+
+      tb.innerHTML = filtered.map(a => {
+        const ps = a.preciosSucursal || {};
+        const artPromos = promos.filter(p => p.activa !== false && String(p.codigoInterno).toUpperCase() === String(a.codigoInterno).toUpperCase());
+        return `
+          <tr class="${a.pendienteEtiqueta ? 'bg-amber-50/40' : 'hover:bg-slate-50'}">
+            <td class="px-4 py-2 text-slate-500 tabular-nums">${this.esc(a.codigoInterno)}</td>
+            <td class="px-3 py-2 font-semibold text-slate-900">
+              ${this.esc(a.nombre)} <span class="text-[11px] font-normal text-slate-400">/${a.esPesable ? 'kg' : 'un'}</span>
+              ${a.pendienteEtiqueta ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">Etiqueta pend.</span>` : ''}
+              ${artPromos.length ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">Oferta</span>` : ''}
+            </td>
+            <td class="px-3 py-2 text-slate-500">${this.esc(a.sector)}</td>
+            ${branches.map(b => {
+              const val = ps[b.id] != null ? ps[b.id] : a.precioBase;
+              return `<td class="px-3 py-1.5 text-right"><input type="number" step="0.01" value="${val}" onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(b.id)}', this.value)" class="w-24 px-2 py-1 text-right font-semibold rounded-lg border border-slate-200 focus:border-blue-600 outline-none bg-slate-50 focus:bg-white tabular-nums" /></td>`;
+            }).join('')}
+            <td class="px-4 py-2 text-right whitespace-nowrap space-x-1">
+              <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">${artPromos.length ? 'Cartel Oferta' : 'Etiqueta Góndola'}</button>
+              <button data-edit-only="true" onclick="CajasApp.openArticuloModal('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Editar</button>
+            </td>
+          </tr>`;
+      }).join('') || `<tr><td colspan="${4 + branches.length}" class="py-8 text-center text-slate-400">Sin artículos con ese filtro</td></tr>`;
     },
 
     buildAdminGondolaLabel(art, sucId = '') {
@@ -1269,40 +1363,32 @@
       const precioNormal = Number(ps[targetSuc] != null ? ps[targetSuc] : art.precioBase) || 0;
       const u = art.esPesable ? 'KG' : 'UN';
       const pr = (this.db.promociones || []).find(p =>
-        p.activa !== false &&
-        String(p.codigoInterno).toUpperCase() === String(art.codigoInterno).toUpperCase() &&
-        (!p.sucursalId || p.sucursalId === 'TODAS' || p.sucursalId === targetSuc)
+        p.activa !== false
+        && String(p.codigoInterno).toUpperCase() === String(art.codigoInterno).toUpperCase()
+        && (!p.sucursalId || p.sucursalId === 'TODAS' || p.sucursalId === targetSuc)
       );
 
-      let esPromo = false;
-      let promoTitulo = '';
-      let promoCondicion = '';
-      let promoDestacado = '';
-      let promoSubdetalle = '';
-
+      let esPromo = false, promoTitulo = '', promoCondicion = '', promoDestacado = '', promoSubdetalle = '';
       if (pr) {
         esPromo = true;
-        promoTitulo = (pr.nombre || 'OFERTA ESPECIAL').toUpperCase();
+        promoTitulo = (pr.nombre || 'OFERTA').toUpperCase();
         if (pr.tipoPromo === 'PRECIO_POR_CANTIDAD') {
           const minQ = Number(pr.cantidadMinima) || 2;
           const pUnit = Number(pr.nuevoPrecioUnitario) || precioNormal;
           promoCondicion = `LLEVANDO ${minQ} ${u} O MÁS`;
           promoDestacado = `${this.fmtMoney(pUnit)} /${u}`;
-          promoSubdetalle = `Ahorra ${this.fmtMoney(Math.max(0, precioNormal - pUnit))} por cada ${u}`;
         } else if (pr.tipoPromo === 'NXM') {
           const ll = Number(pr.lleva) || 3;
           const pg = Number(pr.paga) || 2;
           const pEf = ll > 0 ? Math.round((precioNormal * pg) / ll) : precioNormal;
           promoCondicion = `LLEVANDO ${ll} UNIDADES PAGA ${pg}`;
           promoDestacado = `${this.fmtMoney(pEf)} c/u`;
-          promoSubdetalle = `Llevando ${ll} un. (${ll} un. por ${this.fmtMoney(precioNormal * pg)})`;
         } else if (pr.tipoPromo === 'SEGUNDA_UNIDAD_PCT') {
           const pct = Number(pr.pctDescuento) || 50;
           const segP = Math.round(precioNormal * (1 - pct / 100));
           const pEf = Math.round((precioNormal + segP) / 2);
-          promoCondicion = `LLEVANDO 2 UNIDADES IGUALES`;
+          promoCondicion = 'LLEVANDO 2 UNIDADES';
           promoDestacado = `${this.fmtMoney(pEf)} c/u`;
-          promoSubdetalle = `2da unidad al -${pct}% (${this.fmtMoney(segP)})`;
         }
       }
 
@@ -1331,14 +1417,14 @@
       const res = await this.api('/api/print', {
         format: 'GONDOLA_LABELS',
         empresa: 'MIGNANI — CARNES PREMIADAS',
-        banner: lbl.esPromo ? 'CARTEL OFERTA GÓNDOLA 75MM' : 'ETIQUETA DE GÓNDOLA',
+        banner: lbl.esPromo ? 'CARTEL OFERTA GÓNDOLA' : 'ETIQUETA DE GÓNDOLA',
         labels: [lbl]
       });
       await this.api('/api/articulos/marcar-etiquetas-impresas', { codigos: [art.codigoInterno] });
       await this.reload();
       this.render();
       if (res && res.simulated) this.openVirtualPrinterDrawer();
-      this.toast(lbl.esPromo ? `Cartel de oferta (75mm) enviado a comandera (${art.nombre})` : `Etiqueta de góndola enviada a comandera (${art.nombre})`);
+      this.toast(lbl.esPromo ? `Cartel de oferta enviado (${art.nombre})` : `Etiqueta de góndola enviada (${art.nombre})`);
     },
 
     async printGondolaBatchChanged() {
@@ -1350,7 +1436,7 @@
       await this.reload();
       this.render();
       if (res && res.simulated) this.openVirtualPrinterDrawer();
-      this.toast(`${labels.length} etiquetas/carteles impresos en comandera`);
+      this.toast(`${labels.length} etiqueta(s) / cartel(es) enviado(s)`);
     },
 
     openPromoAdminModal(promoId = null) {
@@ -1359,31 +1445,31 @@
       const arts = (this.db.articulos || []).filter(a => a.activo !== false);
       let selectedArt = existing ? (arts.find(a => a.codigoInterno === existing.codigoInterno) || arts[0]) : arts[0];
 
-      this.openModal(existing ? 'Editar Promoción / Cartel 75mm' : 'Nueva Promoción / Precio por Cantidad (Cartel 75mm)', `
+      this.openModal(existing ? 'Editar oferta' : 'Nueva oferta / precio por cantidad', `
         <form id="adm-promo-form" class="space-y-3 text-xs">
           <div>
-            <label class="block font-bold uppercase text-zinc-600 mb-1">Buscar Artículo *</label>
+            <label class="block font-semibold text-slate-600 mb-1">Buscar artículo *</label>
             <input type="hidden" name="codigoInterno" id="adm-prm-ci" value="${selectedArt ? this.esc(selectedArt.codigoInterno) : ''}" />
-            <input type="text" id="adm-prm-q" value="${existing ? this.esc(existing.articuloNombre) : ''}" placeholder="Nombre o código..." class="w-full px-3 py-2 rounded border border-zinc-800 font-bold" />
-            <div id="adm-prm-list" class="mt-1 max-h-28 overflow-y-auto border border-zinc-300 rounded divide-y divide-zinc-200 bg-white"></div>
+            <input type="text" id="adm-prm-q" value="${existing ? this.esc(existing.articuloNombre) : ''}" placeholder="Nombre o código..." class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <div id="adm-prm-list" class="mt-1 max-h-28 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white"></div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
-            <select name="tipoPromo" id="adm-prm-tipo" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold">
-              <option value="PRECIO_POR_CANTIDAD" ${(!existing || existing.tipoPromo === 'PRECIO_POR_CANTIDAD') ? 'selected' : ''}>Precio x Cantidad / Mayorista</option>
-              <option value="NXM" ${(existing && existing.tipoPromo === 'NXM') ? 'selected' : ''}>Lleva N y Paga M (Ej: 3x2)</option>
-              <option value="SEGUNDA_UNIDAD_PCT" ${(existing && existing.tipoPromo === 'SEGUNDA_UNIDAD_PCT') ? 'selected' : ''}>2da Unidad con % Descuento</option>
+            <select name="tipoPromo" id="adm-prm-tipo" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="PRECIO_POR_CANTIDAD" ${(!existing || existing.tipoPromo === 'PRECIO_POR_CANTIDAD') ? 'selected' : ''}>Precio por cantidad</option>
+              <option value="NXM" ${(existing && existing.tipoPromo === 'NXM') ? 'selected' : ''}>Lleva N y paga M (ej: 3x2)</option>
+              <option value="SEGUNDA_UNIDAD_PCT" ${(existing && existing.tipoPromo === 'SEGUNDA_UNIDAD_PCT') ? 'selected' : ''}>2da unidad con % descuento</option>
             </select>
-            <select name="sucursalId" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold">
-              <option value="TODAS" ${(!existing || existing.sucursalId === 'TODAS') ? 'selected' : ''}>Todas las Sucursales</option>
+            <select name="sucursalId" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="TODAS" ${(!existing || existing.sucursalId === 'TODAS') ? 'selected' : ''}>Todas las sucursales</option>
               ${branches.map(b => `<option value="${this.esc(b.id)}" ${(existing && existing.sucursalId === b.id) ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
             </select>
           </div>
-          <div id="adm-prm-dyn" class="bg-zinc-50 border border-zinc-300 rounded p-3"></div>
+          <div id="adm-prm-dyn" class="bg-slate-50 border border-slate-200 rounded-xl p-3"></div>
           <div class="grid grid-cols-2 gap-2.5 items-center">
-            <input name="nombre" value="${this.esc(existing ? existing.nombre : '')}" placeholder="Título del cartel (ej: OFERTA 3x2)" class="px-3 py-2 rounded border border-zinc-300 font-bold" />
-            <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="activa" ${(!existing || existing.activa !== false) ? 'checked' : ''} /> Activa</label>
+            <input name="nombre" value="${this.esc(existing ? existing.nombre : '')}" placeholder="Título del cartel (ej: OFERTA)" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="activa" ${(!existing || existing.activa !== false) ? 'checked' : ''} /> Activa</label>
           </div>
-          <button type="submit" class="w-full py-2.5 rounded btn-mignani font-bold uppercase cursor-pointer">Guardar Promoción</button>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar oferta</button>
         </form>`, 'max-w-lg');
 
       const qInp = document.getElementById('adm-prm-q');
@@ -1397,18 +1483,18 @@
         const uLbl = (selectedArt && selectedArt.esPesable) ? 'KG' : 'UN';
         const baseP = selectedArt ? Number(selectedArt.precioBase) || 1000 : 1000;
         if (t === 'NXM') {
-          dynEl.innerHTML = `<div class="grid grid-cols-2 gap-2.5"><div><label class="block font-bold mb-1">Lleva *</label><input name="lleva" type="number" min="2" value="${existing && existing.lleva ? existing.lleva : 3}" class="mono w-full px-3 py-1.5 rounded border border-zinc-300 bg-white font-bold"/></div><div><label class="block font-bold mb-1">Paga *</label><input name="paga" type="number" min="1" value="${existing && existing.paga ? existing.paga : 2}" class="mono w-full px-3 py-1.5 rounded border border-zinc-300 bg-white font-bold"/></div></div>`;
+          dynEl.innerHTML = `<div class="grid grid-cols-2 gap-2.5"><div><label class="block font-semibold mb-1">Lleva *</label><input name="lleva" type="number" min="2" value="${existing && existing.lleva ? existing.lleva : 3}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold tabular-nums"/></div><div><label class="block font-semibold mb-1">Paga *</label><input name="paga" type="number" min="1" value="${existing && existing.paga ? existing.paga : 2}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold tabular-nums"/></div></div>`;
         } else if (t === 'SEGUNDA_UNIDAD_PCT') {
-          dynEl.innerHTML = `<div><label class="block font-bold mb-1">% Descuento en 2da Unidad *</label><input name="pctDescuento" type="number" min="5" max="100" value="${existing && existing.pctDescuento ? existing.pctDescuento : 50}" class="mono w-full px-3 py-1.5 rounded border border-zinc-300 bg-white font-bold"/></div>`;
+          dynEl.innerHTML = `<div><label class="block font-semibold mb-1">% descuento en 2da unidad *</label><input name="pctDescuento" type="number" min="5" max="100" value="${existing && existing.pctDescuento ? existing.pctDescuento : 50}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold tabular-nums"/></div>`;
         } else {
-          dynEl.innerHTML = `<div class="grid grid-cols-2 gap-2.5"><div><label class="block font-bold mb-1">Cantidad Mínima (${uLbl}) *</label><input name="cantidadMinima" type="number" step="${uLbl === 'KG' ? '0.1' : '1'}" min="0.5" value="${existing && existing.cantidadMinima ? existing.cantidadMinima : 3}" class="mono w-full px-3 py-1.5 rounded border border-zinc-300 bg-white font-bold"/></div><div><label class="block font-bold mb-1">Nuevo Precio /${uLbl} ($) *</label><input name="nuevoPrecioUnitario" type="number" step="0.01" min="1" value="${existing && existing.nuevoPrecioUnitario ? existing.nuevoPrecioUnitario : Math.round((baseP * 0.9) / 50) * 50}" class="mono w-full px-3 py-1.5 rounded border border-zinc-300 bg-white font-bold text-red-800"/></div></div>`;
+          dynEl.innerHTML = `<div class="grid grid-cols-2 gap-2.5"><div><label class="block font-semibold mb-1">Cantidad mínima (${uLbl}) *</label><input name="cantidadMinima" type="number" step="${uLbl === 'KG' ? '0.1' : '1'}" min="0.5" value="${existing && existing.cantidadMinima ? existing.cantidadMinima : 3}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold tabular-nums"/></div><div><label class="block font-semibold mb-1">Precio oferta /${uLbl} ($) *</label><input name="nuevoPrecioUnitario" type="number" step="0.01" min="1" value="${existing && existing.nuevoPrecioUnitario ? existing.nuevoPrecioUnitario : Math.round((baseP * 0.9) / 50) * 50}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-blue-700 tabular-nums"/></div></div>`;
         }
       };
 
       const paintArts = () => {
         const q = qInp.value.trim().toUpperCase();
         const m = (!q ? arts.slice(0, 20) : arts.filter(a => a.nombre.toUpperCase().includes(q) || a.codigoInterno.includes(q)).slice(0, 25));
-        listEl.innerHTML = m.map(a => `<div data-ci="${this.esc(a.codigoInterno)}" class="adm-prm-row px-3 py-1.5 flex justify-between cursor-pointer ${selectedArt && selectedArt.codigoInterno === a.codigoInterno ? 'bg-red-800 text-white font-bold' : 'hover:bg-zinc-100'}"><span class="truncate">${this.esc(a.nombre)}</span><span class="mono ml-2">${this.fmtMoney(a.precioBase)}</span></div>`).join('');
+        listEl.innerHTML = m.map(a => `<div data-ci="${this.esc(a.codigoInterno)}" class="adm-prm-row px-3 py-1.5 flex justify-between cursor-pointer ${selectedArt && selectedArt.codigoInterno === a.codigoInterno ? 'bg-blue-600 text-white font-semibold' : 'hover:bg-slate-50'}"><span class="truncate">${this.esc(a.nombre)}</span><span class="tabular-nums ml-2">${this.fmtMoney(a.precioBase)}</span></div>`).join('');
         listEl.querySelectorAll('.adm-prm-row').forEach(r => {
           r.onclick = () => {
             selectedArt = arts.find(x => x.codigoInterno === r.getAttribute('data-ci')) || selectedArt;
@@ -1444,7 +1530,7 @@
         this.artTab = 'promos';
         await this.reload();
         this.render();
-        this.toast('Promoción guardada y sincronizada con las cajas');
+        this.toast('Oferta guardada');
       };
     },
 
@@ -1452,7 +1538,7 @@
       await this.api('/api/promociones/eliminar', { id, autorizadoPor: this.getAdminActorName() });
       await this.reload();
       this.render();
-      this.toast('Promoción eliminada');
+      this.toast('Oferta eliminada');
     },
 
     async saveInlineBranchPrice(ci, sucId, val) {
@@ -1460,7 +1546,7 @@
       if (!(num > 0)) return;
       await this.api('/api/articulos/precio-sucursal', { codigoInterno: ci, sucursalId: sucId, nuevoPrecio: num, usuario: this.getAdminActorName(), origen: 'Panel Unificado' });
       await this.reload();
-      this.toast('Precio actualizado y sincronizado');
+      this.toast('Precio actualizado');
     },
 
     openArticuloModal(ci = null) {
@@ -1468,28 +1554,28 @@
       const art = ci ? (this.db.articulos || []).find(a => a.codigoInterno === ci) : null;
       const ps = (art && art.preciosSucursal) || {};
 
-      this.openModal(art ? art.nombre : 'Alta de Artículo', `
+      this.openModal(art ? art.nombre : 'Alta de artículo', `
         <form id="adm-art-form" class="space-y-3.5 text-xs">
           <div class="grid grid-cols-3 gap-2">
-            <input name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" ${art ? 'readonly' : ''} placeholder="Código (auto)" class="mono px-3 py-2 rounded border border-zinc-300 bg-zinc-50 font-bold" />
-            <input name="codigoBarras" value="${this.esc(art ? art.codigoBarras : '')}" placeholder="Barras o PLU" class="mono px-3 py-2 rounded border border-zinc-300 font-bold" />
-            <select name="rubro" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold">
+            <input name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" ${art ? 'readonly' : ''} placeholder="Código (auto)" class="px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 font-semibold" />
+            <input name="codigoBarras" value="${this.esc(art ? art.codigoBarras : '')}" placeholder="Barras o PLU" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <select name="rubro" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
               ${[['CARNE', 'Carne'], ['FIAMBRE', 'Fiambre'], ['VERDURA', 'Verduras'], ['PANADERIA', 'Panadería'], ['ALMACEN', 'Almacén']].map(([k, lbl]) => `<option value="${k}" ${(art && art.rubro === k) ? 'selected' : ''}>${lbl}</option>`).join('')}
             </select>
           </div>
-          <input name="nombre" required value="${this.esc(art ? art.nombre : '')}" placeholder="Descripción del artículo *" class="w-full px-3 py-2 rounded border border-zinc-300 font-bold uppercase" />
-          <div class="flex items-center justify-between">
-            <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="esPesable" ${(art && art.esPesable) ? 'checked' : ''} /> Pesable por KG</label>
+          <input name="nombre" required value="${this.esc(art ? art.nombre : '')}" placeholder="Descripción del artículo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold uppercase" />
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="esPesable" ${(art && art.esPesable) ? 'checked' : ''} /> Pesable por KG</label>
             <div class="flex items-center gap-2">
-              <span class="font-bold">Base $</span>
-              <input id="art-base-p" name="precioBase" type="number" step="0.01" min="1" required value="${art ? art.precioBase : 5000}" class="mono w-28 px-2.5 py-1.5 rounded border border-zinc-300 font-bold" />
-              <button type="button" onclick="document.querySelectorAll('.suc-p-inp').forEach(i=>i.value=document.getElementById('art-base-p').value)" class="px-2.5 py-1.5 rounded bg-zinc-200 font-bold cursor-pointer">Copiar a todas</button>
+              <span class="font-semibold">Base $</span>
+              <input id="art-base-p" name="precioBase" type="number" step="0.01" min="1" required value="${art ? art.precioBase : 5000}" class="w-28 px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold tabular-nums" />
+              <button type="button" onclick="document.querySelectorAll('.suc-p-inp').forEach(i=>i.value=document.getElementById('art-base-p').value)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 font-semibold cursor-pointer">Copiar a todas</button>
             </div>
           </div>
-          <div class="grid grid-cols-3 gap-2 bg-zinc-50 p-3 rounded border border-zinc-300 max-h-52 overflow-y-auto">
-            ${branches.map(b => `<div><label class="block text-[11px] font-bold text-zinc-600 mb-1 truncate">${this.esc(b.nombre)}</label><input data-suc="${this.esc(b.id)}" type="number" step="0.01" min="1" required value="${ps[b.id] != null ? ps[b.id] : (art ? art.precioBase : 5000)}" class="suc-p-inp mono w-full px-2.5 py-1.5 rounded border border-zinc-300 bg-white font-bold" /></div>`).join('')}
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-52 overflow-y-auto">
+            ${branches.map(b => `<div><label class="block text-[11px] font-semibold text-slate-600 mb-1 truncate">${this.esc(b.nombre)}</label><input data-suc="${this.esc(b.id)}" type="number" step="0.01" min="1" required value="${ps[b.id] != null ? ps[b.id] : (art ? art.precioBase : 5000)}" class="suc-p-inp w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold tabular-nums" /></div>`).join('')}
           </div>
-          <button type="submit" class="w-full py-2.5 rounded btn-mignani font-bold uppercase cursor-pointer">Guardar Artículo</button>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar artículo</button>
         </form>`);
 
       document.getElementById('adm-art-form').onsubmit = async (e) => {
@@ -1506,17 +1592,17 @@
 
     openBulkPriceModal() {
       const branches = this.getRetailBranches();
-      this.openModal('Ajuste Masivo de Precios', `
+      this.openModal('Ajuste masivo de precios', `
         <form id="bulk-p-form" class="space-y-3 text-xs">
           <div class="grid grid-cols-2 gap-2.5">
-            <select name="sucursalId" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold"><option value="TODAS">Todas las Sucursales</option>${branches.map(b => `<option value="${this.esc(b.id)}">${this.esc(b.nombre)}</option>`).join('')}</select>
-            <select name="rubro" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold"><option value="TODOS">Todos los Sectores</option><option value="CARNE">Carne</option><option value="FIAMBRE">Fiambre</option><option value="VERDURA">Verduras</option><option value="PANADERIA">Panadería</option><option value="ALMACEN">Almacén</option></select>
+            <select name="sucursalId" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"><option value="TODAS">Todas las sucursales</option>${branches.map(b => `<option value="${this.esc(b.id)}">${this.esc(b.nombre)}</option>`).join('')}</select>
+            <select name="rubro" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"><option value="TODOS">Todos los sectores</option><option value="CARNE">Carne</option><option value="FIAMBRE">Fiambre</option><option value="VERDURA">Verduras</option><option value="PANADERIA">Panadería</option><option value="ALMACEN">Almacén</option></select>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
-            <input name="porcentaje" type="number" step="0.5" value="5" placeholder="Variación %" class="mono px-3 py-2 rounded border border-zinc-300 font-bold text-base" />
-            <select name="copiarDesdeSucursal" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold"><option value="">Sobre lista actual</option>${branches.map(b => `<option value="${this.esc(b.id)}">Copiar de ${this.esc(b.nombre)}</option>`).join('')}</select>
+            <input name="porcentaje" type="number" step="0.5" value="5" placeholder="Variación %" class="px-3 py-2 rounded-lg border border-slate-300 font-bold text-base tabular-nums" />
+            <select name="copiarDesdeSucursal" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"><option value="">Sobre lista actual</option>${branches.map(b => `<option value="${this.esc(b.id)}">Copiar de ${this.esc(b.nombre)}</option>`).join('')}</select>
           </div>
-          <button type="submit" class="w-full py-2.5 rounded btn-mignani font-bold uppercase cursor-pointer">Aplicar</button>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Aplicar ajuste</button>
         </form>`, 'max-w-md');
 
       document.getElementById('bulk-p-form').onsubmit = async (e) => {
@@ -1531,94 +1617,147 @@
     },
 
     // =========================================================================
-    // 3. OPERADORES DE CAJA, LLAVEROS DE SUPERVISOR, ARCA Y AUDITORÍA POS
+    // 4. CAJEROS, AUDITORÍA Y CONFIGURACIÓN FISCAL (ARCA)
     // =========================================================================
     renderSeguridad(box) {
+      const branches = this.getRetailBranches();
       const users = this.db.usuarios || [];
       const arca = this.db.arcaConfig || {};
+      const pvMap = arca.puntosVentaPorSucursal || {};
       const logs = this.db.auditoria || [];
 
       box.innerHTML = `
-        <div class="max-w-7xl mx-auto space-y-4">
-          <div class="flex items-center justify-between">
-            <div class="inline-flex rounded bg-white border border-zinc-300 p-0.5 text-xs font-bold">
-              <button onclick="CajasApp.secTab='auditoria'; CajasApp.render();" class="px-4 py-1.5 rounded cursor-pointer ${this.secTab === 'auditoria' ? 'btn-mignani' : 'text-zinc-700'}">Auditoría de Cajas (${logs.length})</button>
-              <button onclick="CajasApp.secTab='usuarios'; CajasApp.render();" class="px-4 py-1.5 rounded cursor-pointer ${this.secTab === 'usuarios' ? 'btn-mignani' : 'text-zinc-700'}">Cajeros y Llaveros (${users.length})</button>
-              <button onclick="CajasApp.secTab='arca'; CajasApp.render();" class="px-4 py-1.5 rounded cursor-pointer ${this.secTab === 'arca' ? 'btn-mignani' : 'text-zinc-700'}">Facturación ARCA</button>
-            </div>
-            ${this.secTab === 'usuarios' ? `<button data-edit-only="true" onclick="CajasApp.openUserModal(null)" class="px-4 py-1.5 rounded btn-mignani text-xs font-bold uppercase cursor-pointer">+ Nuevo Cajero / Encargado</button>` : ''}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm text-xs font-semibold gap-0.5">
+            <button onclick="CajasApp.secTab='auditoria'; CajasApp.render();" class="px-3.5 py-1.5 rounded-md cursor-pointer ${this.secTab === 'auditoria' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Auditoría (${logs.length})</button>
+            <button onclick="CajasApp.secTab='usuarios'; CajasApp.render();" class="px-3.5 py-1.5 rounded-md cursor-pointer ${this.secTab === 'usuarios' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Cajeros y Encargados (${users.length})</button>
+            <button onclick="CajasApp.secTab='arca'; CajasApp.render();" class="px-3.5 py-1.5 rounded-md cursor-pointer ${this.secTab === 'arca' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Configuración Fiscal (ARCA)</button>
           </div>
+          ${this.secTab === 'usuarios' ? `<button data-edit-only="true" onclick="CajasApp.openUserModal(null)" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nuevo Cajero / Encargado</button>` : ''}
+        </div>
 
-          ${this.secTab === 'auditoria' ? `
-            <div class="bg-white rounded border border-zinc-300 overflow-hidden">
-              <table class="w-full text-xs">
-                <thead class="bg-zinc-900 text-white uppercase">
-                  <tr><th class="text-left px-4 py-2.5">Fecha y Hora</th><th class="text-left px-3 py-2.5">Operador / Encargado</th><th class="text-left px-3 py-2.5">Evento</th><th class="text-left px-4 py-2.5">Detalle Grabado</th></tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-200">
-                  ${logs.map(l => {
-                    const warn = this.isWarningAudit(l.accion);
-                    return `
-                      <tr class="${warn ? 'bg-red-50/70' : ''}">
-                        <td class="mono px-4 py-2.5 text-zinc-500 whitespace-nowrap">${this.esc(l.fechaHora)}</td>
-                        <td class="px-3 py-2.5 font-bold">${this.esc(l.usuario)}</td>
-                        <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${warn ? 'bg-red-800 text-white' : 'bg-zinc-200 text-zinc-800'}">${this.esc(l.accion)}</span></td>
-                        <td class="px-4 py-2.5 text-zinc-700">${this.esc(l.detalle)}</td>
-                      </tr>`;
-                  }).join('') || `<tr><td colspan="4" class="p-8 text-center text-zinc-400">Sin eventos registrados en terminales POS</td></tr>`}
-                </tbody>
-              </table>
-            </div>
-          ` : this.secTab === 'usuarios' ? `
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              ${users.map(u => {
-                const isSup = u.rol === 'ADMIN' || u.rol === 'SUPERVISOR';
-                return `
-                  <div class="bg-white rounded border border-zinc-300 p-4 flex flex-col justify-between gap-3">
-                    <div class="flex items-start justify-between">
-                      <div>
-                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${isSup ? 'bg-red-800 text-white' : 'bg-zinc-200 text-zinc-800'}">${this.esc(u.rol)}</span>
-                        <div class="text-sm font-bold mt-1">${this.esc(u.nombre)}</div>
-                        <div class="text-xs text-zinc-500">Usuario: <b class="mono">${this.esc(u.username)}</b> · Cambiar precios en sucursal: <b>${u.cambiarPreciosSucursal ? 'Sí' : 'No'}</b></div>
-                      </div>
-                      <button data-edit-only="true" onclick="CajasApp.openUserModal('${this.esc(u.id)}')" class="px-2.5 py-1 rounded bg-zinc-100 border border-zinc-300 text-xs font-bold cursor-pointer">Editar</button>
+        ${this.secTab === 'auditoria' ? `
+          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm min-w-[740px]">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                <tr><th class="text-left px-4 py-2.5 font-semibold">Fecha y Hora</th><th class="text-left px-3 py-2.5 font-semibold">Operador</th><th class="text-left px-3 py-2.5 font-semibold">Evento</th><th class="text-left px-4 py-2.5 font-semibold">Detalle</th></tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${logs.map(l => {
+                  const warn = this.isWarningAudit(l.accion);
+                  return `<tr class="${warn ? 'bg-rose-50/40' : 'hover:bg-slate-50'}"><td class="px-4 py-2.5 text-slate-500 whitespace-nowrap tabular-nums">${this.esc(l.fechaHora)}</td><td class="px-3 py-2.5 font-semibold text-slate-800">${this.esc(l.usuario)}</td><td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${warn ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-slate-100 text-slate-700'}">${this.esc(l.accion)}</span></td><td class="px-4 py-2.5 text-slate-600">${this.esc(l.detalle)}</td></tr>`;
+                }).join('') || `<tr><td colspan="4" class="p-8 text-center text-slate-400">Sin eventos registrados</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        ` : this.secTab === 'usuarios' ? `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${users.map(u => {
+              const isSup = u.rol === 'ADMIN' || u.rol === 'SUPERVISOR';
+              return `
+                <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
+                  <div class="flex items-start justify-between">
+                    <div>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${isSup ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700'}">${this.esc(u.rol)}</span>
+                      <div class="text-sm font-bold text-slate-900 mt-1">${this.esc(u.nombre)}</div>
+                      <div class="text-xs text-slate-500">Usuario: <b class="text-slate-800">${this.esc(u.username)}</b> · Cambia precios: <b>${u.cambiarPreciosSucursal ? 'Sí' : 'No'}</b></div>
                     </div>
-                    ${isSup ? `
-                      <div class="bg-zinc-50 rounded p-3 text-center space-y-2 border border-zinc-200">
-                        ${u.llaveroCodigo ? `<svg class="barcode-svg mx-auto" data-code="${this.esc(u.llaveroCodigo)}"></svg>` : `<div class="text-xs text-red-700 font-bold py-2">Sin llavero activo</div>`}
-                        <div class="flex justify-center gap-2">
-                          ${u.llaveroCodigo ? `<button onclick="CajasApp.printKeychainThermal('${this.esc(u.id)}')" class="px-3 py-1 rounded btn-carbon text-xs font-bold cursor-pointer">Imprimir Llavero</button>` : ''}
-                          <button data-edit-only="true" onclick="CajasApp.regenerarLlavero('${this.esc(u.id)}', false)" class="px-3 py-1 rounded bg-white border border-zinc-300 text-xs font-bold cursor-pointer">Generar Nuevo</button>
-                        </div>
-                      </div>` : ''}
-                  </div>`;
-              }).join('')}
-            </div>
-          ` : `
-            <div class="space-y-4 max-w-xl">
-              <div class="bg-white rounded border-2 ${this.arcaOnline ? 'border-emerald-400' : 'border-amber-400'} p-4 flex items-center justify-between text-xs">
-                <div>
-                  <div class="font-bold uppercase">${this.arcaOnline ? 'Conexión ARCA en Línea' : 'Contingencia ARCA Sin Conexión'}</div>
-                  <div class="text-zinc-500 mt-0.5">Facturas pendientes en cola offline: <b class="mono text-zinc-900">${this.arcaColaPendientes}</b></div>
-                </div>
-                <button type="button" data-edit-only="true" onclick="CajasApp.toggleArcaOffline(${!arca.simularSinConexion})"
-                  class="px-3 py-1.5 rounded font-bold uppercase cursor-pointer ${arca.simularSinConexion ? 'bg-emerald-700 text-white' : 'btn-carbon'}">
-                  ${arca.simularSinConexion ? 'Reconectar y Emitir Cola' : 'Simular Corte ARCA'}
-                </button>
+                    <button data-edit-only="true" onclick="CajasApp.openUserModal('${this.esc(u.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold cursor-pointer">Editar</button>
+                  </div>
+                  ${isSup ? `
+                    <div class="bg-slate-50 rounded-xl p-3 text-center space-y-2 border border-slate-200">
+                      ${u.llaveroCodigo ? `<svg class="barcode-svg mx-auto" data-code="${this.esc(u.llaveroCodigo)}"></svg>` : `<div class="text-xs text-slate-500 py-1">Sin código asignado</div>`}
+                      <div class="flex justify-center gap-2">
+                        ${u.llaveroCodigo ? `<button onclick="CajasApp.printKeychainThermal('${this.esc(u.id)}')" class="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">Imprimir credencial</button>` : ''}
+                        <button data-edit-only="true" onclick="CajasApp.regenerarLlavero('${this.esc(u.id)}', false)" class="px-3 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer">Regenerar</button>
+                      </div>
+                    </div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="space-y-4 max-w-3xl">
+            <div class="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-2 text-xs ${this.arcaConfigurada ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-100 border-slate-300 text-slate-800'}">
+              <div>
+                <div class="font-bold text-sm">${this.arcaConfigurada ? (this.arcaOnline ? 'Facturación fiscal ARCA habilitada y en línea' : 'Facturación fiscal habilitada (sin conexión)') : 'Facturación fiscal sin configurar — Bloqueada en puntos de venta'}</div>
+                <div class="mt-0.5">${this.arcaConfigurada ? `Comprobantes en cola: ${this.arcaColaPendientes}` : 'Mientras no estén completos CUIT, certificado digital, clave privada y punto de venta fiscal por sucursal, solo se pueden emitir Presupuestos.'}</div>
               </div>
-              <form id="arca-cfg-form" class="bg-white rounded border border-zinc-300 p-5 space-y-3 text-xs">
-                <div class="grid grid-cols-2 gap-2.5">
-                  <select name="modo" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold"><option value="HOMOLOGACION" ${arca.modo !== 'PRODUCCION' ? 'selected' : ''}>Homologación (Prueba)</option><option value="PRODUCCION" ${arca.modo === 'PRODUCCION' ? 'selected' : ''}>Producción</option></select>
-                  <input name="cuit" value="${this.esc(arca.cuit || '')}" placeholder="CUIT" class="mono px-3 py-2 rounded border border-zinc-300 font-bold" />
-                </div>
-                <input name="razonSocial" value="${this.esc(arca.razonSocial || '')}" placeholder="Razón Social" class="w-full px-3 py-2 rounded border border-zinc-300 font-bold" />
-                <select name="condicionIva" class="w-full px-3 py-2 rounded border border-zinc-300 bg-white font-bold"><option ${arca.condicionIva === 'IVA Responsable Inscripto' ? 'selected' : ''}>IVA Responsable Inscripto</option><option ${arca.condicionIva === 'Responsable Monotributo' ? 'selected' : ''}>Responsable Monotributo</option></select>
-                <input name="domicilioFiscal" value="${this.esc(arca.domicilioFiscal || '')}" placeholder="Domicilio Comercial" class="w-full px-3 py-2 rounded border border-zinc-300" />
-                <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded btn-mignani font-bold uppercase cursor-pointer">Guardar ARCA</button>
-              </form>
             </div>
-          `}
-        </div>`;
+
+            <form id="arca-cfg-form" class="bg-white border border-slate-200 rounded-xl shadow-sm p-5 space-y-4 text-xs">
+              <label class="flex items-center gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-800 cursor-pointer">
+                <input type="checkbox" name="habilitadoFiscal" ${arca.habilitadoFiscal ? 'checked' : ''} />
+                <span>Habilitar facturación fiscal ARCA en sucursales (requiere datos completos)</span>
+              </label>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Entorno</label>
+                  <select name="modo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                    <option value="NO_CONFIGURADO" ${(!arca.modo || arca.modo === 'NO_CONFIGURADO') ? 'selected' : ''}>Sin configurar</option>
+                    <option value="HOMOLOGACION" ${arca.modo === 'HOMOLOGACION' ? 'selected' : ''}>Homologación</option>
+                    <option value="PRODUCCION" ${arca.modo === 'PRODUCCION' ? 'selected' : ''}>Producción</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">CUIT (11 dígitos)</label>
+                  <input name="cuit" value="${this.esc(arca.cuit || '')}" placeholder="Ej: 30-12345678-9" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold tabular-nums" />
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Razón Social</label>
+                  <input name="razonSocial" value="${this.esc(arca.razonSocial || '')}" placeholder="Nombre fiscal de la empresa" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Condición frente al IVA</label>
+                  <select name="condicionIva" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                    <option ${arca.condicionIva === 'IVA Responsable Inscripto' ? 'selected' : ''}>IVA Responsable Inscripto</option>
+                    <option ${arca.condicionIva === 'Responsable Monotributo' ? 'selected' : ''}>Responsable Monotributo</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Ingresos Brutos</label>
+                  <input name="ingresosBrutos" value="${this.esc(arca.ingresosBrutos || '')}" placeholder="N° IIBB" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Domicilio Comercial</label>
+                  <input name="domicilioFiscal" value="${this.esc(arca.domicilioFiscal || '')}" placeholder="Dirección fiscal" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                <div class="space-y-1.5">
+                  <label class="block font-semibold text-slate-600">Certificado Digital (.crt / .pfx)</label>
+                  <input name="certificadoRuta" value="${this.esc(arca.certificadoRuta || arca.certificadoAlias || '')}" placeholder="Ruta o alias del certificado" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+                  <label class="flex items-center gap-2 text-[11px] font-medium text-slate-600"><input type="checkbox" name="certificadoCargado" ${arca.certificadoCargado ? 'checked' : ''} /> Certificado verificado y cargado</label>
+                </div>
+                <div class="space-y-1.5">
+                  <label class="block font-semibold text-slate-600">Clave Privada (.key)</label>
+                  <input name="clavePrivadaRuta" value="${this.esc(arca.clavePrivadaRuta || '')}" placeholder="Ruta de clave privada" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+                  <label class="flex items-center gap-2 text-[11px] font-medium text-slate-600"><input type="checkbox" name="clavePrivadaCargada" ${arca.clavePrivadaCargada ? 'checked' : ''} /> Clave privada verificada y cargada</label>
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-slate-100 space-y-2">
+                <div class="font-bold text-slate-800">Puntos de venta fiscales por sucursal</div>
+                <div class="border border-slate-200 rounded-xl overflow-hidden">
+                  <table class="w-full text-xs">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                      <tr><th class="text-left px-3 py-2">Sucursal</th><th class="text-right px-3 py-2 w-40">N° Punto de Venta</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${branches.map(b => {
+                        const pv = Number(pvMap[b.id] != null ? pvMap[b.id] : (b.puntoVentaArca || 0));
+                        return `<tr><td class="px-3 py-2 font-semibold text-slate-800">${this.esc(b.nombre)}</td><td class="px-3 py-1.5 text-right"><input type="number" min="0" max="99999" data-pv-suc="${this.esc(b.id)}" value="${pv > 0 ? pv : ''}" placeholder="Sin asignar" class="pv-suc-inp w-32 px-2.5 py-1 text-right rounded-lg border border-slate-300 font-semibold tabular-nums" /></td></tr>`;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar configuración fiscal</button>
+            </form>
+          </div>
+        `}`;
 
       if (this.secTab === 'usuarios') {
         document.querySelectorAll('.barcode-svg').forEach(svg => {
@@ -1635,25 +1774,47 @@
         arcaForm.onsubmit = async (e) => {
           e.preventDefault();
           const fd = new FormData(arcaForm);
-          await this.api('/api/arca/guardar', { modo: fd.get('modo'), cuit: fd.get('cuit'), razonSocial: fd.get('razonSocial'), condicionIva: fd.get('condicionIva'), domicilioFiscal: fd.get('domicilioFiscal') });
+          const certRuta = String(fd.get('certificadoRuta') || '').trim();
+          const claveRuta = String(fd.get('clavePrivadaRuta') || '').trim();
+          const puntosVentaPorSucursal = {};
+          document.querySelectorAll('.pv-suc-inp').forEach(inp => {
+            const sid = inp.getAttribute('data-pv-suc');
+            const val = parseInt(inp.value, 10) || 0;
+            puntosVentaPorSucursal[sid] = val;
+          });
+          await this.api('/api/arca/guardar', {
+            habilitadoFiscal: fd.get('habilitadoFiscal') === 'on',
+            modo: fd.get('modo'),
+            cuit: fd.get('cuit'),
+            razonSocial: fd.get('razonSocial'),
+            condicionIva: fd.get('condicionIva'),
+            ingresosBrutos: fd.get('ingresosBrutos'),
+            domicilioFiscal: fd.get('domicilioFiscal'),
+            certificadoRuta: certRuta,
+            certificadoCargado: (fd.get('certificadoCargado') === 'on') || certRuta.length > 0,
+            clavePrivadaRuta: claveRuta,
+            clavePrivadaCargada: (fd.get('clavePrivadaCargada') === 'on') || claveRuta.length > 0,
+            puntosVentaPorSucursal
+          });
           await this.reload();
-          this.toast('Configuración ARCA guardada');
+          this.render();
+          this.toast('Configuración fiscal guardada');
         };
       }
     },
 
     openUserModal(id = null) {
       const u = id ? (this.db.usuarios || []).find(x => x.id === id) : null;
-      this.openModal(u ? 'Editar Operador de Caja' : 'Nuevo Cajero / Encargado POS', `
+      this.openModal(u ? 'Editar operador de caja' : 'Nuevo cajero / encargado', `
         <form id="usr-form" class="space-y-3 text-xs">
-          <input name="nombre" required value="${this.esc(u ? u.nombre : '')}" placeholder="Nombre completo *" class="w-full px-3 py-2 rounded border border-zinc-300 font-bold" />
+          <input name="nombre" required value="${this.esc(u ? u.nombre : '')}" placeholder="Nombre completo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
           <div class="grid grid-cols-2 gap-2">
-            <input name="username" required value="${this.esc(u ? u.username : '')}" placeholder="Usuario *" class="mono px-3 py-2 rounded border border-zinc-300 font-bold" />
-            <select name="rol" class="px-3 py-2 rounded border border-zinc-300 bg-white font-bold"><option value="CAJERO" ${(u && u.rol === 'CAJERO') ? 'selected' : ''}>Cajero</option><option value="SUPERVISOR" ${(u && u.rol === 'SUPERVISOR') ? 'selected' : ''}>Encargado / Supervisor</option><option value="ADMIN" ${(u && u.rol === 'ADMIN') ? 'selected' : ''}>Administrador</option></select>
+            <input name="username" required value="${this.esc(u ? u.username : '')}" placeholder="Usuario *" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <select name="rol" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"><option value="CAJERO" ${(u && u.rol === 'CAJERO') ? 'selected' : ''}>Cajero</option><option value="SUPERVISOR" ${(u && u.rol === 'SUPERVISOR') ? 'selected' : ''}>Encargado / Supervisor</option><option value="ADMIN" ${(u && u.rol === 'ADMIN') ? 'selected' : ''}>Administrador</option></select>
           </div>
-          <input name="pin" type="password" placeholder="PIN ${u ? '(vacío = mantener)' : '*'}" class="mono w-full px-3 py-2 rounded border border-zinc-300 font-bold" />
-          <label class="flex items-center gap-2 font-bold pt-1"><input type="checkbox" name="cambiarPreciosSucursal" ${(u && u.cambiarPreciosSucursal) ? 'checked' : ''} /> Puede cambiar precios en sucursal</label>
-          <button type="submit" class="w-full py-2.5 rounded btn-mignani font-bold uppercase cursor-pointer">Guardar</button>
+          <input name="pin" type="password" placeholder="PIN ${u ? '(vacío = mantener)' : '*'}" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+          <label class="flex items-center gap-2 font-semibold pt-1"><input type="checkbox" name="cambiarPreciosSucursal" ${(u && u.cambiarPreciosSucursal) ? 'checked' : ''} /> Puede cambiar precios en sucursal</label>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar</button>
         </form>`, 'max-w-sm');
 
       document.getElementById('usr-form').onsubmit = async (e) => {
@@ -1675,21 +1836,10 @@
     async printKeychainThermal(id) {
       const u = (this.db.usuarios || []).find(x => x.id === id);
       if (!u || !u.llaveroCodigo) return;
-      const res = await this.api('/api/print', { empresa: 'MIGNANI — LLAVERO ENCARGADO', banner: u.rol, titulo: u.nombre, barcode: u.llaveroCodigo });
+      const res = await this.api('/api/print', { empresa: 'MIGNANI — CREDENCIAL ENCARGADO', banner: u.rol, titulo: u.nombre, barcode: u.llaveroCodigo });
       await this.reload();
       if (res && res.simulated) this.openVirtualPrinterDrawer();
-      this.toast('Llavero enviado a comandera');
-    },
-
-    async toggleArcaOffline(simularSinConexion) {
-      const res = await this.api('/api/arca/estado-conexion', { simularSinConexion, usuario: this.getAdminActorName() });
-      await this.reload();
-      this.render();
-      if (!simularSinConexion && res.procesadas > 0) {
-        this.toast(`Reconectado: ${res.procesadas} factura(s) en cola emitida(s) e impresa(s)`);
-      } else {
-        this.toast(simularSinConexion ? 'Modo contingencia ARCA activo' : 'ARCA en línea');
-      }
+      this.toast('Credencial enviada a comandera');
     },
 
     openPrinterConfigModal() {
@@ -1697,23 +1847,23 @@
       const printers = this.printers || ['SIMULADOR_VIRTUAL'];
       const realPrinters = printers.filter(p => p !== 'SIMULADOR_VIRTUAL');
 
-      this.openModal('Configurar Impresoras de Administración (Térmica y A4)', `
+      this.openModal('Configurar impresoras', `
         <form id="adm-printer-form" class="space-y-3.5 text-xs">
           <div>
-            <label class="block font-bold uppercase text-zinc-600 mb-1">1. Impresora Térmica Comandera (Carteles 75mm y Llaveros)</label>
-            <select name="printerName" class="w-full px-3 py-2 rounded border border-zinc-300 bg-white font-bold">
-              ${printers.map(p => `<option value="${this.esc(p)}" ${pc.printerName === p ? 'selected' : ''}>${p === 'SIMULADOR_VIRTUAL' ? 'Comandera Virtual en Pantalla' : this.esc(p)}</option>`).join('')}
+            <label class="block font-semibold text-slate-600 mb-1">1. Impresora térmica (tickets y carteles de oferta)</label>
+            <select name="printerName" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              ${printers.map(p => `<option value="${this.esc(p)}" ${pc.printerName === p ? 'selected' : ''}>${p === 'SIMULADOR_VIRTUAL' ? 'Vista previa en pantalla' : this.esc(p)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block font-bold uppercase text-zinc-600 mb-1">2. Impresora Hoja Grande A4 / Carta (Arqueos de Caja)</label>
-            <select name="printerA4Name" class="w-full px-3 py-2 rounded border border-zinc-300 bg-white font-bold">
-              <option value="VISTA_PREVIA_A4" ${(!pc.printerA4Name || pc.printerA4Name === 'VISTA_PREVIA_A4') ? 'selected' : ''}>Vista Previa Hoja A4 / PDF</option>
+            <label class="block font-semibold text-slate-600 mb-1">2. Impresora A4 (planillas de cierre y arqueo)</label>
+            <select name="printerA4Name" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="VISTA_PREVIA_A4" ${(!pc.printerA4Name || pc.printerA4Name === 'VISTA_PREVIA_A4') ? 'selected' : ''}>Vista previa hoja A4 / PDF</option>
               ${realPrinters.map(p => `<option value="${this.esc(p)}" ${pc.printerA4Name === p ? 'selected' : ''}>${this.esc(p)}</option>`).join('')}
             </select>
           </div>
-          <label class="flex items-center gap-2 font-bold"><input type="checkbox" name="escPosCut" ${pc.escPosCut !== false ? 'checked' : ''} /> Corte automático de papel en Comandera (ESC/POS)</label>
-          <button type="submit" class="w-full py-2.5 rounded btn-mignani font-bold uppercase cursor-pointer">Guardar Impresoras</button>
+          <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="escPosCut" ${pc.escPosCut !== false ? 'checked' : ''} /> Corte automático de papel en comandera</label>
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar impresoras</button>
         </form>`, 'max-w-md');
 
       document.getElementById('adm-printer-form').onsubmit = async (e) => {
@@ -1733,9 +1883,9 @@
     openVirtualPrinterDrawer() {
       const dr = document.getElementById('adm-printer-drawer');
       const list = (this.db && this.db.impresiones) || [];
-      document.getElementById('adm-drawer-printer-status').textContent = `Térmica: ${(this.pcSettings && this.pcSettings.printerName) || 'VIRTUAL'} · 80MM`;
+      document.getElementById('adm-drawer-printer-status').textContent = `Térmica: ${(this.pcSettings && this.pcSettings.printerName === 'SIMULADOR_VIRTUAL') ? 'Vista previa en pantalla' : ((this.pcSettings && this.pcSettings.printerName) || 'Comandera')}`;
       document.getElementById('adm-printer-drawer-list').innerHTML = list.length === 0
-        ? `<div class="text-center text-xs text-zinc-400 py-14">Sin impresiones recientes</div>`
+        ? `<div class="text-center text-xs text-slate-400 py-14">Sin impresiones recientes</div>`
         : list.map(entry => {
             const t = entry.ticket || {};
             if (t.format === 'GONDOLA_LABELS' && Array.isArray(t.labels)) {
@@ -1743,29 +1893,22 @@
                 const esPromo = !!lbl.esPromo || !!lbl.promoCondicion || !!lbl.promoTexto;
                 if (esPromo) {
                   return `
-                    <div class="bg-white text-zinc-950 border-[3.5px] border-zinc-950 p-1 shadow-lg" style="min-height: 284px; display: flex; flex-direction: column;">
-                      <div class="border-[1.5px] border-zinc-950 flex-1 flex flex-col justify-between">
-                        <div class="bg-zinc-950 text-white text-center py-2 px-2">
-                          <div class="text-[9.5px] font-bold uppercase tracking-widest text-zinc-300">MIGNANI — OFERTA DESTACADA (80×75 MM)</div>
-                          <div class="text-sm font-black uppercase tracking-wide mt-0.5">${this.esc(lbl.promoTitulo || 'OFERTA MIGNANI')}</div>
+                    <div class="bg-white text-slate-950 border-[3px] border-slate-950 p-1 shadow">
+                      <div class="border border-slate-950 flex flex-col justify-between">
+                        <div class="bg-slate-950 text-white px-2.5 py-1.5 flex items-center justify-between">
+                          <span class="text-xs font-extrabold uppercase tracking-wider">${this.esc(lbl.promoTitulo || 'OFERTA')}</span>
+                          <span class="text-[9.5px] font-bold uppercase text-slate-300">MIGNANI</span>
                         </div>
-                        <div class="px-3 py-2.5 text-center space-y-2 flex-1 flex flex-col justify-center">
-                          <div class="font-black text-base uppercase leading-tight text-zinc-950">${this.esc(lbl.nombre)}</div>
-                          ${(lbl.promoCondicion || lbl.promoTexto) ? `
-                            <div class="bg-zinc-100 border-2 border-zinc-950 py-1.5 px-2 text-xs font-black uppercase text-zinc-950 tracking-wide">
-                              ${this.esc(lbl.promoCondicion || lbl.promoTexto)}
-                            </div>` : ''}
-                          <div class="mono text-4xl font-black text-zinc-950 tracking-tight py-1">
-                            ${this.esc(lbl.promoDestacado || (this.fmtMoney(lbl.precio) + ' /' + (lbl.unidad || 'UN')))}
-                          </div>
-                          ${lbl.promoSubdetalle ? `<div class="text-[11px] font-bold text-zinc-900">${this.esc(lbl.promoSubdetalle)}</div>` : ''}
-                          ${lbl.precioNormal > 0 ? `<div class="text-[10.5px] text-zinc-600">Precio normal: <b class="mono">${this.fmtMoney(lbl.precioNormal)} /${this.esc(lbl.unidad || 'UN')}</b></div>` : ''}
+                        <div class="px-3 py-2.5 text-center space-y-1.5">
+                          <div class="font-extrabold text-sm uppercase leading-tight">${this.esc(lbl.nombre)}</div>
+                          ${(lbl.promoCondicion || lbl.promoTexto) ? `<div class="bg-slate-100 border border-slate-900 py-1 px-2 text-[11px] font-extrabold uppercase">${this.esc(lbl.promoCondicion || lbl.promoTexto)}</div>` : ''}
+                          <div class="text-3xl font-extrabold tracking-tight tabular-nums">${this.esc(lbl.promoDestacado || (this.fmtMoney(lbl.precio) + ' /' + (lbl.unidad || 'UN')))}</div>
+                          ${lbl.precioNormal > 0 ? `<div class="text-[10.5px] text-slate-700 font-semibold">Precio regular: <b class="tabular-nums">${this.fmtMoney(lbl.precioNormal)} /${this.esc(lbl.unidad || 'UN')}</b></div>` : ''}
                         </div>
-                        <div class="px-3 pb-2 text-center">
-                          <div>${this.renderOfflineBarcodeSvg(lbl.codigoBarras || lbl.codigoInterno, 22, false)}</div>
-                          <div class="mono text-[9.5px] font-bold text-zinc-700 flex justify-between pt-1 mt-1 border-t border-zinc-400">
+                        <div class="px-3 pb-1.5 text-center">
+                          <div>${this.renderOfflineBarcodeSvg(lbl.codigoBarras || lbl.codigoInterno, 18, false)}</div>
+                          <div class="text-[9px] font-bold text-slate-600 flex justify-between pt-1 mt-1 border-t border-slate-300 tabular-nums">
                             <span>COD: ${this.esc(lbl.codigoInterno)}</span>
-                            <span>75 MM ALTO</span>
                             <span>${this.esc(lbl.fecha || '')}</span>
                           </div>
                         </div>
@@ -1773,13 +1916,13 @@
                     </div>`;
                 }
                 return `
-                  <div class="bg-white text-zinc-950 border-[2.5px] border-zinc-950 overflow-hidden shadow-md">
-                    <div class="bg-zinc-950 text-white text-center font-bold py-1.5 px-2 text-xs uppercase tracking-wider">MIGNANI — CARNES PREMIADAS</div>
-                    <div class="p-3.5 text-center space-y-2">
-                      <div class="font-bold text-sm uppercase leading-tight text-zinc-950">${this.esc(lbl.nombre)}</div>
-                      <div class="mono text-3xl font-bold text-zinc-950 tracking-tight pt-0.5">${this.esc(this.fmtMoney(lbl.precio) + ' /' + (lbl.unidad || 'UN'))}</div>
-                      <div>${this.renderOfflineBarcodeSvg(lbl.codigoBarras || lbl.codigoInterno, 24, false)}</div>
-                      <div class="mono text-[9.5px] font-bold text-zinc-600 flex justify-between pt-1 border-t border-zinc-300">
+                  <div class="bg-white text-slate-950 border-2 border-slate-950 overflow-hidden shadow">
+                    <div class="bg-slate-950 text-white text-center font-bold py-1.5 px-2 text-xs uppercase tracking-wider">MIGNANI — CARNES PREMIADAS</div>
+                    <div class="p-3 text-center space-y-1.5">
+                      <div class="font-bold text-sm uppercase leading-tight">${this.esc(lbl.nombre)}</div>
+                      <div class="text-3xl font-bold tracking-tight tabular-nums">${this.esc(this.fmtMoney(lbl.precio) + ' /' + (lbl.unidad || 'UN'))}</div>
+                      <div>${this.renderOfflineBarcodeSvg(lbl.codigoBarras || lbl.codigoInterno, 22, false)}</div>
+                      <div class="text-[9.5px] font-bold text-slate-600 flex justify-between pt-1 border-t border-slate-300 tabular-nums">
                         <span>COD: ${this.esc(lbl.codigoInterno)}</span>
                         <span>${this.esc(lbl.fecha || '')}</span>
                       </div>
@@ -1788,15 +1931,16 @@
               }).join('');
             }
             return `
-              <div class="thermal-paper text-zinc-900 p-3.5 text-[11px] leading-snug space-y-1.5">
+              <div class="thermal-paper text-slate-900 p-3.5 text-[11px] leading-snug space-y-1.5">
+                <img src="logo-crop.png" alt="Logo" class="h-10 mx-auto object-contain mb-1" />
                 <div class="text-center font-bold text-xs uppercase">${this.esc(t.empresa || 'MIGNANI')}</div>
-                <div class="bg-zinc-950 text-white text-center font-bold py-1 px-1 text-[10.5px] uppercase">${this.esc(t.banner || 'COMPROBANTE')}</div>
+                <div class="bg-slate-950 text-white text-center font-bold py-1 px-1 text-[10.5px] uppercase">${this.esc(t.banner || 'COMPROBANTE')}</div>
                 ${t.titulo ? `<div class="text-center font-bold text-xs pt-1">${this.esc(t.titulo)}</div>` : ''}
-                ${(t.metaLines && t.metaLines.length) ? `<div class="border-t border-b border-zinc-400 py-1 space-y-0.5 text-[10px]">${t.metaLines.map(l => `<div>${this.esc(l)}</div>`).join('')}</div>` : ''}
-                ${(t.sections || []).map(sec => `<div class="border-b border-dashed border-zinc-400 pb-1 space-y-0.5"><div class="font-bold text-[10px] uppercase">${this.esc(sec.title)}</div>${(sec.lines || []).map(ln => `<div class="text-[9.8px]">${this.esc(ln)}</div>`).join('')}</div>`).join('')}
-                ${(t.totals || []).map(tot => `<div class="flex justify-between ${tot.highlight ? 'text-xs font-bold pt-1 border-t border-zinc-900' : 'text-[10px] font-semibold'}"><span>${this.esc(tot.label)}</span><span>${this.esc(tot.value)}</span></div>`).join('')}
+                ${(t.metaLines && t.metaLines.length) ? `<div class="border-t border-b border-slate-400 py-1 space-y-0.5 text-[10px]">${t.metaLines.map(l => `<div>${this.esc(l)}</div>`).join('')}</div>` : ''}
+                ${(t.sections || []).map(sec => `<div class="border-b border-dashed border-slate-400 pb-1 space-y-0.5"><div class="font-bold text-[10px] uppercase">${this.esc(sec.title)}</div>${(sec.lines || []).map(ln => `<div class="text-[9.8px]">${this.esc(ln)}</div>`).join('')}</div>`).join('')}
+                ${(t.totals || []).map(tot => `<div class="flex justify-between ${tot.highlight ? 'text-xs font-bold pt-1 border-t border-slate-900' : 'text-[10px] font-semibold'}"><span>${this.esc(tot.label)}</span><span>${this.esc(tot.value)}</span></div>`).join('')}
                 ${t.barcode ? `<div class="pt-1 text-center">${this.renderOfflineBarcodeSvg(t.barcode, 28, true)}</div>` : ''}
-                ${t.footer ? `<div class="text-center text-[9.5px] text-zinc-600 pt-0.5">${this.esc(t.footer)}</div>` : ''}
+                ${t.footer ? `<div class="text-center text-[9.5px] text-slate-600 pt-0.5">${this.esc(t.footer)}</div>` : ''}
               </div>`;
           }).join('');
       dr.classList.remove('hidden');
@@ -1832,7 +1976,7 @@
       bits += PATS[cs % 103] + PATS[106];
       let rects = '';
       for (let i = 0; i < bits.length; i++) if (bits[i] === '1') rects += `<rect x="${i * 1.5}" y="0" width="1.5" height="${height}" fill="#000"/>`;
-      return `<div><svg viewBox="0 0 ${bits.length * 1.5} ${height}" class="mx-auto max-w-full" style="height:${height}px">${rects}</svg>${showLabel ? `<div class="mono text-[11px] font-bold mt-1">${this.esc(s)}</div>` : ''}</div>`;
+      return `<div><svg viewBox="0 0 ${bits.length * 1.5} ${height}" class="mx-auto max-w-full" style="height:${height}px">${rects}</svg>${showLabel ? `<div class="text-[11px] font-bold mt-1 tabular-nums">${this.esc(s)}</div>` : ''}</div>`;
     }
   };
 

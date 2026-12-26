@@ -1,7 +1,7 @@
 {
   "suiteName": "Sistema Gestión",
   "companyName": "Gestión Empresarial",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [
@@ -22,7 +22,7 @@
       "name": "Cajas y Punto de Venta",
       "shortName": "Cajas",
       "icon": "register",
-      "subtitle": "Monitor de cajas en vivo, arqueo, faltantes de cajeros, precios por sucursal, ofertas y carteles 75mm",
+      "subtitle": "Monitor de cajas abiertas, arqueos, ventas por sucursal en vivo, precios, ofertas y configuración fiscal",
       "accentColor": "#2563eb",
       "port": 48775,
       "type": "cajas",
