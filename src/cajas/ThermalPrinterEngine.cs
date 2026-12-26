@@ -370,8 +370,8 @@ namespace SistemaVentasPos
             {
                 if (logoImg != null && logoImg.Width > 0 && logoImg.Height > 0)
                 {
-                    float maxLogoW = w * 0.62f;
-                    float maxLogoH = 54f;
+                    float maxLogoW = w * 0.48f;
+                    float maxLogoH = 38f;
                     float scale = Math.Min(maxLogoW / logoImg.Width, maxLogoH / logoImg.Height);
                     float drawW = logoImg.Width * scale;
                     float drawH = logoImg.Height * scale;
@@ -646,9 +646,12 @@ namespace SistemaVentasPos
                     {
                         if (logoA4 != null && logoA4.Width > 0 && logoA4.Height > 0)
                         {
-                            float lh = 38f;
-                            float lw = lh * ((float)logoA4.Width / (float)logoA4.Height);
-                            g.DrawImage(logoA4, x, y, lw, lh);
+                            float maxLogoW = 135f;
+                            float maxLogoH = 36f;
+                            float scale = Math.Min(maxLogoW / (float)logoA4.Width, maxLogoH / (float)logoA4.Height);
+                            float lw = (float)logoA4.Width * scale;
+                            float lh = (float)logoA4.Height * scale;
+                            g.DrawImage(logoA4, x, y + (maxLogoH - lh) / 2f, lw, lh);
                             titleOffsetX = x + lw + 12f;
                         }
                     }

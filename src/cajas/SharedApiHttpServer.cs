@@ -241,14 +241,16 @@ namespace SistemaVentasPos
                     var pcPing = _db.GetPcSettings();
                     string defSucPing = SharedLocalDatabase.Str(pcPing, "sucursalDefault", "");
                     bool arcaConfPing = SharedLocalDatabase.IsArcaConfigurada(snap, defSucPing);
+                    var rsPing = SharedLocalDatabase.GetRazonSocialForSucursal(snap, defSucPing);
                     int pendArca = CountPendingArcaInSnapshot(snap);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
                     r["revision"] = snap.ContainsKey("revision") ? snap["revision"] : 1;
                     r["updatedAt"] = snap.ContainsKey("updatedAt") ? snap["updatedAt"] : "";
                     r["arcaConfigurada"] = arcaConfPing;
-                    r["arcaOnline"] = arcaConfPing && IsArcaOnline(arcaCfgPing);
+                    r["arcaOnline"] = arcaConfPing && IsArcaOnline(rsPing ?? arcaCfgPing);
                     r["arcaColaPendientes"] = pendArca;
+                    r["razonSocialActiva"] = rsPing;
                     return r;
                 }
 
@@ -259,14 +261,16 @@ namespace SistemaVentasPos
                     var pcBoot = _db.GetPcSettings();
                     string defSucBoot = SharedLocalDatabase.Str(pcBoot, "sucursalDefault", "");
                     bool arcaConfBoot = SharedLocalDatabase.IsArcaConfigurada(snap, defSucBoot);
+                    var rsBoot = SharedLocalDatabase.GetRazonSocialForSucursal(snap, defSucBoot);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
                     r["db"] = snap;
                     r["pcSettings"] = pcBoot;
                     r["printers"] = ThermalPrinterEngine.GetInstalledPrinters();
                     r["arcaConfigurada"] = arcaConfBoot;
-                    r["arcaOnline"] = arcaConfBoot && IsArcaOnline(arcaCfgBoot);
+                    r["arcaOnline"] = arcaConfBoot && IsArcaOnline(rsBoot ?? arcaCfgBoot);
                     r["arcaColaPendientes"] = CountPendingArcaInSnapshot(snap);
+                    r["razonSocialActiva"] = rsBoot;
                     return r;
                 }
 
@@ -328,6 +332,8 @@ namespace SistemaVentasPos
                 if (path == "/api/usuarios/regenerar-llavero") return ApiRegenerarLlavero(body);
                 if (path == "/api/sucursales/guardar") return ApiGuardarSucursal(body);
                 if (path == "/api/arca/guardar") return ApiGuardarArca(body);
+                if (path == "/api/arca/razon-social/guardar") return ApiGuardarRazonSocial(body);
+                if (path == "/api/arca/razon-social/eliminar") return ApiEliminarRazonSocial(body);
 
                 if (path == "/api/print") return ApiPrintTicket(body);
                 if (path == "/api/cloud/sync-now")
@@ -1050,24 +1056,29 @@ namespace SistemaVentasPos
                 string arcaLetraPendiente = "";
                 string numeroProvisorio = "";
 
+                var arcaGlobal = SharedLocalDatabase.GetDict(db, "arcaConfig");
+                var rsActiva = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId);
+                var emisorCfg = rsActiva ?? arcaGlobal;
+                int pvFiscalReal = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                if (pvFiscalReal > 0) pv = pvFiscalReal;
+
                 if (tipoComp == "FACTURA_ARCA" || tipoComp == "FACTURA_A" || tipoComp == "FACTURA_B" || tipoComp == "FACTURA_C")
                 {
                     if (!SharedLocalDatabase.IsArcaConfigurada(db, sucId))
                     {
-                        return ErrorResp("La facturación fiscal ARCA aún no está configurada legalmente (falta certificado, clave privada o punto de venta fiscal para esta sucursal). Emita el comprobante como Presupuesto.");
+                        return ErrorResp("La facturación fiscal ARCA aún no está configurada legalmente (falta razón social asignada, certificado, clave privada o punto de venta fiscal para esta sucursal). Emita el comprobante como Presupuesto.");
                     }
-                    var arcaCfg = SharedLocalDatabase.GetDict(db, "arcaConfig");
                     string letra = (cliIva.IndexOf("Inscripto", StringComparison.OrdinalIgnoreCase) >= 0) ? "A" : "B";
-                    if (SharedLocalDatabase.Str(arcaCfg, "condicionIva", "").IndexOf("Monotributo", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (SharedLocalDatabase.Str(emisorCfg, "condicionIva", "").IndexOf("Monotributo", StringComparison.OrdinalIgnoreCase) >= 0)
                         letra = "C";
 
-                    if (IsArcaOnline(arcaCfg))
+                    if (IsArcaOnline(emisorCfg))
                     {
                         tipoComp = "FACTURA_" + letra;
                         int nroFiscal = SharedLocalDatabase.NextSeq(db, "arca_F" + letra + "_" + pv, letra == "A" ? 120 : 450);
                         numeroFormateado = string.Format("{0:D4}-{1:D8}", pv, nroFiscal);
                         nroCorto = nroFiscal;
-                        arcaData = BuildArcaFiscalData(arcaCfg, letra, pv, nroFiscal, total);
+                        arcaData = BuildArcaFiscalData(emisorCfg, letra, pv, nroFiscal, total);
                         arcaEstado = "AUTORIZADA";
                     }
                     else
@@ -1162,6 +1173,12 @@ namespace SistemaVentasPos
                 vta["items"] = body.ContainsKey("items") ? body["items"] : new List<object>();
                 vta["estado"] = "ACTIVA";
                 vta["arcaEstado"] = arcaEstado;
+                vta["emisorRazonSocial"] = SharedLocalDatabase.Str(emisorCfg, "razonSocial", "CARNES MIGNANI S.R.L.");
+                vta["emisorCuit"] = SharedLocalDatabase.Str(emisorCfg, "cuit", "");
+                vta["emisorCondicionIva"] = SharedLocalDatabase.Str(emisorCfg, "condicionIva", "IVA Responsable Inscripto");
+                vta["emisorIngresosBrutos"] = SharedLocalDatabase.Str(emisorCfg, "ingresosBrutos", "");
+                vta["emisorDomicilioFiscal"] = SharedLocalDatabase.Str(emisorCfg, "domicilioFiscal", "");
+                vta["emisorPuntoVenta"] = pv;
                 if (!string.IsNullOrEmpty(arcaLetraPendiente)) vta["arcaLetraPendiente"] = arcaLetraPendiente;
                 if (!string.IsNullOrEmpty(numeroProvisorio)) vta["numeroProvisorio"] = numeroProvisorio;
                 if (arcaData != null) vta["arca"] = arcaData;
@@ -1830,13 +1847,16 @@ namespace SistemaVentasPos
                         if (SharedLocalDatabase.Str(vta, "arcaEstado", "") != "PENDIENTE_COLA") continue;
 
                         string sucId = SharedLocalDatabase.Str(vta, "sucursalId", "SUC-01");
-                        int pv = GetSucursalPv(db, sucId);
+                        var rsCola = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId) ?? arcaCfg;
+                        int pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                        if (pv <= 0) pv = GetSucursalPv(db, sucId);
+                        if (!IsArcaOnline(rsCola)) continue;
                         string cliIva = SharedLocalDatabase.Str(vta, "clienteCondicionIva", "Consumidor Final");
                         string letra = SharedLocalDatabase.Str(vta, "arcaLetraPendiente", "");
                         if (string.IsNullOrEmpty(letra))
                         {
                             letra = (cliIva.IndexOf("Inscripto", StringComparison.OrdinalIgnoreCase) >= 0) ? "A" : "B";
-                            if (SharedLocalDatabase.Str(arcaCfg, "condicionIva", "").IndexOf("Monotributo", StringComparison.OrdinalIgnoreCase) >= 0)
+                            if (SharedLocalDatabase.Str(rsCola, "condicionIva", "").IndexOf("Monotributo", StringComparison.OrdinalIgnoreCase) >= 0)
                                 letra = "C";
                         }
 
@@ -1845,7 +1865,7 @@ namespace SistemaVentasPos
                         string numOficial = string.Format("{0:D4}-{1:D8}", pv, nroFiscal);
                         string provNum = SharedLocalDatabase.Str(vta, "numeroProvisorio", SharedLocalDatabase.Str(vta, "numero", ""));
 
-                        var arcaData = BuildArcaFiscalData(arcaCfg, letra, pv, nroFiscal, total);
+                        var arcaData = BuildArcaFiscalData(rsCola, letra, pv, nroFiscal, total);
                         vta["tipoComprobante"] = "FACTURA_" + letra;
                         vta["numero"] = numOficial;
                         vta["nroCorto"] = nroFiscal;
@@ -1853,8 +1873,14 @@ namespace SistemaVentasPos
                         vta["arca"] = arcaData;
                         vta["arcaEstado"] = "EMITIDA_DESDE_COLA";
                         vta["arcaEmitidaHora"] = DateTime.Now.ToString("HH:mm:ss");
+                        vta["emisorRazonSocial"] = SharedLocalDatabase.Str(rsCola, "razonSocial", "CARNES MIGNANI S.R.L.");
+                        vta["emisorCuit"] = SharedLocalDatabase.Str(rsCola, "cuit", "");
+                        vta["emisorCondicionIva"] = SharedLocalDatabase.Str(rsCola, "condicionIva", "IVA Responsable Inscripto");
+                        vta["emisorIngresosBrutos"] = SharedLocalDatabase.Str(rsCola, "ingresosBrutos", "");
+                        vta["emisorDomicilioFiscal"] = SharedLocalDatabase.Str(rsCola, "domicilioFiscal", "");
+                        vta["emisorPuntoVenta"] = pv;
 
-                        ticketsToAutoPrint.Add(BuildAutoPrintFiscalPayload(vta, arcaCfg, arcaData, provNum));
+                        ticketsToAutoPrint.Add(BuildAutoPrintFiscalPayload(vta, rsCola, arcaData, provNum));
                         procesadas++;
 
                         SharedLocalDatabase.AddAudit(db, "Cola Automática ARCA", "FACTURA_ARCA_COLA_EMITIDA", "POS / ARCA",
@@ -2160,14 +2186,20 @@ namespace SistemaVentasPos
 
                 if (_cloudSync != null)
                 {
+                    string provRubro = prov != null
+                        ? SharedLocalDatabase.Str(prov, "rubroPrincipal", "Mercadería / Hacienda")
+                        : SharedLocalDatabase.Str(body, "rubro", "Mercadería / Hacienda");
+                    if (string.IsNullOrWhiteSpace(provRubro)) provRubro = "Mercadería / Hacienda";
                     _cloudSync.PushPosStateAsync(false, false, true, false, false);
                     _cloudSync.EnqueueOrExecuteCloudAction("COMPRA_SUCURSAL", new Dictionary<string, object>
                     {
                         { "proveedorId", provId },
+                        { "proveedorNombre", provNom },
+                        { "rubro", provRubro },
                         { "sucursalId", sucId },
                         { "sucursalNombre", sucNom },
                         { "fecha", compra["fecha"] },
-                        { "tipoComprobante", "Factura A" },
+                        { "tipoComprobante", SharedLocalDatabase.Str(compra, "tipoComprobante", "Factura A") },
                         { "numeroComprobante", compra["numeroComprobante"] },
                         { "sector", sector },
                         { "detalle", compra["detalle"] },
@@ -2864,6 +2896,178 @@ namespace SistemaVentasPos
                 r["arcaConfig"] = arca;
                 return r;
             });
+        }
+
+        private Dictionary<string, object> ApiGuardarRazonSocial(Dictionary<string, object> body)
+        {
+            return _db.Mutate(db =>
+            {
+                var arca = SharedLocalDatabase.GetDict(db, "arcaConfig");
+                var razones = SharedLocalDatabase.GetObjList(arca, "razonesSociales");
+                string id = SharedLocalDatabase.Str(body, "id", "").Trim();
+                string razonSocial = SharedLocalDatabase.Str(body, "razonSocial", "").Trim();
+                if (string.IsNullOrEmpty(razonSocial))
+                    return ErrorResp("El nombre de la Razón Social es obligatorio.");
+
+                var asigList = SharedLocalDatabase.GetStrList(body, "sucursalesAsignadas");
+                var cleanAsig = new List<object>();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string s in asigList)
+                {
+                    string st = (s ?? "").Trim();
+                    if (!string.IsNullOrEmpty(st) && seen.Add(st))
+                        cleanAsig.Add(st);
+                }
+
+                // Validar exclusividad 1:N: una sucursal NO puede pertenecer a dos razones sociales
+                foreach (object o in razones)
+                {
+                    var other = o as Dictionary<string, object>;
+                    if (other == null) continue;
+                    string oid = SharedLocalDatabase.Str(other, "id", "");
+                    if (!string.IsNullOrEmpty(id) && string.Equals(oid, id, StringComparison.OrdinalIgnoreCase)) continue;
+                    string otherNom = SharedLocalDatabase.Str(other, "razonSocial", "otra razón social");
+                    var otherAsig = SharedLocalDatabase.GetStrList(other, "sucursalesAsignadas");
+                    foreach (object ao in cleanAsig)
+                    {
+                        string sucId = Convert.ToString(ao);
+                        foreach (string os in otherAsig)
+                        {
+                            if (string.Equals(os, sucId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                string sNom = GetSucursalName(db, sucId);
+                                return ErrorResp("La sucursal \"" + sNom + "\" ya está asignada a \"" + otherNom + "\". Una sucursal solo puede pertenecer a una razón social.");
+                            }
+                        }
+                    }
+                }
+
+                Dictionary<string, object> target = !string.IsNullOrEmpty(id) ? FindById(razones, id) : null;
+                bool isNew = (target == null);
+                if (isNew)
+                {
+                    target = new Dictionary<string, object>();
+                    target["id"] = "RS-" + Guid.NewGuid().ToString("N").Substring(0, 8).ToUpperInvariant();
+                    razones.Add(target);
+                }
+
+                target["razonSocial"] = razonSocial;
+                target["nombreFantasia"] = SharedLocalDatabase.Str(body, "nombreFantasia", razonSocial).Trim();
+                target["cuit"] = SharedLocalDatabase.Str(body, "cuit", "").Trim();
+                target["condicionIva"] = SharedLocalDatabase.Str(body, "condicionIva", "IVA Responsable Inscripto").Trim();
+                target["ingresosBrutos"] = SharedLocalDatabase.Str(body, "ingresosBrutos", "").Trim();
+                target["inicioActividades"] = SharedLocalDatabase.Str(body, "inicioActividades", "").Trim();
+                target["domicilioFiscal"] = SharedLocalDatabase.Str(body, "domicilioFiscal", "").Trim();
+                target["modo"] = SharedLocalDatabase.Str(body, "modo", "NO_CONFIGURADO").Trim().ToUpperInvariant();
+                target["habilitadoFiscal"] = SharedLocalDatabase.Bool(body, "habilitadoFiscal", false);
+                string certRuta = SharedLocalDatabase.Str(body, "certificadoRuta", "").Trim();
+                string claveRuta = SharedLocalDatabase.Str(body, "clavePrivadaRuta", "").Trim();
+                target["certificadoRuta"] = certRuta;
+                target["certificadoCargado"] = SharedLocalDatabase.Bool(body, "certificadoCargado", false) || !string.IsNullOrEmpty(certRuta);
+                target["clavePrivadaRuta"] = claveRuta;
+                target["clavePrivadaCargada"] = SharedLocalDatabase.Bool(body, "clavePrivadaCargada", false) || !string.IsNullOrEmpty(claveRuta);
+                target["simularSinConexion"] = SharedLocalDatabase.Bool(body, "simularSinConexion", false);
+                target["sucursalesAsignadas"] = cleanAsig;
+
+                var pvsIn = body.ContainsKey("puntosVentaPorSucursal") && body["puntosVentaPorSucursal"] is Dictionary<string, object>
+                    ? (Dictionary<string, object>)body["puntosVentaPorSucursal"]
+                    : new Dictionary<string, object>();
+                var cleanPvs = new Dictionary<string, object>();
+                foreach (object ao in cleanAsig)
+                {
+                    string sid = Convert.ToString(ao);
+                    int pvVal = SharedLocalDatabase.IntVal(pvsIn, sid);
+                    cleanPvs[sid] = pvVal;
+                }
+                target["puntosVentaPorSucursal"] = cleanPvs;
+
+                SyncArcaRazonesIntoSucursales(db, arca);
+
+                SharedLocalDatabase.AddAudit(db, "Administrador", isNew ? "ALTA_RAZON_SOCIAL" : "EDICION_RAZON_SOCIAL", "Facturación ARCA",
+                    "Razón social \"" + razonSocial + "\" (CUIT " + SharedLocalDatabase.Str(target, "cuit", "") + ") con " + cleanAsig.Count + " sucursal(es) asignada(s)", null);
+
+                if (_cloudSync != null) _cloudSync.PushPosStateAsync(true, false, false, false, false);
+                var r = new Dictionary<string, object>();
+                r["ok"] = true;
+                r["razonSocial"] = target;
+                r["arcaConfig"] = arca;
+                return r;
+            });
+        }
+
+        private Dictionary<string, object> ApiEliminarRazonSocial(Dictionary<string, object> body)
+        {
+            return _db.Mutate(db =>
+            {
+                var arca = SharedLocalDatabase.GetDict(db, "arcaConfig");
+                var razones = SharedLocalDatabase.GetObjList(arca, "razonesSociales");
+                string id = SharedLocalDatabase.Str(body, "id", "").Trim();
+                int idx = -1;
+                string nom = "";
+                for (int i = 0; i < razones.Count; i++)
+                {
+                    var d = razones[i] as Dictionary<string, object>;
+                    if (d != null && string.Equals(SharedLocalDatabase.Str(d, "id", ""), id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idx = i;
+                        nom = SharedLocalDatabase.Str(d, "razonSocial", id);
+                        break;
+                    }
+                }
+                if (idx < 0) return ErrorResp("Razón social no encontrada.");
+                razones.RemoveAt(idx);
+                SyncArcaRazonesIntoSucursales(db, arca);
+
+                SharedLocalDatabase.AddAudit(db, "Administrador", "BAJA_RAZON_SOCIAL", "Facturación ARCA", "Eliminada razón social \"" + nom + "\"", null);
+                if (_cloudSync != null) _cloudSync.PushPosStateAsync(true, false, false, false, false);
+
+                var r = new Dictionary<string, object>();
+                r["ok"] = true;
+                r["arcaConfig"] = arca;
+                return r;
+            });
+        }
+
+        private static void SyncArcaRazonesIntoSucursales(Dictionary<string, object> db, Dictionary<string, object> arca)
+        {
+            var razones = SharedLocalDatabase.GetObjList(arca, "razonesSociales");
+            var globalPvs = SharedLocalDatabase.GetDict(arca, "puntosVentaPorSucursal");
+            var sucToRs = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            foreach (object o in razones)
+            {
+                var rs = o as Dictionary<string, object>;
+                if (rs == null) continue;
+                var asig = SharedLocalDatabase.GetStrList(rs, "sucursalesAsignadas");
+                var pvsRs = SharedLocalDatabase.GetDict(rs, "puntosVentaPorSucursal");
+                foreach (string sid in asig)
+                {
+                    sucToRs[sid] = rs;
+                    if (pvsRs.ContainsKey(sid))
+                        globalPvs[sid] = SharedLocalDatabase.IntVal(pvsRs, sid);
+                }
+            }
+            arca["puntosVentaPorSucursal"] = globalPvs;
+
+            foreach (object o in SharedLocalDatabase.GetObjList(db, "sucursales"))
+            {
+                var s = o as Dictionary<string, object>;
+                if (s == null) continue;
+                string sid = SharedLocalDatabase.Str(s, "id", "");
+                if (sucToRs.ContainsKey(sid))
+                {
+                    var rs = sucToRs[sid];
+                    var pvsRs = SharedLocalDatabase.GetDict(rs, "puntosVentaPorSucursal");
+                    s["razonSocialId"] = SharedLocalDatabase.Str(rs, "id", "");
+                    s["razonSocialNombre"] = SharedLocalDatabase.Str(rs, "razonSocial", "");
+                    s["puntoVentaArca"] = SharedLocalDatabase.IntVal(pvsRs, sid);
+                }
+                else if (razones.Count > 0)
+                {
+                    s["razonSocialId"] = "";
+                    s["razonSocialNombre"] = "";
+                    s["puntoVentaArca"] = 0;
+                }
+            }
         }
 
         // ==================== IMPRESIÓN EN COMANDERA ====================

@@ -245,7 +245,7 @@ namespace SistemaVentasPos
 
                 // 3. Proveedores y Compras reales
                 List<object> cloudProvs = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_proveedores?select=id,nombre,cuit,rubro_principal,telefono,activo&activo=eq.true&order=nombre", MainSupabaseKey, MainSupabaseKey);
-                List<object> cloudCompras = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_comprobantes?select=id,proveedor_id,sucursal_id,sucursal_nombre,fecha,tipo_comprobante,numero_comprobante,rubro,detalle,monto_total,estado&estado=eq.activa&order=fecha.desc&limit=150", MainSupabaseKey, MainSupabaseKey);
+                List<object> cloudCompras = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_comprobantes?select=id,proveedor_id,sucursal_id,sucursal_nombre,fecha,tipo_comprobante,numero_comprobante,rubro,detalle,monto_total,condicion_pago,estado&estado=eq.activa&order=fecha.desc&limit=150", MainSupabaseKey, MainSupabaseKey);
 
                 // 4. Retiros de caja en Tesorería
                 List<object> cloudRetiros = SafeGetList(MainSupabaseUrl + "/rest/v1/tesoreria_movimientos?select=id,numero_movimiento,fecha,categoria,monto,motivo,comprobante_ref,responsable,observaciones,cierre_id,anulado&categoria=eq.retiro_caja&anulado=eq.false&order=fecha.desc,created_at.desc&limit=150", MainSupabaseKey, MainSupabaseKey);
@@ -491,6 +491,7 @@ namespace SistemaVentasPos
                             cm["numeroComprobante"] = SharedLocalDatabase.Str(cd, "numero_comprobante", "");
                             cm["detalle"] = detRaw;
                             cm["montoTotal"] = SharedLocalDatabase.Num(cd, "monto_total");
+                            cm["condicionPago"] = SharedLocalDatabase.Str(cd, "condicion_pago", "contado") == "cta_cte" ? "CUENTA_CORRIENTE" : "CAJA_SUCURSAL";
                             mappedComp.Add(cm);
                         }
                         local["compras"] = mappedComp;
@@ -1211,17 +1212,100 @@ namespace SistemaVentasPos
                 if (actionType == "COMPRA_SUCURSAL")
                 {
                     string provId = SharedLocalDatabase.Str(p, "proveedorId", "");
+                    string provNom = SharedLocalDatabase.Str(p, "proveedorNombre", "").Trim();
                     string sucId = SharedLocalDatabase.Str(p, "sucursalId", "");
+                    string sucNom = SharedLocalDatabase.Str(p, "sucursalNombre", "").Trim();
+                    string rubro = SharedLocalDatabase.Str(p, "rubro", "Mercadería / Hacienda").Trim();
+                    if (string.IsNullOrEmpty(rubro)) rubro = "Mercadería / Hacienda";
+
                     Guid gp, gs;
-                    if (!Guid.TryParse(provId, out gp) || !Guid.TryParse(sucId, out gs)) return true;
+                    // Resolver sucursal UUID si no vino como GUID
+                    if (!Guid.TryParse(sucId, out gs))
+                    {
+                        string sucNorm = NormalizeKey(sucNom);
+                        string sucIdNorm = NormalizeKey(sucId);
+                        List<object> sucs = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_sucursales?select=id,nombre,codigo", MainSupabaseKey, MainSupabaseKey);
+                        foreach (object so in sucs)
+                        {
+                            var sd = so as Dictionary<string, object>;
+                            if (sd == null) continue;
+                            string sid = SharedLocalDatabase.Str(sd, "id", "");
+                            string snm = NormalizeKey(SharedLocalDatabase.Str(sd, "nombre", ""));
+                            string scd = NormalizeKey(SharedLocalDatabase.Str(sd, "codigo", ""));
+                            if ((!string.IsNullOrEmpty(sucNorm) && snm == sucNorm) ||
+                                (!string.IsNullOrEmpty(sucIdNorm) && (scd == sucIdNorm || snm == sucIdNorm)))
+                            {
+                                sucId = sid;
+                                if (string.IsNullOrEmpty(sucNom)) sucNom = SharedLocalDatabase.Str(sd, "nombre", "");
+                                break;
+                            }
+                        }
+                        if (!Guid.TryParse(sucId, out gs) && !string.IsNullOrEmpty(sucNorm))
+                        {
+                            foreach (object so in sucs)
+                            {
+                                var sd = so as Dictionary<string, object>;
+                                if (sd == null) continue;
+                                string snm = NormalizeKey(SharedLocalDatabase.Str(sd, "nombre", ""));
+                                if (!string.IsNullOrEmpty(snm) && (snm.Contains(sucNorm) || sucNorm.Contains(snm)))
+                                {
+                                    sucId = SharedLocalDatabase.Str(sd, "id", "");
+                                    if (string.IsNullOrEmpty(sucNom)) sucNom = SharedLocalDatabase.Str(sd, "nombre", "");
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    // Resolver proveedor UUID (buscar por nombre o crear automáticamente si es nuevo)
+                    if (!Guid.TryParse(provId, out gp))
+                    {
+                        string provNorm = NormalizeKey(provNom);
+                        List<object> provs = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_proveedores?select=id,nombre", MainSupabaseKey, MainSupabaseKey);
+                        if (!string.IsNullOrEmpty(provNorm))
+                        {
+                            foreach (object po in provs)
+                            {
+                                var pd = po as Dictionary<string, object>;
+                                if (pd == null) continue;
+                                if (NormalizeKey(SharedLocalDatabase.Str(pd, "nombre", "")) == provNorm)
+                                {
+                                    provId = SharedLocalDatabase.Str(pd, "id", "");
+                                    break;
+                                }
+                            }
+                        }
+                        if (!Guid.TryParse(provId, out gp) && !string.IsNullOrEmpty(provNom))
+                        {
+                            var newProv = new Dictionary<string, object>();
+                            newProv["nombre"] = provNom;
+                            newProv["rubro_principal"] = rubro;
+                            newProv["activo"] = true;
+                            string createdRaw = HttpJson(MainSupabaseUrl + "/rest/v1/compras_proveedores", "POST", MainSupabaseKey, MainSupabaseKey, _json.Serialize(newProv), "return=representation", 8000);
+                            var createdArr = _json.Deserialize<List<object>>(createdRaw ?? "[]");
+                            if (createdArr != null && createdArr.Count > 0)
+                            {
+                                var cd = createdArr[0] as Dictionary<string, object>;
+                                if (cd != null) provId = SharedLocalDatabase.Str(cd, "id", "");
+                            }
+                        }
+                    }
+
+                    // Si aún no se pudieron resolver ambos UUIDs, mantener en cola offline para reintentar
+                    if (!Guid.TryParse(provId, out gp) || !Guid.TryParse(sucId, out gs))
+                        return false;
+
+                    string tipoComp = SharedLocalDatabase.Str(p, "tipoComprobante", "Factura A");
+                    if (string.IsNullOrWhiteSpace(tipoComp) || tipoComp == "Factura / Remito") tipoComp = "Factura A";
+
                     var row = new Dictionary<string, object>();
                     row["proveedor_id"] = provId;
                     row["sucursal_id"] = sucId;
-                    row["sucursal_nombre"] = SharedLocalDatabase.Str(p, "sucursalNombre", "");
+                    row["sucursal_nombre"] = sucNom;
                     row["fecha"] = SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd"));
-                    row["tipo_comprobante"] = SharedLocalDatabase.Str(p, "tipoComprobante", "Factura A");
+                    row["tipo_comprobante"] = tipoComp;
                     row["numero_comprobante"] = SharedLocalDatabase.Str(p, "numeroComprobante", "");
-                    row["rubro"] = SharedLocalDatabase.Str(p, "rubro", "Mercadería / Hacienda");
+                    row["rubro"] = rubro;
                     string sector = SharedLocalDatabase.Str(p, "sector", "General");
                     string det = SharedLocalDatabase.Str(p, "detalle", "Compra sucursal");
                     row["detalle"] = (!string.IsNullOrEmpty(sector) && sector != "General") ? ("[SECTOR:" + sector + "] " + det) : det;

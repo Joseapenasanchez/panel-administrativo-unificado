@@ -21,6 +21,102 @@ window.MovementsView = {
     };
   },
 
+  getAvailableBranchesForClient(clientId) {
+    const out = [];
+    const seen = new Set();
+    const own = (window.AppState.clientBranchesMap || {})[String(clientId)] || [];
+    if (Array.isArray(own)) {
+      own.forEach((b) => {
+        if (!b || !b.key) return;
+        const k = String(b.key);
+        if (seen.has(k)) return;
+        seen.add(k);
+        out.push({ key: k, nombre: b.nombre || k, direccion: b.direccion || "", isClientBranch: true });
+      });
+    }
+    const comp = window.AppState.branches || [];
+    comp.forEach((b) => {
+      if (!b || !b.key) return;
+      const k = String(b.key);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ key: k, nombre: b.nombre || k, direccion: "", isClientBranch: false });
+    });
+    return out;
+  },
+
+  getMovBranch(mov) {
+    if (!mov) return { sucursal_key: "", sucursal_nombre: "" };
+    const mapped = (window.AppState.movSucursalMap || {})[String(mov.id)];
+    if (mapped && mapped.sucursal_key) {
+      return { sucursal_key: String(mapped.sucursal_key), sucursal_nombre: String(mapped.sucursal_nombre || mapped.sucursal_key) };
+    }
+    const rawSuc = mov.ia_raw_json && typeof mov.ia_raw_json === "object" && mov.ia_raw_json._imputacion_sucursal;
+    if (rawSuc && rawSuc.sucursal_key) {
+      return { sucursal_key: String(rawSuc.sucursal_key), sucursal_nombre: String(rawSuc.sucursal_nombre || rawSuc.sucursal_key) };
+    }
+    if (mov.tipo === "tique") {
+      const imp = this.getTiqueImp(mov);
+      if (imp && imp.sucursal_key) {
+        return { sucursal_key: String(imp.sucursal_key), sucursal_nombre: String(imp.sucursal_nombre || imp.sucursal_key) };
+      }
+    }
+    return { sucursal_key: "", sucursal_nombre: "" };
+  },
+
+  getClientBranchBalance(clientId, branchKey) {
+    if (!clientId || !branchKey) return 0;
+    const movs = (window.AppState.movimientos || []).filter((m) => Number(m.cliente_id) === Number(clientId) && !m.anulado);
+    let bal = 0;
+    movs.forEach((m) => {
+      const br = this.getMovBranch(m);
+      if (branchKey === "__SIN_SUCURSAL__") {
+        if (br.sucursal_key) return;
+      } else if (br.sucursal_key !== branchKey) {
+        return;
+      }
+      bal += window.Utils.isDebit(m.tipo) ? Number(m.monto || 0) : -Number(m.monto || 0);
+    });
+    return Number(bal.toFixed(2));
+  },
+
+  populateBranchSelect(selectEl, clientId, selectedKey = "", emptyLabel = "-- Sin sucursal específica --") {
+    if (!selectEl) return;
+    const opts = this.getAvailableBranchesForClient(clientId);
+    const own = opts.filter((b) => b.isClientBranch);
+    const comp = opts.filter((b) => !b.isClientBranch);
+    let html = `<option value="">${emptyLabel}</option>`;
+    if (own.length) {
+      html += `<optgroup label="Sucursales del cliente">` + own.map((b) =>
+        `<option value="${window.Utils.escapeHtml(b.key)}" data-name="${window.Utils.escapeHtml(b.nombre)}" ${b.key === selectedKey ? "selected" : ""}>${window.Utils.escapeHtml(b.nombre)}${b.direccion ? " (" + window.Utils.escapeHtml(b.direccion) + ")" : ""}</option>`
+      ).join("") + `</optgroup>`;
+    }
+    if (comp.length) {
+      html += `<optgroup label="Sucursales de la empresa">` + comp.map((b) =>
+        `<option value="${window.Utils.escapeHtml(b.key)}" data-name="${window.Utils.escapeHtml(b.nombre)}" ${b.key === selectedKey ? "selected" : ""}>${window.Utils.escapeHtml(b.nombre)}</option>`
+      ).join("") + `</optgroup>`;
+    }
+    selectEl.innerHTML = html;
+    if (selectedKey && Array.from(selectEl.options).some((o) => o.value === selectedKey)) {
+      selectEl.value = selectedKey;
+    }
+  },
+
+  refreshPaymentBranches(preselectedBranchKey = "") {
+    const cliId = document.getElementById("pay-cliente")?.value || "";
+    const sel = document.getElementById("pay-sucursal");
+    const keepKey = preselectedBranchKey !== undefined && preselectedBranchKey !== null && preselectedBranchKey !== "" ? preselectedBranchKey : (sel?.value || "");
+    this.populateBranchSelect(sel, cliId, keepKey, "-- Pago general (todas) --");
+    this.updatePayBalanceHint();
+  },
+
+  updatePayBalanceHint() {
+    const btn = document.getElementById("btn-fill-pay-bal");
+    if (!btn) return;
+    const sKey = document.getElementById("pay-sucursal")?.value || "";
+    btn.textContent = sKey ? "Saldar esta sucursal" : "Saldar total del cliente";
+  },
+
   render() {
     const container = document.getElementById("view-movements");
     const { clientes, movimientos, config, pendingTreasuryPayments } = window.AppState;
@@ -127,12 +223,20 @@ window.MovementsView = {
                         <span class="px-2 py-0.5 text-xs font-semibold rounded-full ${window.Utils.tipoBadgeClass(m.tipo)}">${window.Utils.tipoLabel(m.tipo)}</span>
                       </td>
                       <td class="px-4 py-3 text-xs text-slate-600">
-                        ${m.tipo === "tique" ? (() => {
-                          const imp = MovementsView.getTiqueImp(m);
-                          return imp && imp.sucursal_nombre
-                            ? `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${window.Utils.escapeHtml(imp.sucursal_nombre)} · ${window.Utils.escapeHtml(imp.sector || "Carne")}</span></div>`
-                            : `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Sin sucursal asignada</span></div>`;
-                        })() : ""}
+                        ${(() => {
+                          const br = MovementsView.getMovBranch(m);
+                          if (m.tipo === "tique") {
+                            const imp = MovementsView.getTiqueImp(m);
+                            const brLabel = (imp && imp.sucursal_nombre) ? imp.sucursal_nombre : br.sucursal_nombre;
+                            return brLabel
+                              ? `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${window.Utils.escapeHtml(brLabel)} · ${window.Utils.escapeHtml((imp && imp.sector) || "Carne")}</span></div>`
+                              : `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Sin sucursal asignada</span></div>`;
+                          }
+                          if (br && br.sucursal_nombre) {
+                            return `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">${window.Utils.escapeHtml(br.sucursal_nombre)}</span></div>`;
+                          }
+                          return "";
+                        })()}
                         ${m.medio_pago ? `<b>${window.Utils.medioPagoLabel(m.medio_pago)}</b>` : ""}
                         ${m.banco ? ` · ${window.Utils.escapeHtml(m.banco)}` : ""}
                         ${m.numero_comprobante ? ` · N° ${window.Utils.escapeHtml(m.numero_comprobante)}` : ""}
@@ -158,7 +262,7 @@ window.MovementsView = {
     `;
   },
 
-  openPaymentModal(preselectedClientId = null) {
+  openPaymentModal(preselectedClientId = null, preselectedBranchKey = "") {
     const clientes = (window.AppState.clientes || []).filter((c) => c.activo);
     const today = window.Utils.todayISO();
     const sym = window.AppState.config?.simbolo_moneda || "$";
@@ -173,13 +277,20 @@ window.MovementsView = {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="sm:col-span-2">
               <label class="block text-xs font-semibold text-slate-700 mb-1">Cliente Mayorista *</label>
-              <select name="cliente_id" id="pay-cliente" required class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white">
+              <select name="cliente_id" id="pay-cliente" required onchange="MovementsView.refreshPaymentBranches('')" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white">
                 <option value="">-- Seleccionar cliente --</option>
                 ${clientes.map((c) => {
                   const s = Number(c.saldo_actual || 0);
                   const txt = s < 0 ? `A favor: ${window.Utils.formatMoney(Math.abs(s), sym)}` : `Debe: ${window.Utils.formatMoney(s, sym)}`;
                   return `<option value="${c.id}" ${String(preselectedClientId) === String(c.id) ? "selected" : ""}>${window.Utils.escapeHtml(c.nombre)} (${txt})</option>`;
                 }).join("")}
+              </select>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal del Cliente / Imputación (opcional)</label>
+              <select name="sucursal_key" id="pay-sucursal" onchange="MovementsView.updatePayBalanceHint()" class="w-full px-3 py-2 text-sm border border-blue-200 bg-blue-50/30 rounded-xl font-semibold text-slate-800">
+                <option value="">-- Pago general (todas) --</option>
               </select>
             </div>
 
@@ -200,7 +311,7 @@ window.MovementsView = {
             <div class="sm:col-span-2">
               <div class="flex items-center justify-between mb-1">
                 <label class="text-xs font-semibold text-slate-700">Monto Pagado *</label>
-                <button type="button" onclick="MovementsView.fillFullBalance()" class="text-xs font-semibold text-blue-600 hover:underline">Saldar total del cliente</button>
+                <button type="button" id="btn-fill-pay-bal" onclick="MovementsView.fillFullBalance()" class="text-xs font-semibold text-blue-600 hover:underline">Saldar total del cliente</button>
               </div>
               <input type="number" step="0.01" min="0.01" name="monto" id="pay-monto" required placeholder="0.00" class="w-full px-3 py-2.5 text-base font-bold border border-slate-300 rounded-xl">
             </div>
@@ -347,6 +458,7 @@ window.MovementsView = {
       }
     };
     window.addEventListener("paste", this.paymentPasteHandler);
+    this.refreshPaymentBranches(preselectedBranchKey || "");
 
     document.getElementById("form-payment").onsubmit = async (e) => {
       e.preventDefault();
@@ -377,6 +489,15 @@ window.MovementsView = {
           }
         }
 
+        const sucSel = document.getElementById("pay-sucursal");
+        const sKey = sucSel?.value || "";
+        const sName = sKey ? (sucSel.options?.[sucSel.selectedIndex]?.dataset?.name || sKey) : "";
+        let rawPayload = (medio === "transferencia" && this.paymentRawAI && typeof this.paymentRawAI === "object") ? { ...this.paymentRawAI } : null;
+        if (sKey) {
+          rawPayload = rawPayload || {};
+          rawPayload._imputacion_sucursal = { sucursal_key: sKey, sucursal_nombre: sName };
+        }
+
         const movPayload = {
           cliente_id: clienteId,
           tipo: "pago",
@@ -385,7 +506,7 @@ window.MovementsView = {
           medio_pago: medio,
           descripcion: String(fd.get("descripcion") || "").trim() || null,
           comprobante_path: comprobantePath,
-          ia_raw_json: medio === "transferencia" ? this.paymentRawAI : null,
+          ia_raw_json: rawPayload,
           numero_comprobante: null,
           banco: null,
           referencia_pago: null,
@@ -420,7 +541,10 @@ window.MovementsView = {
           };
         }
 
-        await window.Api.createMovimientoYCheque(movPayload, chequePayload);
+        const savedMov = await window.Api.createMovimientoYCheque(movPayload, chequePayload);
+        if (savedMov && savedMov.id && sKey && window.Api.saveMovSucursalImputacion) {
+          await window.Api.saveMovSucursalImputacion(savedMov.id, { sucursal_key: sKey, sucursal_nombre: sName });
+        }
         this.cleanupPaymentModal();
         window.App.closeModal();
         await window.App.refreshData();
@@ -575,7 +699,17 @@ window.MovementsView = {
       window.Utils.toast("Primero seleccioná un cliente.", "warning");
       return;
     }
-    const saldo = Number(client.saldo_actual || 0);
+    const sKey = document.getElementById("pay-sucursal")?.value || "";
+    let saldo = Number(client.saldo_actual || 0);
+    if (sKey) {
+      const bBal = this.getClientBranchBalance(client.id, sKey);
+      if (bBal > 0) {
+        saldo = bBal;
+      } else {
+        window.Utils.toast("Esta sucursal no tiene saldo pendiente.", "info");
+        return;
+      }
+    }
     if (saldo <= 0) {
       window.Utils.toast("Este cliente no tiene saldo pendiente.", "info");
       return;
@@ -584,7 +718,7 @@ window.MovementsView = {
     if (input) input.value = saldo.toFixed(2);
   },
 
-  openAdjustmentModal(preselectedClientId = null) {
+  openAdjustmentModal(preselectedClientId = null, preselectedBranchKey = "") {
     const clientes = (window.AppState.clientes || []).filter((c) => c.activo);
     const today = window.Utils.todayISO();
 
@@ -595,9 +729,15 @@ window.MovementsView = {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="sm:col-span-2">
               <label class="block text-xs font-semibold text-slate-700 mb-1">Cliente Mayorista *</label>
-              <select name="cliente_id" required class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white">
+              <select name="cliente_id" id="adj-cliente" required onchange="MovementsView.populateBranchSelect(document.getElementById('adj-sucursal'), this.value, '', '-- Sin sucursal específica --')" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white">
                 <option value="">-- Seleccionar cliente --</option>
                 ${clientes.map((c) => `<option value="${c.id}" ${String(preselectedClientId) === String(c.id) ? "selected" : ""}>${window.Utils.escapeHtml(c.nombre)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal del Cliente (opcional)</label>
+              <select name="sucursal_key" id="adj-sucursal" class="w-full px-3 py-2 text-sm border border-blue-200 bg-blue-50/30 rounded-xl font-semibold text-slate-800">
+                <option value="">-- Sin sucursal específica --</option>
               </select>
             </div>
             <div>
@@ -634,18 +774,27 @@ window.MovementsView = {
       `
     );
 
+    this.populateBranchSelect(document.getElementById("adj-sucursal"), preselectedClientId || "", preselectedBranchKey || "", "-- Sin sucursal específica --");
+
     document.getElementById("form-adjustment").onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       try {
-        await window.Api.createMovimientoYCheque({
+        const adjSucSel = document.getElementById("adj-sucursal");
+        const sKey = adjSucSel?.value || "";
+        const sName = sKey ? (adjSucSel.options?.[adjSucSel.selectedIndex]?.dataset?.name || sKey) : "";
+        const savedAdj = await window.Api.createMovimientoYCheque({
           cliente_id: Number(fd.get("cliente_id")),
           tipo: String(fd.get("tipo")),
           fecha: String(fd.get("fecha")),
           monto: Number(fd.get("monto")),
           numero_comprobante: String(fd.get("numero_comprobante") || "").trim() || null,
           descripcion: String(fd.get("descripcion") || "").trim(),
+          ia_raw_json: sKey ? { _imputacion_sucursal: { sucursal_key: sKey, sucursal_nombre: sName } } : null,
         });
+        if (savedAdj && savedAdj.id && sKey && window.Api.saveMovSucursalImputacion) {
+          await window.Api.saveMovSucursalImputacion(savedAdj.id, { sucursal_key: sKey, sucursal_nombre: sName });
+        }
         window.App.closeModal();
         await window.App.refreshData();
         window.Utils.toast("Movimiento registrado correctamente.", "success");
@@ -746,11 +895,8 @@ window.MovementsView = {
             </div>
             ${mov.tipo === "tique" ? `
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal de Venta (descuenta en Ventas)</label>
-                <select name="tique_sucursal" id="edit-tique-suc" class="w-full px-3 py-2 text-sm border border-blue-300 bg-blue-50/40 font-semibold rounded-xl">
-                  <option value="">-- Sin sucursal asignada --</option>
-                  ${branches.map((b) => `<option value="${window.Utils.escapeHtml(b.key)}" data-name="${window.Utils.escapeHtml(b.nombre)}" ${b.key === curImp.sucursal_key ? "selected" : ""}>${window.Utils.escapeHtml(b.nombre)}</option>`).join("")}
-                </select>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal de Venta / Cliente</label>
+                <select name="tique_sucursal" id="edit-tique-suc" class="w-full px-3 py-2 text-sm border border-blue-300 bg-blue-50/40 font-semibold rounded-xl"></select>
               </div>
               <div class="sm:col-span-2">
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Sector (imputación en Ventas)</label>
@@ -758,7 +904,12 @@ window.MovementsView = {
                   ${sectors.map((s) => `<option value="${window.Utils.escapeHtml(s)}" ${s === (curImp.sector || "Carne") ? "selected" : ""}>${window.Utils.escapeHtml(s)}</option>`).join("")}
                 </select>
               </div>
-            ` : ""}
+            ` : `
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Sucursal del Cliente (imputación)</label>
+                <select name="mov_sucursal" id="edit-mov-suc" class="w-full px-3 py-2 text-sm border border-blue-200 bg-blue-50/30 font-semibold rounded-xl"></select>
+              </div>
+            `}
             ${mov.tipo === "pago" ? `
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Medio de Pago</label>
@@ -810,6 +961,13 @@ window.MovementsView = {
       `
     );
 
+    const curMovBr = this.getMovBranch(mov);
+    if (mov.tipo === "tique") {
+      this.populateBranchSelect(document.getElementById("edit-tique-suc"), mov.cliente_id, curImp.sucursal_key || curMovBr.sucursal_key || "", "-- Sin sucursal asignada --");
+    } else {
+      this.populateBranchSelect(document.getElementById("edit-mov-suc"), mov.cliente_id, curMovBr.sucursal_key || "", "-- Sin sucursal específica --");
+    }
+
     document.getElementById("form-edit-mov").onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -857,7 +1015,12 @@ window.MovementsView = {
           const sSec = document.getElementById("edit-tique-sec")?.value || "Carne";
           const nextRaw = (mov.ia_raw_json && typeof mov.ia_raw_json === "object") ? { ...mov.ia_raw_json } : {};
           nextRaw._imputacion_ventas = { sucursal_key: sKey, sucursal_nombre: sName, sector: sSec };
+          if (sKey) nextRaw._imputacion_sucursal = { sucursal_key: sKey, sucursal_nombre: sName };
+          else delete nextRaw._imputacion_sucursal;
           patch.ia_raw_json = nextRaw;
+          if (window.Api.saveMovSucursalImputacion) {
+            await window.Api.saveMovSucursalImputacion(mov.id, { sucursal_key: sKey, sucursal_nombre: sName });
+          }
           if (window.SuiteCtaCteSales) {
             const cli = (window.AppState.clientes || []).find((c) => Number(c.id) === Number(patch.cliente_id));
             await window.SuiteCtaCteSales.saveImputacion(mov.id, {
@@ -871,6 +1034,17 @@ window.MovementsView = {
               sector: sSec,
               anulado: false,
             });
+          }
+        } else {
+          const sucSel = document.getElementById("edit-mov-suc");
+          const sKey = sucSel?.value || "";
+          const sName = sKey ? (sucSel.options?.[sucSel.selectedIndex]?.dataset?.name || sKey) : "";
+          const nextRaw = (mov.ia_raw_json && typeof mov.ia_raw_json === "object") ? { ...mov.ia_raw_json } : {};
+          if (sKey) nextRaw._imputacion_sucursal = { sucursal_key: sKey, sucursal_nombre: sName };
+          else delete nextRaw._imputacion_sucursal;
+          patch.ia_raw_json = Object.keys(nextRaw).length ? nextRaw : null;
+          if (window.Api.saveMovSucursalImputacion) {
+            await window.Api.saveMovSucursalImputacion(mov.id, { sucursal_key: sKey, sucursal_nombre: sName });
           }
         }
         await window.Api.updateMovimiento(mov.id, patch);

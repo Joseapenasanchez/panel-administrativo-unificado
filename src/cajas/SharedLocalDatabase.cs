@@ -378,10 +378,90 @@ namespace SistemaVentasPos
                 || k.Contains("planta");
         }
 
+        public static List<object> GetRazonesSociales(Dictionary<string, object> db)
+        {
+            if (db == null) return new List<object>();
+            var arca = GetDict(db, "arcaConfig");
+            return GetObjList(arca, "razonesSociales");
+        }
+
+        public static Dictionary<string, object> GetRazonSocialForSucursal(Dictionary<string, object> db, string sucursalId)
+        {
+            if (db == null || string.IsNullOrWhiteSpace(sucursalId)) return null;
+            var razones = GetRazonesSociales(db);
+            foreach (object o in razones)
+            {
+                var rs = o as Dictionary<string, object>;
+                if (rs == null) continue;
+                var asig = GetStrList(rs, "sucursalesAsignadas");
+                foreach (string s in asig)
+                {
+                    if (string.Equals(s, sucursalId, StringComparison.OrdinalIgnoreCase))
+                        return rs;
+                }
+            }
+            return null;
+        }
+
+        public static List<string> GetStrList(Dictionary<string, object> d, string key)
+        {
+            var res = new List<string>();
+            if (d == null || !d.ContainsKey(key) || d[key] == null) return res;
+            IEnumerable en = d[key] as IEnumerable;
+            if (en == null || d[key] is string) return res;
+            foreach (object item in en)
+            {
+                if (item != null) res.Add(Convert.ToString(item));
+            }
+            return res;
+        }
+
+        public static int GetPuntoVentaForSucursal(Dictionary<string, object> db, string sucursalId)
+        {
+            if (db == null || string.IsNullOrWhiteSpace(sucursalId)) return 0;
+            var rs = GetRazonSocialForSucursal(db, sucursalId);
+            if (rs != null)
+            {
+                var pvsRs = GetDict(rs, "puntosVentaPorSucursal");
+                int pvRs = IntVal(pvsRs, sucursalId);
+                if (pvRs > 0) return pvRs;
+            }
+            var arca = GetDict(db, "arcaConfig");
+            var pvs = GetDict(arca, "puntosVentaPorSucursal");
+            int pv = IntVal(pvs, sucursalId);
+            if (pv > 0) return pv;
+            foreach (object o in GetObjList(db, "sucursales"))
+            {
+                var s = o as Dictionary<string, object>;
+                if (s != null && string.Equals(Str(s, "id", ""), sucursalId, StringComparison.OrdinalIgnoreCase))
+                    return IntVal(s, "puntoVentaArca");
+            }
+            return 0;
+        }
+
         public static bool IsArcaConfigurada(Dictionary<string, object> db, string sucursalId)
         {
             if (db == null) return false;
             var arca = GetDict(db, "arcaConfig");
+            var razones = GetObjList(arca, "razonesSociales");
+            if (razones.Count > 0)
+            {
+                Dictionary<string, object> rs = !string.IsNullOrWhiteSpace(sucursalId)
+                    ? GetRazonSocialForSucursal(db, sucursalId)
+                    : null;
+                if (rs == null) return false;
+                if (!Bool(rs, "habilitadoFiscal", false)) return false;
+                string modoRs = Str(rs, "modo", "NO_CONFIGURADO").ToUpperInvariant();
+                if (modoRs != "HOMOLOGACION" && modoRs != "PRODUCCION") return false;
+                string cuitRs = Str(rs, "cuit", "").Replace("-", "").Trim();
+                if (cuitRs.Length != 11) return false;
+                string certRs = Str(rs, "certificadoRuta", Str(rs, "certificadoAlias", "")).Trim();
+                if (string.IsNullOrEmpty(certRs)) return false;
+                if (!Bool(rs, "clavePrivadaCargada", false)) return false;
+                return GetPuntoVentaForSucursal(db, sucursalId) > 0;
+            }
+
+            // Compatibilidad legacy cuando aún no se cargaron razonesSociales
             if (!Bool(arca, "habilitadoFiscal", false)) return false;
             string modo = Str(arca, "modo", "NO_CONFIGURADO").ToUpperInvariant();
             if (modo != "HOMOLOGACION" && modo != "PRODUCCION") return false;
@@ -393,21 +473,7 @@ namespace SistemaVentasPos
 
             if (!string.IsNullOrEmpty(sucursalId))
             {
-                var pvs = GetDict(arca, "puntosVentaPorSucursal");
-                int pv = IntVal(pvs, sucursalId);
-                if (pv <= 0)
-                {
-                    foreach (object o in GetObjList(db, "sucursales"))
-                    {
-                        var s = o as Dictionary<string, object>;
-                        if (s != null && Str(s, "id", "") == sucursalId)
-                        {
-                            pv = IntVal(s, "puntoVentaArca");
-                            break;
-                        }
-                    }
-                }
-                if (pv <= 0) return false;
+                if (GetPuntoVentaForSucursal(db, sucursalId) <= 0) return false;
             }
             return true;
         }
@@ -450,6 +516,7 @@ namespace SistemaVentasPos
             arca["clavePrivadaCargada"] = false;
             arca["simularSinConexion"] = false;
             arca["puntosVentaPorSucursal"] = new Dictionary<string, object>();
+            arca["razonesSociales"] = new List<object>();
             db["arcaConfig"] = arca;
 
             // Sucursales

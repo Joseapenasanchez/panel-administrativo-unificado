@@ -889,6 +889,140 @@ namespace PanelAdministrativoUnificado
                 WriteHttpJson(stream, 200, new { ok = true, sessionVersion = _sessionVersion });
                 return;
             }
+            if (path == "/api/host/auto-login-branch" && method == "POST")
+            {
+                var body = string.IsNullOrWhiteSpace(bodyText) ? new Dictionary<string, object>() : _json.Deserialize<Dictionary<string, object>>(bodyText);
+                string reqId = Str(body, "id", "").Trim();
+                string reqBranch = Str(body, "branch", "").Trim();
+                string reqNorm = NormalizeNameKey(reqBranch);
+
+                Dictionary<string, object> matchedSuc = null;
+                lock (_dbLock)
+                {
+                    var sucs = new List<Dictionary<string, object>>();
+                    IEnumerable rawSucs = null;
+                    if (_cloudCache != null && _cloudCache.ContainsKey("sucursales"))
+                        rawSucs = _cloudCache["sucursales"] as IEnumerable;
+                    if (rawSucs == null && _cloudCache != null && _cloudCache.ContainsKey("sucursalesPublicas"))
+                        rawSucs = _cloudCache["sucursalesPublicas"] as IEnumerable;
+                    if (rawSucs == null && _localDb != null && _localDb.ContainsKey("sucursales"))
+                        rawSucs = _localDb["sucursales"] as IEnumerable;
+                    if (rawSucs != null)
+                    {
+                        foreach (object so in rawSucs)
+                        {
+                            var sd = so as Dictionary<string, object>;
+                            if (sd != null) sucs.Add(sd);
+                        }
+                    }
+                    if (sucs.Count == 0 && _localDb != null && _localDb.ContainsKey("sucursales"))
+                    {
+                        var fb = _localDb["sucursales"] as IEnumerable;
+                        if (fb != null)
+                        {
+                            foreach (object so in fb)
+                            {
+                                var sd = so as Dictionary<string, object>;
+                                if (sd != null) sucs.Add(sd);
+                            }
+                        }
+                    }
+                    if (sucs.Count > 0)
+                    {
+                        foreach (var s in sucs)
+                        {
+                            string sid = Str(s, "id", "");
+                            string snm = Str(s, "nombre", "");
+                            string snorm = NormalizeNameKey(snm);
+                            if ((!string.IsNullOrEmpty(reqId) && string.Equals(sid, reqId, StringComparison.OrdinalIgnoreCase))
+                                || (!string.IsNullOrEmpty(reqNorm) && snorm == reqNorm))
+                            {
+                                matchedSuc = s;
+                                break;
+                            }
+                        }
+                        if (matchedSuc == null && !string.IsNullOrEmpty(reqNorm))
+                        {
+                            // Match por número de sucursal o subcadena
+                            foreach (var s in sucs)
+                            {
+                                string snorm = NormalizeNameKey(Str(s, "nombre", ""));
+                                if (!string.IsNullOrEmpty(snorm) && (snorm.Contains(reqNorm) || reqNorm.Contains(snorm)))
+                                {
+                                    matchedSuc = s;
+                                    break;
+                                }
+                            }
+                        }
+                        if (matchedSuc == null && !string.IsNullOrEmpty(reqNorm))
+                        {
+                            // Match por dígito (ej: "Sucursal 3 — Sur" vs "Suc. 3")
+                            string reqDigits = "";
+                            foreach (char ch in reqNorm) if (char.IsDigit(ch)) reqDigits += ch;
+                            if (!string.IsNullOrEmpty(reqDigits))
+                            {
+                                foreach (var s in sucs)
+                                {
+                                    string snorm = NormalizeNameKey(Str(s, "nombre", ""));
+                                    string sDigits = "";
+                                    foreach (char ch in snorm) if (char.IsDigit(ch)) sDigits += ch;
+                                    if (sDigits == reqDigits)
+                                    {
+                                        matchedSuc = s;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (matchedSuc == null)
+                {
+                    WriteHttpJson(stream, 200, new { ok = false, matched = false, error = "No se encontró la sucursal en Interpases: " + reqBranch });
+                    return;
+                }
+
+                _session = new InterpasesActiveSession
+                {
+                    id = Str(matchedSuc, "id", ""),
+                    nombre = Str(matchedSuc, "nombre", reqBranch),
+                    rol = Str(matchedSuc, "rol", "SUCURSAL"),
+                    pin = Str(matchedSuc, "pin", "")
+                };
+                _sessionVersion++;
+                SaveSession();
+                _firstPollDone = false;
+                _notifiedIds.Clear();
+
+                Dictionary<string, object> fastSnap = null;
+                lock (_dbLock)
+                {
+                    var src = !string.IsNullOrWhiteSpace(_settings.appsScriptUrl) ? _cloudCache : _localDb;
+                    if (src != null && src.ContainsKey("catalogo"))
+                    {
+                        fastSnap = new Dictionary<string, object>
+                        {
+                            { "ok", true },
+                            { "usuario", new Dictionary<string, object>
+                                {
+                                    { "id", _session.id }, { "nombre", _session.nombre }, { "rol", _session.rol },
+                                    { "esProduccion", Bool(matchedSuc, "esProduccion") }
+                                }
+                            },
+                            { "config", src.ContainsKey("config") ? src["config"] : new Dictionary<string, object>() },
+                            { "sucursales", src.ContainsKey("sucursales") ? src["sucursales"] : new object[0] },
+                            { "cajeros", src.ContainsKey("cajeros") ? src["cajeros"] : new object[0] },
+                            { "preciosSucursal", src.ContainsKey("preciosSucursal") ? src["preciosSucursal"] : new Dictionary<string, object>() },
+                            { "catalogo", src["catalogo"] },
+                            { "interpases", src.ContainsKey("interpases") ? src["interpases"] : new object[0] }
+                        };
+                    }
+                }
+
+                WriteHttpJson(stream, 200, new { ok = true, matched = true, session = _session, sessionVersion = _sessionVersion, fastState = fastSnap });
+                return;
+            }
             if (path == "/api/host/print" && method == "POST")
             {
                 var payload = _json.Deserialize<Dictionary<string, object>>(bodyText);

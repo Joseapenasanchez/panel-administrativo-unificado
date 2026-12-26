@@ -5,6 +5,7 @@ window.ClientsView = {
   searchQuery: "",
   selectedClientId: null,
   detailTab: "movimientos", // movimientos | productos
+  detailBranchFilter: "TODAS",
   detailDateFrom: "",
   detailDateTo: "",
 
@@ -175,6 +176,7 @@ window.ClientsView = {
   openDetail(clientId) {
     this.selectedClientId = clientId;
     this.detailTab = "movimientos";
+    this.detailBranchFilter = "TODAS";
     this.render();
   },
 
@@ -196,9 +198,55 @@ window.ClientsView = {
       .filter((m) => m.cliente_id === clientId && !m.anulado)
       .sort((a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha.localeCompare(b.fecha)));
 
-    // Calcular saldo acumulado cronológico real
+    const getBr = (m) => (window.MovementsView && window.MovementsView.getMovBranch) ? window.MovementsView.getMovBranch(m) : { sucursal_key: "", sucursal_nombre: "" };
+
+    // Resumen de cuentas corrientes por sucursal del cliente
+    const ownBranches = ((window.AppState.clientBranchesMap || {})[String(clientId)] || []).filter((b) => b && b.key);
+    const branchSummaryMap = new Map();
+    ownBranches.forEach((b) => {
+      branchSummaryMap.set(String(b.key), { key: String(b.key), nombre: b.nombre || b.key, direccion: b.direccion || "", compras: 0, pagos: 0, saldo: 0, count: 0, isOwn: true });
+    });
+    let hasUnassigned = false;
+    allClientMovs.forEach((m) => {
+      const br = getBr(m);
+      const isDeb = window.Utils.isDebit(m.tipo);
+      const amt = Number(m.monto || 0);
+      const k = br.sucursal_key || "__SIN_SUCURSAL__";
+      if (!br.sucursal_key) hasUnassigned = true;
+      if (!branchSummaryMap.has(k)) {
+        branchSummaryMap.set(k, {
+          key: k,
+          nombre: br.sucursal_key ? (br.sucursal_nombre || br.sucursal_key) : "General / Sin sucursal",
+          direccion: "",
+          compras: 0,
+          pagos: 0,
+          saldo: 0,
+          count: 0,
+          isOwn: false,
+        });
+      }
+      const st = branchSummaryMap.get(k);
+      if (isDeb) st.compras += amt;
+      else st.pagos += amt;
+      st.saldo = Number((st.saldo + (isDeb ? amt : -amt)).toFixed(2));
+      st.count += 1;
+    });
+    if (!hasUnassigned && branchSummaryMap.has("__SIN_SUCURSAL__")) branchSummaryMap.delete("__SIN_SUCURSAL__");
+    const branchSummaries = Array.from(branchSummaryMap.values());
+    if (this.detailBranchFilter !== "TODAS" && !branchSummaryMap.has(this.detailBranchFilter)) {
+      this.detailBranchFilter = "TODAS";
+    }
+
+    const movsForBalance = this.detailBranchFilter === "TODAS"
+      ? allClientMovs
+      : allClientMovs.filter((m) => {
+          const br = getBr(m);
+          return this.detailBranchFilter === "__SIN_SUCURSAL__" ? !br.sucursal_key : br.sucursal_key === this.detailBranchFilter;
+        });
+
+    // Calcular saldo acumulado cronológico real (total o de la sucursal filtrada)
     let running = 0;
-    const withBalance = allClientMovs.map((m) => {
+    const withBalance = movsForBalance.map((m) => {
       const delta = window.Utils.isDebit(m.tipo) ? Number(m.monto) : -Number(m.monto);
       running = Number((running + delta).toFixed(2));
       return { ...m, saldo_acumulado: running };
@@ -251,8 +299,9 @@ window.ClientsView = {
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button onclick="ClientsView.openClientBranchesModal(${client.id})" class="px-3.5 py-2 border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-semibold">+ Sucursales del Cliente</button>
             <button onclick="App.navigate('scanner', { clientId: ${client.id} })" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold">+ Comprobante</button>
-            <button onclick="App.openQuickPayment(${client.id})" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">Registrar Pago</button>
+            <button onclick="App.openQuickPayment(${client.id}, '${this.detailBranchFilter !== "TODAS" && this.detailBranchFilter !== "__SIN_SUCURSAL__" ? window.Utils.escapeHtml(this.detailBranchFilter) : ""}')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold">Registrar Pago</button>
             <button onclick="MovementsView.openAdjustmentModal(${client.id})" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">Nota Créd. / Ajuste</button>
             <button onclick="App.sendWhatsAppReminder(${client.id})" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">WhatsApp</button>
             <button onclick="ReportsView.exportClientPDF(${client.id}, ClientsView.detailDateFrom, ClientsView.detailDateTo)" class="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold">PDF</button>
@@ -279,6 +328,42 @@ window.ClientsView = {
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
             <div class="text-xs text-slate-500 font-semibold">Total Pagado</div>
             <div class="text-xl font-bold mt-1 text-emerald-700">${window.Utils.formatMoney(client.total_pagado, sym)}</div>
+          </div>
+        </div>
+
+        <!-- Cuenta Corriente por Sucursal -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Cuenta Corriente por Sucursal</h2>
+              <p class="text-[11px] text-slate-500">Hacé clic en una sucursal para ver sus movimientos y saldo por separado.</p>
+            </div>
+            <button onclick="ClientsView.openClientBranchesModal(${client.id})" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700">Administrar sucursales</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <button type="button" onclick="ClientsView.detailBranchFilter='TODAS'; ClientsView.render()" class="text-left rounded-xl border p-3 transition cursor-pointer ${this.detailBranchFilter === "TODAS" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-300" : "border-slate-200 bg-slate-50/50 hover:bg-slate-100"}">
+              <div class="text-xs font-bold text-slate-900">Todas las sucursales</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${allClientMovs.length} movimiento(s)</div>
+              <div class="text-base font-bold mt-1.5 ${Number(client.saldo_actual) > 0 ? "text-rose-700" : "text-emerald-700"} tabular-nums">${window.Utils.formatMoney(client.saldo_actual, sym)}</div>
+            </button>
+            ${branchSummaries.map((bs) => {
+              const active = this.detailBranchFilter === bs.key;
+              return `
+                <div onclick="ClientsView.detailBranchFilter='${window.Utils.escapeHtml(bs.key)}'; ClientsView.render()" class="rounded-xl border p-3 transition cursor-pointer flex flex-col justify-between gap-2 ${active ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-300" : "border-slate-200 bg-white hover:bg-slate-50"}">
+                  <div>
+                    <div class="flex items-start justify-between gap-1">
+                      <div class="text-xs font-bold text-slate-900 leading-tight">${window.Utils.escapeHtml(bs.nombre)}</div>
+                      ${bs.isOwn ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-bold shrink-0">Cliente</span>` : ""}
+                    </div>
+                    ${bs.direccion ? `<div class="text-[10.5px] text-slate-400 truncate">${window.Utils.escapeHtml(bs.direccion)}</div>` : ""}
+                    <div class="text-[11px] text-slate-500 mt-1">${bs.count} mov. · Compra ${window.Utils.formatMoney(bs.compras, sym)}</div>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                    <span class="text-sm font-bold tabular-nums ${bs.saldo > 0 ? "text-rose-700" : "text-emerald-700"}">${bs.saldo < 0 ? `${window.Utils.formatMoney(Math.abs(bs.saldo), sym)} a favor` : window.Utils.formatMoney(bs.saldo, sym)}</span>
+                    ${bs.key !== "__SIN_SUCURSAL__" ? `<button type="button" onclick="event.stopPropagation(); App.openQuickPayment(${client.id}, '${window.Utils.escapeHtml(bs.key)}')" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[10.5px] font-semibold">Pagar</button>` : ""}
+                  </div>
+                </div>`;
+            }).join("")}
           </div>
         </div>
 
@@ -330,12 +415,20 @@ window.ClientsView = {
                           ${m.descripcion ? `<div class="text-xs text-slate-500 mt-0.5">${window.Utils.escapeHtml(m.descripcion)}</div>` : ""}
                         </td>
                         <td class="px-4 py-3 text-xs text-slate-600">
-                          ${m.tipo === "tique" && window.MovementsView?.getTiqueImp ? (() => {
-                            const imp = window.MovementsView.getTiqueImp(m);
-                            return imp && imp.sucursal_nombre
-                              ? `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${window.Utils.escapeHtml(imp.sucursal_nombre)} · ${window.Utils.escapeHtml(imp.sector || "Carne")}</span></div>`
-                              : `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Sin sucursal</span></div>`;
-                          })() : ""}
+                          ${(() => {
+                            const br = getBr(m);
+                            if (m.tipo === "tique" && window.MovementsView?.getTiqueImp) {
+                              const imp = window.MovementsView.getTiqueImp(m);
+                              const lbl = (imp && imp.sucursal_nombre) ? imp.sucursal_nombre : br.sucursal_nombre;
+                              return lbl
+                                ? `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">${window.Utils.escapeHtml(lbl)} · ${window.Utils.escapeHtml((imp && imp.sector) || "Carne")}</span></div>`
+                                : `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Sin sucursal</span></div>`;
+                            }
+                            if (br && br.sucursal_nombre) {
+                              return `<div class="mb-0.5"><span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">${window.Utils.escapeHtml(br.sucursal_nombre)}</span></div>`;
+                            }
+                            return "";
+                          })()}
                           ${m.medio_pago ? `<div><b>${window.Utils.medioPagoLabel(m.medio_pago)}</b>${m.banco ? " · " + window.Utils.escapeHtml(m.banco) : ""}</div>` : ""}
                           ${m.numero_comprobante ? `<div>N°: ${window.Utils.escapeHtml(m.numero_comprobante)}</div>` : ""}
                           ${m.referencia_pago ? `<div class="text-slate-400">${window.Utils.escapeHtml(m.referencia_pago)}</div>` : ""}
@@ -478,6 +571,84 @@ window.ClientsView = {
       this.render();
     } catch (err) {
       window.Utils.toast("Error al anular: " + err.message, "error");
+    }
+  },
+
+  openClientBranchesModal(clientId) {
+    const client = (window.AppState.clientes || []).find((c) => c.id === clientId);
+    if (!client) return;
+    const current = Array.isArray((window.AppState.clientBranchesMap || {})[String(clientId)])
+      ? (window.AppState.clientBranchesMap[String(clientId)]).slice()
+      : [];
+
+    const renderModalHtml = (list) => `
+      <div class="space-y-4 text-xs">
+        <p class="text-slate-500">Agregá las sucursales o locales de <b>${window.Utils.escapeHtml(client.nombre)}</b> para llevar la cuenta corriente y los pagos por separado.</p>
+
+        <div class="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-56 overflow-y-auto">
+          ${list.length === 0 ? `<div class="p-5 text-center text-slate-400">Todavía no cargaste sucursales para este cliente.</div>` : list.map((b, idx) => `
+            <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-slate-900">${window.Utils.escapeHtml(b.nombre)}</div>
+                ${b.direccion ? `<div class="text-[11px] text-slate-500">${window.Utils.escapeHtml(b.direccion)}</div>` : ""}
+              </div>
+              <button type="button" onclick="ClientsView._removeClientBranch(${clientId}, ${idx})" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold">Quitar</button>
+            </div>
+          `).join("")}
+        </div>
+
+        <form id="form-cli-branch" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+          <div class="font-bold text-slate-800">Agregar nueva sucursal</div>
+          <input name="nombre" required placeholder="Nombre de la sucursal (ej: Local Centro, Depósito Norte) *" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white" />
+          <input name="direccion" placeholder="Dirección (opcional)" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold">Guardar sucursal</button>
+        </form>
+      </div>`;
+
+    window.App.openModal(`Sucursales de ${client.nombre}`, renderModalHtml(current));
+
+    document.getElementById("form-cli-branch").onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const nombre = String(fd.get("nombre") || "").trim();
+      const direccion = String(fd.get("direccion") || "").trim();
+      if (!nombre) return;
+      const slug = nombre.toLowerCase()
+        .replace(/á/g, "a").replace(/é/g, "e").replace(/í/g, "i").replace(/ó/g, "o").replace(/ú/g, "u").replace(/ñ/g, "n")
+        .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32) || ("suc_" + Date.now());
+      const key = `cli_${clientId}_${slug}`;
+      if (current.some((x) => x.key === key)) {
+        window.Utils.toast("Ya existe una sucursal con ese nombre para este cliente.", "warning");
+        return;
+      }
+      const nextList = current.concat([{ key, nombre, direccion }]);
+      try {
+        await window.Api.saveClientBranches(clientId, nextList);
+        await window.App.refreshData();
+        window.Utils.toast("Sucursal agregada correctamente.", "success");
+        this.openClientBranchesModal(clientId);
+        this.render();
+      } catch (err) {
+        window.Utils.toast("No se pudo guardar: " + err.message, "error");
+      }
+    };
+  },
+
+  async _removeClientBranch(clientId, idx) {
+    const current = Array.isArray((window.AppState.clientBranchesMap || {})[String(clientId)])
+      ? (window.AppState.clientBranchesMap[String(clientId)]).slice()
+      : [];
+    if (idx < 0 || idx >= current.length) return;
+    if (!confirm(`¿Quitar la sucursal "${current[idx].nombre}" de este cliente? (Los movimientos históricos no se borran).`)) return;
+    current.splice(idx, 1);
+    try {
+      await window.Api.saveClientBranches(clientId, current);
+      await window.App.refreshData();
+      window.Utils.toast("Sucursal quitada.", "info");
+      this.openClientBranchesModal(clientId);
+      this.render();
+    } catch (err) {
+      window.Utils.toast("Error: " + err.message, "error");
     }
   },
 

@@ -766,6 +766,72 @@ window.Api = {
       .eq("id", pendId);
   },
 
+  // ---------------- SUCURSALES POR CLIENTE (sin alterar esquema SQL) ----------------
+  async getClientBranchesMap() {
+    if (!this.treasuryClient) return {};
+    try {
+      const { data, error } = await this.treasuryClient
+        .from("sistema_config")
+        .select("valor")
+        .eq("clave", "mayoristas_clientes_sucursales")
+        .maybeSingle();
+      if (error || !data || !data.valor) return {};
+      const parsed = JSON.parse(data.valor);
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+
+  async saveClientBranches(clientId, branchesArr) {
+    if (!this.treasuryClient) throw new Error("Sin conexión a la base principal.");
+    const map = await this.getClientBranchesMap();
+    const clean = Array.isArray(branchesArr) ? branchesArr : [];
+    map[String(clientId)] = clean;
+    const { error } = await this.treasuryClient.from("sistema_config").upsert({
+      clave: "mayoristas_clientes_sucursales",
+      valor: JSON.stringify(map),
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw error;
+    return map;
+  },
+
+  async getMovSucursalMap() {
+    if (!this.treasuryClient) return {};
+    try {
+      const { data, error } = await this.treasuryClient
+        .from("sistema_config")
+        .select("valor")
+        .eq("clave", "ctacte_movimientos_sucursal")
+        .maybeSingle();
+      if (error || !data || !data.valor) return {};
+      const parsed = JSON.parse(data.valor);
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+
+  async saveMovSucursalImputacion(movId, info) {
+    if (!this.treasuryClient || !movId) return;
+    try {
+      const map = await this.getMovSucursalMap();
+      const sKey = info && info.sucursal_key ? String(info.sucursal_key).trim() : "";
+      const sName = info && info.sucursal_nombre ? String(info.sucursal_nombre).trim() : "";
+      if (sKey) {
+        map[String(movId)] = { sucursal_key: sKey, sucursal_nombre: sName || sKey };
+      } else {
+        delete map[String(movId)];
+      }
+      await this.treasuryClient.from("sistema_config").upsert({
+        clave: "ctacte_movimientos_sucursal",
+        valor: JSON.stringify(map),
+        updated_at: new Date().toISOString(),
+      });
+    } catch {}
+  },
+
   // ---------------- BACKUP MANUAL COMPLETO ----------------
   async exportFullBackupJSON() {
     const [config, clientes, movimientos, tiqueItems, cheques] = await Promise.all([

@@ -9,6 +9,8 @@ window.AppState = {
   tiqueItems: [],
   pendingTreasuryPayments: [],
   branches: [],
+  clientBranchesMap: {},
+  movSucursalMap: {},
   sectors: ["Carne", "Fiambre", "Verduras", "Panadería", "Almacén"],
   tiquesImputacion: {},
   currentView: "dashboard",
@@ -242,7 +244,7 @@ window.App = {
   },
 
   async refreshData() {
-    const [config, clientes, movimientos, cheques, tiqueItems, pendingTreasury, branchesList, sectorsList, impMap] = await Promise.all([
+    const [config, clientes, movimientos, cheques, tiqueItems, pendingTreasury, branchesList, sectorsList, impMap, cliBranchesMap, movSucMap] = await Promise.all([
       window.Api.getOrCreateConfig(),
       window.Api.getClientesResumen(),
       window.Api.getMovimientos(),
@@ -252,6 +254,8 @@ window.App = {
       (window.SuiteMaster && window.Api.treasuryClient) ? window.SuiteMaster.getBranches(window.Api.treasuryClient).catch(() => []) : Promise.resolve([]),
       (window.SuiteMaster && window.Api.treasuryClient) ? window.SuiteMaster.getSectors(window.Api.treasuryClient).catch(() => null) : Promise.resolve(null),
       window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getImputacionMap().catch(() => ({})) : Promise.resolve({}),
+      window.Api.getClientBranchesMap ? window.Api.getClientBranchesMap().catch(() => ({})) : Promise.resolve({}),
+      window.Api.getMovSucursalMap ? window.Api.getMovSucursalMap().catch(() => ({})) : Promise.resolve({}),
     ]);
     window.AppState.config = config;
     window.AppState.clientes = clientes;
@@ -259,6 +263,8 @@ window.App = {
     window.AppState.cheques = cheques;
     window.AppState.tiqueItems = tiqueItems;
     window.AppState.pendingTreasuryPayments = pendingTreasury || [];
+    window.AppState.clientBranchesMap = cliBranchesMap || {};
+    window.AppState.movSucursalMap = movSucMap || {};
     if (Array.isArray(branchesList) && branchesList.length) {
       const norm = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeBranchKey(s) : String(s || "").toLowerCase().trim());
       window.AppState.branches = branchesList.map((b) => ({ id: b.id, key: norm(b.nombre), nombre: b.nombre }));
@@ -391,8 +397,8 @@ window.App = {
     this.navigate("clients");
   },
 
-  openQuickPayment(clientId = null) {
-    window.MovementsView.openPaymentModal(clientId);
+  openQuickPayment(clientId = null, branchKey = "") {
+    window.MovementsView.openPaymentModal(clientId, branchKey);
   },
 
   // ---------------- VISTA CONFIGURACIÓN ----------------

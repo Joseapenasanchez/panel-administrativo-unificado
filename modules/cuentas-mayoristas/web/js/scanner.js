@@ -79,7 +79,7 @@ window.ScannerView = {
                     <label class="text-xs font-semibold text-slate-700">Cliente Mayorista *</label>
                     <button type="button" onclick="ClientsView.openClientModal(null, (c) => ScannerView.selectNewClient(c))" class="text-xs font-semibold text-blue-600 hover:underline">+ Nuevo cliente</button>
                   </div>
-                  <select id="scanner-client" onchange="ScannerView.updateLimitWarning()" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                  <select id="scanner-client" onchange="ScannerView.updateLimitWarning(); ScannerView.refreshSucursalOptions();" class="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 outline-none">
                     <option value="">-- Seleccionar cliente --</option>
                     ${clientes.map((c) => {
                       const s = Number(c.saldo_actual || 0);
@@ -175,7 +175,18 @@ window.ScannerView = {
     this.imageData = null;
     this.rawAI = null;
     this.renderItemsTable();
+    this.refreshSucursalOptions();
     this.updateLimitWarning();
+  },
+
+  refreshSucursalOptions(selectedKey = "") {
+    const sel = document.getElementById("scanner-sucursal");
+    if (!sel) return;
+    const clientId = document.getElementById("scanner-client")?.value || "";
+    const keepKey = selectedKey || sel.value || "";
+    if (window.MovementsView && window.MovementsView.populateBranchSelect) {
+      window.MovementsView.populateBranchSelect(sel, clientId, keepKey, "-- Seleccionar sucursal --");
+    }
   },
 
   reset() {

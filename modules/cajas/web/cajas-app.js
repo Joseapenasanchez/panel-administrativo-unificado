@@ -32,7 +32,7 @@
     cajasSucFilter: 'TODAS',
     cajasCajeroFilter: '',
     ventasSucFilter: 'TODAS',
-    ventasFechaFilter: 'HOY',
+    ventasFechaFilter: new Date().toISOString().slice(0, 10),
     ventasCanalFilter: 'TODOS',
     ventasSearch: '',
     secTab: 'auditoria',
@@ -958,15 +958,15 @@
 
       document.getElementById('adm-a4-sheet').innerHTML = `
         <div class="space-y-3 text-[11px] leading-snug">
-          <div class="flex items-center justify-between border-b-2 border-slate-900 pb-2.5">
-            <div class="flex items-center gap-3">
-              <img src="logo-crop.png" alt="Logo" class="h-11 object-contain" />
-              <div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; border-bottom:2px solid #0f172a; padding-bottom:10px;">
+            <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
+              <img src="logo-crop.png" alt="Logo" style="height:44px; max-width:140px; width:auto; object-fit:contain; flex-shrink:0; display:block;" />
+              <div style="min-width:0;">
                 <div class="text-sm font-bold uppercase tracking-wide">Planilla de Cierre y Arqueo de Caja #${c.numero}</div>
                 <div class="text-slate-600">${this.esc(c.sucursalNombre)} · <b>${this.esc(c.cajaNumero || 'Caja 01')}</b> · Cajero: <b>${this.esc(c.cajero)}</b></div>
               </div>
             </div>
-            <div class="text-right tabular-nums">
+            <div class="text-right tabular-nums" style="white-space:nowrap; flex-shrink:0;">
               <div class="font-bold">${this.esc(c.fechaCierre)} · ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
               <div class="mt-0.5">${this.renderArqueoBadge(c)}</div>
             </div>
@@ -1056,13 +1056,29 @@
     },
 
     // =========================================================================
-    // 2. VENTAS POR SUCURSAL EN TIEMPO REAL (Total + Tickets / Clientes)
+    // 2. VENTAS POR SUCURSAL EN TIEMPO REAL (Facturado / Presupuestado / Totales / Clientes)
     // =========================================================================
+    setVentasFecha(val) {
+      this.ventasFechaFilter = val;
+      const inp = document.getElementById('vs-fecha-inp');
+      if (inp) inp.value = val || '';
+      this.paintVentasSucursalBody();
+    },
+
+    yesterdayISO() {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return d.toISOString().slice(0, 10);
+    },
+
+    isFiscalSale(v) {
+      const tc = String(v.tipoComprobante || '').toUpperCase();
+      return tc.startsWith('FACTURA_') || tc === 'CONTINGENCIA_ARCA';
+    },
+
     renderVentasSucursal(box) {
       const branches = this.getRetailBranches();
-      if (this.ventasFechaFilter === 'HOY') {
-        // Mantener filtro rápido por fecha
-      }
+      if (this.ventasFechaFilter === 'HOY') this.ventasFechaFilter = this.todayISO();
       box.innerHTML = `
         <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end gap-3 text-xs">
           <div>
@@ -1073,17 +1089,20 @@
             </select>
           </div>
           <div>
-            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Fecha</label>
-            <select id="vs-fecha" onchange="CajasApp.ventasFechaFilter=this.value; CajasApp.paintVentasSucursalBody();" class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800">
-              <option value="HOY" ${this.ventasFechaFilter === 'HOY' ? 'selected' : ''}>Hoy (${this.todayISO()})</option>
-              <option value="TODAS" ${this.ventasFechaFilter === 'TODAS' ? 'selected' : ''}>Todo el historial</option>
-            </select>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Día</label>
+            <div class="flex items-center gap-1.5">
+              <input id="vs-fecha-inp" type="date" value="${this.esc(this.ventasFechaFilter === 'TODAS' ? '' : (this.ventasFechaFilter || ''))}" onchange="CajasApp.ventasFechaFilter=this.value || 'TODAS'; CajasApp.paintVentasSucursalBody();" class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800" />
+              <button type="button" onclick="CajasApp.setVentasFecha(CajasApp.todayISO())" class="px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold cursor-pointer">Hoy</button>
+              <button type="button" onclick="CajasApp.setVentasFecha(CajasApp.yesterdayISO())" class="px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold cursor-pointer">Ayer</button>
+              <button type="button" onclick="CajasApp.ventasFechaFilter='TODAS'; document.getElementById('vs-fecha-inp').value=''; CajasApp.paintVentasSucursalBody();" class="px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold cursor-pointer">Todo</button>
+            </div>
           </div>
           <div>
-            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Canal / Estado</label>
+            <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Tipo / Estado</label>
             <select id="vs-canal" onchange="CajasApp.ventasCanalFilter=this.value; CajasApp.paintVentasSucursalBody();" class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800">
-              <option value="TODOS" ${this.ventasCanalFilter === 'TODOS' ? 'selected' : ''}>Todas</option>
-              <option value="MOSTRADOR" ${this.ventasCanalFilter === 'MOSTRADOR' ? 'selected' : ''}>Mostrador</option>
+              <option value="TODOS" ${this.ventasCanalFilter === 'TODOS' ? 'selected' : ''}>Todos</option>
+              <option value="FACTURADO" ${this.ventasCanalFilter === 'FACTURADO' ? 'selected' : ''}>Facturado (ARCA)</option>
+              <option value="PRESUPUESTADO" ${this.ventasCanalFilter === 'PRESUPUESTADO' ? 'selected' : ''}>Presupuestado</option>
               <option value="DELIVERY" ${this.ventasCanalFilter === 'DELIVERY' ? 'selected' : ''}>Delivery</option>
               <option value="ANULADAS" ${this.ventasCanalFilter === 'ANULADAS' ? 'selected' : ''}>Anuladas</option>
             </select>
@@ -1095,24 +1114,24 @@
         </section>
 
         <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white border border-emerald-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-emerald-700">Total Facturado (ARCA)</div>
+            <div id="vs-kpi-fact" class="text-xl font-bold text-emerald-800 mt-1 tabular-nums">$ 0,00</div>
+            <div id="vs-kpi-fact-cnt" class="text-[11px] text-slate-500 mt-1">0 comprobante(s)</div>
+          </div>
+          <div class="bg-white border border-amber-200 rounded-xl p-4 shadow-sm">
+            <div class="text-[11px] font-semibold uppercase text-amber-800">Total Presupuestado</div>
+            <div id="vs-kpi-pres" class="text-xl font-bold text-amber-800 mt-1 tabular-nums">$ 0,00</div>
+            <div id="vs-kpi-pres-cnt" class="text-[11px] text-slate-500 mt-1">0 comprobante(s)</div>
+          </div>
           <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-            <div class="text-[11px] font-semibold uppercase text-slate-500">Total Vendido</div>
+            <div class="text-[11px] font-semibold uppercase text-slate-600">Ventas Totales de la Sucursal</div>
             <div id="vs-kpi-total" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
-            <div id="vs-kpi-sub" class="text-[11px] text-slate-500 mt-1">Ventas activas</div>
+            <div id="vs-kpi-sub" class="text-[11px] text-slate-500 mt-1">Ventas activas del día</div>
           </div>
           <div class="bg-white border border-blue-200 rounded-xl p-4 shadow-sm">
-            <div class="text-[11px] font-semibold uppercase text-blue-700">Tickets Emitidos / Clientes</div>
+            <div class="text-[11px] font-semibold uppercase text-blue-700">Clientes / Tickets Emitidos</div>
             <div id="vs-kpi-tickets" class="text-xl font-bold text-blue-700 mt-1 tabular-nums">0</div>
-            <div class="text-[11px] text-slate-500 mt-1">Cantidad de compras registradas</div>
-          </div>
-          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-            <div class="text-[11px] font-semibold uppercase text-slate-500">Ticket Promedio</div>
-            <div id="vs-kpi-prom" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">$ 0,00</div>
-            <div class="text-[11px] text-slate-500 mt-1">Promedio por ticket activo</div>
-          </div>
-          <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-            <div class="text-[11px] font-semibold uppercase text-slate-500">Delivery / Anulados</div>
-            <div id="vs-kpi-del" class="text-base font-bold text-amber-700 mt-1 tabular-nums">0 envíos · $ 0,00</div>
             <div id="vs-kpi-anu" class="text-[11px] text-rose-700 mt-1 tabular-nums">0 anulados</div>
           </div>
         </section>
@@ -1124,7 +1143,7 @@
                 <tr>
                   <th class="text-left px-4 py-2.5 font-semibold">Fecha / Hora</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Sucursal / Caja</th>
-                  <th class="text-left px-3 py-2.5 font-semibold">Ticket</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Ticket / Tipo</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Cliente</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Pago</th>
                   <th class="text-center px-3 py-2.5 font-semibold">Ítems</th>
@@ -1142,12 +1161,36 @@
     paintVentasSucursalBody() {
       const tb = document.getElementById('ventas-suc-tbody');
       if (!tb) return;
-      const today = this.todayISO();
+      const fechaTarget = (this.ventasFechaFilter === 'HOY') ? this.todayISO() : this.ventasFechaFilter;
       const q = (this.ventasSearch || '').trim().toUpperCase();
-      const all = (this.db.ventas || []).filter(v => {
+
+      // Base del día y sucursal para KPIs reales
+      const baseDay = (this.db.ventas || []).filter(v => {
         if (this.ventasSucFilter !== 'TODAS' && v.sucursalId !== this.ventasSucFilter) return false;
-        if (this.ventasFechaFilter === 'HOY' && v.fecha !== today) return false;
-        if (this.ventasCanalFilter === 'MOSTRADOR' && (v.esDelivery || v.estado !== 'ACTIVA')) return false;
+        if (fechaTarget && fechaTarget !== 'TODAS' && v.fecha !== fechaTarget) return false;
+        return true;
+      });
+      const activasDay = baseDay.filter(v => v.estado === 'ACTIVA');
+      const factDay = activasDay.filter(v => this.isFiscalSale(v));
+      const presDay = activasDay.filter(v => !this.isFiscalSale(v));
+      const anuDay = baseDay.filter(v => v.estado !== 'ACTIVA');
+
+      const totalFact = factDay.reduce((a, v) => a + (Number(v.total) || 0), 0);
+      const totalPres = presDay.reduce((a, v) => a + (Number(v.total) || 0), 0);
+      const totalAll = totalFact + totalPres;
+
+      document.getElementById('vs-kpi-fact').textContent = this.fmtMoney(totalFact);
+      document.getElementById('vs-kpi-fact-cnt').textContent = `${factDay.length} comprobante(s)`;
+      document.getElementById('vs-kpi-pres').textContent = this.fmtMoney(totalPres);
+      document.getElementById('vs-kpi-pres-cnt').textContent = `${presDay.length} comprobante(s)`;
+      document.getElementById('vs-kpi-total').textContent = this.fmtMoney(totalAll);
+      document.getElementById('vs-kpi-sub').textContent = `${fechaTarget === 'TODAS' ? 'Histórico completo' : fechaTarget} · ${this.ventasSucFilter === 'TODAS' ? 'Todas las sucursales' : (this.getRetailBranches().find(b => b.id === this.ventasSucFilter)?.nombre || this.ventasSucFilter)}`;
+      document.getElementById('vs-kpi-tickets').textContent = String(activasDay.length);
+      document.getElementById('vs-kpi-anu').textContent = `${anuDay.length} anulado(s)`;
+
+      const all = baseDay.filter(v => {
+        if (this.ventasCanalFilter === 'FACTURADO' && (!this.isFiscalSale(v) || v.estado !== 'ACTIVA')) return false;
+        if (this.ventasCanalFilter === 'PRESUPUESTADO' && (this.isFiscalSale(v) || v.estado !== 'ACTIVA')) return false;
         if (this.ventasCanalFilter === 'DELIVERY' && (!v.esDelivery || v.estado !== 'ACTIVA')) return false;
         if (this.ventasCanalFilter === 'ANULADAS' && v.estado === 'ACTIVA') return false;
         if (!q) return true;
@@ -1157,34 +1200,26 @@
           || (v.items || []).some(it => String(it.nombre || '').toUpperCase().includes(q));
       });
 
-      const activas = all.filter(v => v.estado === 'ACTIVA');
-      const total = activas.reduce((a, v) => a + (Number(v.total) || 0), 0);
-      const prom = activas.length ? total / activas.length : 0;
-      const del = activas.filter(v => v.esDelivery);
-      const delTot = del.reduce((a, v) => a + (Number(v.total) || 0), 0);
-      const anu = all.filter(v => v.estado !== 'ACTIVA');
-
-      document.getElementById('vs-kpi-total').textContent = this.fmtMoney(total);
-      document.getElementById('vs-kpi-sub').textContent = this.ventasSucFilter === 'TODAS' ? 'Todas las sucursales' : (this.getRetailBranches().find(b => b.id === this.ventasSucFilter)?.nombre || this.ventasSucFilter);
-      document.getElementById('vs-kpi-tickets').textContent = String(activas.length);
-      document.getElementById('vs-kpi-prom').textContent = this.fmtMoney(prom);
-      document.getElementById('vs-kpi-del').textContent = `${del.length} envíos · ${this.fmtMoney(delTot)}`;
-      document.getElementById('vs-kpi-anu').textContent = `${anu.length} anulado(s)`;
-
       tb.innerHTML = all.slice(0, 300).map(v => {
         const anulada = v.estado !== 'ACTIVA';
+        const isFisc = this.isFiscalSale(v);
         return `
           <tr class="${anulada ? 'bg-rose-50/40 text-slate-500' : 'hover:bg-slate-50'}">
             <td class="px-4 py-2.5 whitespace-nowrap tabular-nums">${this.esc(v.fecha)} <span class="text-slate-400">${this.esc(v.hora || '')}</span></td>
             <td class="px-3 py-2.5"><div class="font-medium text-slate-800">${this.esc(v.sucursalNombre || v.sucursalId)}</div><div class="text-[11px] text-slate-400">${this.esc(v.cajaNumero || 'Caja 01')} · ${this.esc(v.cajero || '')}</div></td>
-            <td class="px-3 py-2.5 font-semibold whitespace-nowrap">${this.esc(v.numero)} ${v.esDelivery ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Delivery</span>' : ''} ${anulada ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Anulado</span>' : ''}</td>
+            <td class="px-3 py-2.5 font-semibold whitespace-nowrap">
+              ${this.esc(v.numero)}
+              <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${isFisc ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${isFisc ? this.esc(String(v.tipoComprobante || '').replace('_', ' ')) : 'Presupuesto'}</span>
+              ${v.esDelivery ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Delivery</span>' : ''}
+              ${anulada ? '<span class="ml-1 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Anulado</span>' : ''}
+            </td>
             <td class="px-3 py-2.5">${this.esc(v.clienteNombre || 'Consumidor Final')}</td>
             <td class="px-3 py-2.5 text-xs text-slate-600">${this.esc(v.metodoPagoResumen || '')}</td>
             <td class="px-3 py-2.5 text-center tabular-nums">${(v.items || []).length}</td>
             <td class="px-3 py-2.5 text-right font-bold tabular-nums ${anulada ? 'line-through text-rose-700' : 'text-slate-900'}">${this.fmtMoney(v.total)}</td>
             <td class="px-4 py-2.5 text-right"><button onclick="CajasApp.openSaleDetailModal('${this.esc(v.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Ver</button></td>
           </tr>`;
-      }).join('') || `<tr><td colspan="8" class="p-8 text-center text-slate-400">Sin ventas registradas con estos filtros.</td></tr>`;
+      }).join('') || `<tr><td colspan="8" class="p-8 text-center text-slate-400">Sin ventas registradas para este día y filtros.</td></tr>`;
     },
 
     openSaleDetailModal(ventaId) {
@@ -1676,86 +1711,90 @@
             }).join('')}
           </div>
         ` : `
-          <div class="space-y-4 max-w-3xl">
-            <div class="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-2 text-xs ${this.arcaConfigurada ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-100 border-slate-300 text-slate-800'}">
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div class="font-bold text-sm">${this.arcaConfigurada ? (this.arcaOnline ? 'Facturación fiscal ARCA habilitada y en línea' : 'Facturación fiscal habilitada (sin conexión)') : 'Facturación fiscal sin configurar — Bloqueada en puntos de venta'}</div>
-                <div class="mt-0.5">${this.arcaConfigurada ? `Comprobantes en cola: ${this.arcaColaPendientes}` : 'Mientras no estén completos CUIT, certificado digital, clave privada y punto de venta fiscal por sucursal, solo se pueden emitir Presupuestos.'}</div>
+                <h3 class="text-sm font-bold text-slate-900">Razones Sociales Fiscales (ARCA)</h3>
+                <p class="text-xs text-slate-500">Asigná una o varias sucursales a cada razón social. Una misma sucursal no puede pertenecer a dos razones sociales.</p>
               </div>
+              <button data-edit-only="true" onclick="CajasApp.openRazonSocialModal(null)" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nueva Razón Social</button>
             </div>
 
-            <form id="arca-cfg-form" class="bg-white border border-slate-200 rounded-xl shadow-sm p-5 space-y-4 text-xs">
-              <label class="flex items-center gap-2.5 p-3 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-800 cursor-pointer">
-                <input type="checkbox" name="habilitadoFiscal" ${arca.habilitadoFiscal ? 'checked' : ''} />
-                <span>Habilitar facturación fiscal ARCA en sucursales (requiere datos completos)</span>
-              </label>
+            ${(() => {
+              const razones = Array.isArray(arca.razonesSociales) ? arca.razonesSociales : [];
+              const assignedElsewhere = {};
+              razones.forEach(rs => {
+                (rs.sucursalesAsignadas || []).forEach(sid => {
+                  assignedElsewhere[sid] = rs.razonSocial;
+                });
+              });
+              const unassigned = branches.filter(b => !assignedElsewhere[b.id]);
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block font-semibold text-slate-600 mb-1">Entorno</label>
-                  <select name="modo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
-                    <option value="NO_CONFIGURADO" ${(!arca.modo || arca.modo === 'NO_CONFIGURADO') ? 'selected' : ''}>Sin configurar</option>
-                    <option value="HOMOLOGACION" ${arca.modo === 'HOMOLOGACION' ? 'selected' : ''}>Homologación</option>
-                    <option value="PRODUCCION" ${arca.modo === 'PRODUCCION' ? 'selected' : ''}>Producción</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block font-semibold text-slate-600 mb-1">CUIT (11 dígitos)</label>
-                  <input name="cuit" value="${this.esc(arca.cuit || '')}" placeholder="Ej: 30-12345678-9" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold tabular-nums" />
-                </div>
-                <div>
-                  <label class="block font-semibold text-slate-600 mb-1">Razón Social</label>
-                  <input name="razonSocial" value="${this.esc(arca.razonSocial || '')}" placeholder="Nombre fiscal de la empresa" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
-                </div>
-                <div>
-                  <label class="block font-semibold text-slate-600 mb-1">Condición frente al IVA</label>
-                  <select name="condicionIva" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
-                    <option ${arca.condicionIva === 'IVA Responsable Inscripto' ? 'selected' : ''}>IVA Responsable Inscripto</option>
-                    <option ${arca.condicionIva === 'Responsable Monotributo' ? 'selected' : ''}>Responsable Monotributo</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block font-semibold text-slate-600 mb-1">Ingresos Brutos</label>
-                  <input name="ingresosBrutos" value="${this.esc(arca.ingresosBrutos || '')}" placeholder="N° IIBB" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-                </div>
-                <div>
-                  <label class="block font-semibold text-slate-600 mb-1">Domicilio Comercial</label>
-                  <input name="domicilioFiscal" value="${this.esc(arca.domicilioFiscal || '')}" placeholder="Dirección fiscal" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-                </div>
-              </div>
+              return `
+                ${razones.length === 0 ? `
+                  <div class="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-8 text-center space-y-2 text-xs">
+                    <div class="font-bold text-slate-800 text-sm">Todavía no cargaste razones sociales fiscales</div>
+                    <p class="text-slate-500 max-w-md mx-auto">Mientras no exista una razón social configurada y asignada a cada sucursal, los puntos de venta solo pueden emitir Presupuestos.</p>
+                    <button data-edit-only="true" onclick="CajasApp.openRazonSocialModal(null)" class="mt-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Crear primera Razón Social</button>
+                  </div>
+                ` : `
+                  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    ${razones.map(rs => {
+                      const asig = rs.sucursalesAsignadas || [];
+                      const pvsRs = rs.puntosVentaPorSucursal || {};
+                      const cuitClean = String(rs.cuit || '').replace(/-/g, '').trim();
+                      const completa = !!rs.habilitadoFiscal && (rs.modo === 'HOMOLOGACION' || rs.modo === 'PRODUCCION') && cuitClean.length === 11 && !!(rs.certificadoRuta || rs.certificadoCargado) && !!rs.clavePrivadaCargada && asig.length > 0 && asig.every(sid => Number(pvsRs[sid]) > 0);
+                      return `
+                        <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 space-y-3 text-xs">
+                          <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                              <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-bold text-sm text-slate-900">${this.esc(rs.razonSocial)}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${completa ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${completa ? ('Habilitada · ' + this.esc(rs.modo)) : 'Incompleta / Bloqueada'}</span>
+                              </div>
+                              <div class="text-slate-500 mt-0.5 tabular-nums">CUIT: <b class="text-slate-800">${this.esc(rs.cuit || 'Sin cargar')}</b> · ${this.esc(rs.condicionIva || 'IVA Resp. Inscripto')}</div>
+                              ${rs.domicilioFiscal ? `<div class="text-slate-500 text-[11px]">${this.esc(rs.domicilioFiscal)}</div>` : ''}
+                            </div>
+                            <div class="flex gap-1.5 shrink-0">
+                              <button data-edit-only="true" onclick="CajasApp.openRazonSocialModal('${this.esc(rs.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold cursor-pointer">Editar</button>
+                              <button data-edit-only="true" onclick="CajasApp.deleteRazonSocial('${this.esc(rs.id)}')" class="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer">Eliminar</button>
+                            </div>
+                          </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                <div class="space-y-1.5">
-                  <label class="block font-semibold text-slate-600">Certificado Digital (.crt / .pfx)</label>
-                  <input name="certificadoRuta" value="${this.esc(arca.certificadoRuta || arca.certificadoAlias || '')}" placeholder="Ruta o alias del certificado" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-                  <label class="flex items-center gap-2 text-[11px] font-medium text-slate-600"><input type="checkbox" name="certificadoCargado" ${arca.certificadoCargado ? 'checked' : ''} /> Certificado verificado y cargado</label>
-                </div>
-                <div class="space-y-1.5">
-                  <label class="block font-semibold text-slate-600">Clave Privada (.key)</label>
-                  <input name="clavePrivadaRuta" value="${this.esc(arca.clavePrivadaRuta || '')}" placeholder="Ruta de clave privada" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-                  <label class="flex items-center gap-2 text-[11px] font-medium text-slate-600"><input type="checkbox" name="clavePrivadaCargada" ${arca.clavePrivadaCargada ? 'checked' : ''} /> Clave privada verificada y cargada</label>
-                </div>
-              </div>
+                          <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                            <div>Certificado: <b class="${rs.certificadoCargado ? 'text-emerald-700' : 'text-rose-700'}">${rs.certificadoCargado ? 'Cargado' : 'Pendiente'}</b></div>
+                            <div>Clave privada: <b class="${rs.clavePrivadaCargada ? 'text-emerald-700' : 'text-rose-700'}">${rs.clavePrivadaCargada ? 'Cargada' : 'Pendiente'}</b></div>
+                            <div>IIBB: <b>${this.esc(rs.ingresosBrutos || '—')}</b></div>
+                            <div>Entorno: <b>${this.esc(rs.modo || 'NO_CONFIGURADO')}</b></div>
+                          </div>
 
-              <div class="pt-2 border-t border-slate-100 space-y-2">
-                <div class="font-bold text-slate-800">Puntos de venta fiscales por sucursal</div>
-                <div class="border border-slate-200 rounded-xl overflow-hidden">
-                  <table class="w-full text-xs">
-                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
-                      <tr><th class="text-left px-3 py-2">Sucursal</th><th class="text-right px-3 py-2 w-40">N° Punto de Venta</th></tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                      ${branches.map(b => {
-                        const pv = Number(pvMap[b.id] != null ? pvMap[b.id] : (b.puntoVentaArca || 0));
-                        return `<tr><td class="px-3 py-2 font-semibold text-slate-800">${this.esc(b.nombre)}</td><td class="px-3 py-1.5 text-right"><input type="number" min="0" max="99999" data-pv-suc="${this.esc(b.id)}" value="${pv > 0 ? pv : ''}" placeholder="Sin asignar" class="pv-suc-inp w-32 px-2.5 py-1 text-right rounded-lg border border-slate-300 font-semibold tabular-nums" /></td></tr>`;
-                      }).join('')}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                          <div>
+                            <div class="text-[10.5px] font-bold uppercase text-slate-500 mb-1.5">Sucursales asignadas (${asig.length})</div>
+                            ${asig.length === 0 ? `<div class="text-slate-400 italic">Sin sucursales asignadas</div>` : `
+                              <div class="flex flex-wrap gap-1.5">
+                                ${asig.map(sid => {
+                                  const b = branches.find(x => x.id === sid);
+                                  const bName = b ? b.nombre : sid;
+                                  const pvNum = Number(pvsRs[sid] || 0);
+                                  return `<span class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 font-semibold">${this.esc(bName)} · <span class="tabular-nums text-blue-700">PV ${pvNum > 0 ? String(pvNum).padStart(4, '0') : 'S/A'}</span></span>`;
+                                }).join('')}
+                              </div>`}
+                          </div>
+                        </div>`;
+                    }).join('')}
+                  </div>
+                `}
 
-              <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar configuración fiscal</button>
-            </form>
+                ${unassigned.length > 0 ? `
+                  <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900">
+                    <div class="font-bold">Sucursales sin razón social asignada (${unassigned.length}):</div>
+                    <div class="mt-1 flex flex-wrap gap-1.5">
+                      ${unassigned.map(b => `<span class="px-2 py-0.5 rounded bg-white border border-amber-200 font-semibold">${this.esc(b.nombre)}</span>`).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              `;
+            })()}
           </div>
         `}`;
 
@@ -1768,25 +1807,135 @@
           svg.outerHTML = this.renderOfflineBarcodeSvg(code, 36, true);
         });
       }
+    },
 
-      const arcaForm = document.getElementById('arca-cfg-form');
-      if (arcaForm) {
-        arcaForm.onsubmit = async (e) => {
-          e.preventDefault();
-          const fd = new FormData(arcaForm);
-          const certRuta = String(fd.get('certificadoRuta') || '').trim();
-          const claveRuta = String(fd.get('clavePrivadaRuta') || '').trim();
-          const puntosVentaPorSucursal = {};
-          document.querySelectorAll('.pv-suc-inp').forEach(inp => {
-            const sid = inp.getAttribute('data-pv-suc');
-            const val = parseInt(inp.value, 10) || 0;
-            puntosVentaPorSucursal[sid] = val;
-          });
-          await this.api('/api/arca/guardar', {
+    openRazonSocialModal(rsId = null) {
+      const arca = this.db.arcaConfig || {};
+      const razones = Array.isArray(arca.razonesSociales) ? arca.razonesSociales : [];
+      const rs = rsId ? razones.find(x => x.id === rsId) : null;
+      const branches = this.getRetailBranches();
+      const myAsig = new Set(rs && Array.isArray(rs.sucursalesAsignadas) ? rs.sucursalesAsignadas : []);
+      const myPvs = (rs && rs.puntosVentaPorSucursal) || {};
+
+      // Mapa de sucursales ya tomadas por OTRA razón social
+      const otherOwners = {};
+      razones.forEach(o => {
+        if (rs && o.id === rs.id) return;
+        (o.sucursalesAsignadas || []).forEach(sid => {
+          otherOwners[sid] = o.razonSocial;
+        });
+      });
+
+      this.openModal(rs ? `Editar Razón Social — ${rs.razonSocial}` : 'Nueva Razón Social Fiscal', `
+        <form id="rs-form" class="space-y-3.5 text-xs">
+          <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-800 cursor-pointer">
+            <input type="checkbox" name="habilitadoFiscal" ${(rs && rs.habilitadoFiscal) ? 'checked' : ''} />
+            <span>Habilitar facturación fiscal ARCA para las sucursales de esta razón social</span>
+          </label>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Razón Social *</label>
+              <input name="razonSocial" required value="${this.esc(rs ? rs.razonSocial : '')}" placeholder="Ej: Carnes Mignani S.R.L." class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">CUIT (11 dígitos)</label>
+              <input name="cuit" value="${this.esc(rs ? rs.cuit : '')}" placeholder="30-12345678-9" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold tabular-nums" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Entorno ARCA</label>
+              <select name="modo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option value="NO_CONFIGURADO" ${(!rs || !rs.modo || rs.modo === 'NO_CONFIGURADO') ? 'selected' : ''}>Sin configurar</option>
+                <option value="HOMOLOGACION" ${(rs && rs.modo === 'HOMOLOGACION') ? 'selected' : ''}>Homologación</option>
+                <option value="PRODUCCION" ${(rs && rs.modo === 'PRODUCCION') ? 'selected' : ''}>Producción</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Condición IVA</label>
+              <select name="condicionIva" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option ${(!rs || rs.condicionIva === 'IVA Responsable Inscripto') ? 'selected' : ''}>IVA Responsable Inscripto</option>
+                <option ${(rs && rs.condicionIva === 'Responsable Monotributo') ? 'selected' : ''}>Responsable Monotributo</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Ingresos Brutos</label>
+              <input name="ingresosBrutos" value="${this.esc(rs ? rs.ingresosBrutos : '')}" placeholder="N° IIBB" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Domicilio Fiscal</label>
+              <input name="domicilioFiscal" value="${this.esc(rs ? rs.domicilioFiscal : '')}" placeholder="Dirección fiscal" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div class="space-y-1">
+              <label class="block font-semibold text-slate-600">Certificado (.crt / .pfx)</label>
+              <input name="certificadoRuta" value="${this.esc(rs ? rs.certificadoRuta : '')}" placeholder="Ruta o alias" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+              <label class="flex items-center gap-2 text-[11px] text-slate-600"><input type="checkbox" name="certificadoCargado" ${(rs && rs.certificadoCargado) ? 'checked' : ''} /> Certificado cargado</label>
+            </div>
+            <div class="space-y-1">
+              <label class="block font-semibold text-slate-600">Clave Privada (.key)</label>
+              <input name="clavePrivadaRuta" value="${this.esc(rs ? rs.clavePrivadaRuta : '')}" placeholder="Ruta clave privada" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+              <label class="flex items-center gap-2 text-[11px] text-slate-600"><input type="checkbox" name="clavePrivadaCargada" ${(rs && rs.clavePrivadaCargada) ? 'checked' : ''} /> Clave privada cargada</label>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-100 space-y-2">
+            <div class="font-bold text-slate-800">Sucursales asignadas y Punto de Venta (exclusivo 1:N)</div>
+            <div class="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                  <tr><th class="text-left px-3 py-2">Sucursal</th><th class="text-right px-3 py-2 w-36">N° PV ARCA</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${branches.map(b => {
+                    const owner = otherOwners[b.id];
+                    const checked = myAsig.has(b.id);
+                    const pvVal = Number(myPvs[b.id] || 0);
+                    return `
+                      <tr class="${owner ? 'bg-slate-50 opacity-60' : ''}">
+                        <td class="px-3 py-2">
+                          <label class="flex items-center gap-2 ${owner ? 'cursor-not-allowed' : 'cursor-pointer'}">
+                            <input type="checkbox" class="rs-suc-chk" value="${this.esc(b.id)}" ${checked ? 'checked' : ''} ${owner ? 'disabled' : ''} />
+                            <span class="font-semibold text-slate-800">${this.esc(b.nombre)}</span>
+                            ${owner ? `<span class="text-[10px] font-semibold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">Asignada a: ${this.esc(owner)}</span>` : ''}
+                          </label>
+                        </td>
+                        <td class="px-3 py-1.5 text-right">
+                          <input type="number" min="0" max="99999" data-rs-pv="${this.esc(b.id)}" value="${pvVal > 0 ? pvVal : ''}" ${owner ? 'disabled' : ''} placeholder="Ej: 1" class="rs-pv-inp w-24 px-2 py-1 text-right rounded border border-slate-300 font-semibold tabular-nums" />
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar Razón Social</button>
+        </form>`, 'max-w-2xl');
+
+      document.getElementById('rs-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const sucursalesAsignadas = [];
+        const puntosVentaPorSucursal = {};
+        document.querySelectorAll('.rs-suc-chk').forEach(chk => {
+          if (chk.checked && !chk.disabled) {
+            const sid = chk.value;
+            sucursalesAsignadas.push(sid);
+            const pvInp = document.querySelector(`.rs-pv-inp[data-rs-pv="${sid}"]`);
+            puntosVentaPorSucursal[sid] = pvInp ? (parseInt(pvInp.value, 10) || 0) : 0;
+          }
+        });
+        const certRuta = String(fd.get('certificadoRuta') || '').trim();
+        const claveRuta = String(fd.get('clavePrivadaRuta') || '').trim();
+        try {
+          await this.api('/api/arca/razon-social/guardar', {
+            id: rs ? rs.id : '',
             habilitadoFiscal: fd.get('habilitadoFiscal') === 'on',
-            modo: fd.get('modo'),
-            cuit: fd.get('cuit'),
             razonSocial: fd.get('razonSocial'),
+            cuit: fd.get('cuit'),
+            modo: fd.get('modo'),
             condicionIva: fd.get('condicionIva'),
             ingresosBrutos: fd.get('ingresosBrutos'),
             domicilioFiscal: fd.get('domicilioFiscal'),
@@ -1794,13 +1943,25 @@
             certificadoCargado: (fd.get('certificadoCargado') === 'on') || certRuta.length > 0,
             clavePrivadaRuta: claveRuta,
             clavePrivadaCargada: (fd.get('clavePrivadaCargada') === 'on') || claveRuta.length > 0,
+            sucursalesAsignadas,
             puntosVentaPorSucursal
           });
+          this.closeModal();
           await this.reload();
           this.render();
-          this.toast('Configuración fiscal guardada');
-        };
-      }
+          this.toast('Razón social fiscal guardada');
+        } catch (err) {
+          this.toast(err.message || 'No se pudo guardar', 'error');
+        }
+      };
+    },
+
+    async deleteRazonSocial(rsId) {
+      if (!confirm('¿Eliminar esta razón social fiscal? Sus sucursales quedarán sin asignar (bloqueadas para facturar).')) return;
+      await this.api('/api/arca/razon-social/eliminar', { id: rsId });
+      await this.reload();
+      this.render();
+      this.toast('Razón social eliminada');
     },
 
     openUserModal(id = null) {
@@ -1932,7 +2093,7 @@
             }
             return `
               <div class="thermal-paper text-slate-900 p-3.5 text-[11px] leading-snug space-y-1.5">
-                <img src="logo-crop.png" alt="Logo" class="h-10 mx-auto object-contain mb-1" />
+                <img src="logo-crop.png" alt="Logo" style="height:36px; max-width:130px; width:auto; object-fit:contain; display:block; margin:0 auto 4px;" />
                 <div class="text-center font-bold text-xs uppercase">${this.esc(t.empresa || 'MIGNANI')}</div>
                 <div class="bg-slate-950 text-white text-center font-bold py-1 px-1 text-[10.5px] uppercase">${this.esc(t.banner || 'COMPROBANTE')}</div>
                 ${t.titulo ? `<div class="text-center font-bold text-xs pt-1">${this.esc(t.titulo)}</div>` : ''}

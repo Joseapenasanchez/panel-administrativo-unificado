@@ -24,7 +24,7 @@
     <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-200">
       <div class="min-w-0">
         <h1 class="text-xl font-bold text-slate-900">Personal y Liquidaciones</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Legajos, estados de cuenta, cierres diarios/semanales/quincenales/mensuales, adelantos, descuentos con tarjeta, bonos y recibos PDF</p>
+        <p class="text-xs text-slate-500 mt-0.5">Legajos, estados de cuenta, cierres diarios/semanales/quincenales/mensuales, adelantos, bonos y recibos PDF</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <input type="month" id="periodo-global" onchange="renderAll()" class="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
@@ -47,7 +47,7 @@
         <div id="kpi-emps" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">Adelantos + Tarjeta + Merc.</div>
+        <div class="text-[11px] font-semibold uppercase text-slate-500">Adelantos + Mercadería</div>
         <div id="kpi-desc" class="text-2xl font-bold text-rose-700 mt-1 tabular-nums">$ 0,00</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
@@ -86,7 +86,6 @@
               <th class="px-3 py-3 text-right font-semibold">Bonos/Extras</th>
               <th class="px-3 py-3 text-right font-semibold">Adelantos</th>
               <th class="px-3 py-3 text-right font-semibold">Mercadería</th>
-              <th class="px-3 py-3 text-right font-semibold">Desc. Tarjeta</th>
               <th class="px-3 py-3 text-right font-semibold">Otros Desc.</th>
               <th class="px-3 py-3 text-right font-semibold">Neto</th>
               <th class="px-3.5 py-3 text-right font-semibold">Acciones</th>
@@ -104,7 +103,6 @@
         <select id="f-nov-tipo" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
           <option value="">Todos los tipos</option>
           <option value="adelanto">Adelanto</option>
-          <option value="descuento_tarjeta">Descuento con Tarjeta</option>
           <option value="mercaderia">Mercadería</option>
           <option value="bono">Bono</option>
           <option value="hora_extra">Horas Extras</option>
@@ -193,7 +191,7 @@
         </div>
 
         <!-- KPIs de la Cuenta -->
-        <div id="ec-kpis" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs"></div>
+        <div id="ec-kpis" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs"></div>
 
         <!-- Historial de Movimientos del Empleado -->
         <div class="border border-slate-200 rounded-xl overflow-hidden">
@@ -280,7 +278,6 @@
             <label class="block font-semibold text-slate-600 mb-1">Tipo de Novedad *</label>
             <select id="n-tipo" onchange="onNovTipoChange()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
               <option value="adelanto">Adelanto de Sueldo</option>
-              <option value="descuento_tarjeta">Descuento con Tarjeta</option>
               <option value="mercaderia">Retiro de Mercadería</option>
               <option value="bono">Bono / Premio</option>
               <option value="hora_extra">Horas Extras</option>
@@ -467,7 +464,7 @@
         const m = Number(n.monto || 0);
         if (n.tipo === 'bono') bonos += m;
         else if (n.tipo === 'hora_extra') extras += m;
-        else if (isTarjetaDiscount(n)) descTarjeta += m;
+        else if (isTarjetaDiscount(n)) otrosDesc += m;
         else if (n.tipo === 'adelanto') adelantos += m;
         else if (n.tipo === 'mercaderia') merc += m;
         else if (n.tipo === 'ausencia') { aus += Number(n.cantidad || 1); otrosDesc += m; }
@@ -475,7 +472,7 @@
         else if (m > 0) otrosDesc += m;
       });
       const base = Number(emp.sueldo_base || 0);
-      const neto = base + bonos + extras - adelantos - merc - descTarjeta - otrosDesc;
+      const neto = base + bonos + extras - adelantos - merc - otrosDesc;
       return { emp, base, bonos, extras, adelantos, merc, descTarjeta, otrosDesc, aus, tard, neto, mine };
     }
 
@@ -500,14 +497,14 @@
       window._currentLiqs = liqs;
 
       document.getElementById('kpi-emps').textContent = liqs.length;
-      document.getElementById('kpi-desc').textContent = fmtMoney(liqs.reduce((a, b) => a + b.adelantos + b.merc + b.descTarjeta, 0));
+      document.getElementById('kpi-desc').textContent = fmtMoney(liqs.reduce((a, b) => a + b.adelantos + b.merc, 0));
       document.getElementById('kpi-extras').textContent = fmtMoney(liqs.reduce((a, b) => a + b.bonos + b.extras, 0));
       document.getElementById('kpi-neto').textContent = fmtMoney(liqs.reduce((a, b) => a + b.neto, 0));
 
       // Resumen
       const rtb = document.getElementById('resumen-tbody');
       if (!liqs.length) {
-        rtb.innerHTML = '<tr><td colspan="10" class="px-4 py-10 text-center text-slate-400">Agregue empleados en la nómina para comenzar a liquidar.</td></tr>';
+        rtb.innerHTML = '<tr><td colspan="9" class="px-4 py-10 text-center text-slate-400">Agregue empleados en la nómina para comenzar a liquidar.</td></tr>';
       } else {
         rtb.innerHTML = liqs.map((l) => {
           const fq = FREQ_LABELS[getEmpFreq(l.emp.id)] || FREQ_LABELS.mensual;
@@ -524,7 +521,6 @@
               <td class="px-3 py-3 text-right text-emerald-700 font-semibold tabular-nums">+${fmtMoney(l.bonos + l.extras)}</td>
               <td class="px-3 py-3 text-right text-rose-700 tabular-nums">-${fmtMoney(l.adelantos)}</td>
               <td class="px-3 py-3 text-right text-orange-700 tabular-nums">-${fmtMoney(l.merc)}</td>
-              <td class="px-3 py-3 text-right text-purple-700 font-semibold tabular-nums">-${fmtMoney(l.descTarjeta)}</td>
               <td class="px-3 py-3 text-right text-slate-600 tabular-nums">-${fmtMoney(l.otrosDesc)}</td>
               <td class="px-3 py-3 text-right font-bold text-slate-900 tabular-nums">${fmtMoney(l.neto)}</td>
               <td class="px-3.5 py-3 text-right whitespace-nowrap space-x-1">
@@ -654,10 +650,6 @@
         <div class="bg-rose-50 border border-rose-200 rounded-xl p-2.5">
           <div class="text-[10px] uppercase font-semibold text-rose-700">Adelantos</div>
           <div class="font-bold text-rose-800 mt-0.5 tabular-nums">-${fmtMoney(l.adelantos)}</div>
-        </div>
-        <div class="bg-purple-50 border border-purple-200 rounded-xl p-2.5">
-          <div class="text-[10px] uppercase font-semibold text-purple-700">Desc. Tarjeta</div>
-          <div class="font-bold text-purple-800 mt-0.5 tabular-nums">-${fmtMoney(l.descTarjeta)}</div>
         </div>
         <div class="bg-orange-50 border border-orange-200 rounded-xl p-2.5">
           <div class="text-[10px] uppercase font-semibold text-orange-700">Merc. / Otros</div>
@@ -831,12 +823,6 @@
         dLbl.textContent = 'Motivo / Referencia *';
         dInp.placeholder = 'Ej: Adelanto quincena en efectivo';
         mInp.value = '';
-      } else if (t === 'descuento_tarjeta') {
-        mLbl.textContent = 'Importe Descuento con Tarjeta ($) *';
-        mHint.textContent = 'Se descontará del neto y figurará desglosado en el recibo PDF.';
-        dLbl.textContent = 'Detalle del consumo con tarjeta *';
-        dInp.placeholder = 'Ej: Compra con tarjeta débito/crédito en sucursal';
-        mInp.value = '';
       } else if (t === 'mercaderia') {
         mLbl.textContent = 'Importe Total de Mercadería ($) *';
         mHint.textContent = 'Monto a descontar por mercadería retirada por el empleado.';
@@ -887,11 +873,7 @@
       let unidad = uiTipo;
       let signo = TIPO_META[uiTipo]?.signo || 'resta';
 
-      if (uiTipo === 'descuento_tarjeta') {
-        dbTipo = 'descuento';
-        unidad = 'tarjeta';
-        signo = 'resta';
-      } else if (uiTipo === 'hora_extra') {
+      if (uiTipo === 'hora_extra') {
         cantidad = Number(document.getElementById('n-horas').value || 1);
         unidad = 'hs';
         signo = 'suma';
@@ -974,7 +956,6 @@
         ['(+) Bonos y Horas Extras', fmtMoney(l.bonos + l.extras)],
         ['(-) Adelantos de Sueldo', fmtMoney(l.adelantos)],
         ['(-) Retiros de Mercadería', fmtMoney(l.merc)],
-        ['(-) Descuentos con Tarjeta', fmtMoney(l.descTarjeta)],
         ['(-) Otros Descuentos / Ausencias', fmtMoney(l.otrosDesc)],
         ['NETO A PAGAR', fmtMoney(l.neto)]
       ];
@@ -1009,7 +990,7 @@
       doc.text(`Planilla General de Sueldos y Novedades — Período ${periodo}`, 14, 16);
       doc.autoTable({
         startY: 22,
-        head: [['Empleado', 'Sucursal', 'Cierre', 'Base', 'Bonos/Extras', 'Adelantos', 'Mercadería', 'Desc. Tarjeta', 'Otros Desc.', 'Neto a Pagar']],
+        head: [['Empleado', 'Sucursal', 'Cierre', 'Base', 'Bonos/Extras', 'Adelantos', 'Mercadería', 'Otros Desc.', 'Neto a Pagar']],
         body: liqs.map(l => [
           `${l.emp.apellido}, ${l.emp.nombre}`,
           l.emp.sector || '-',
@@ -1018,7 +999,6 @@
           fmtMoney(l.bonos + l.extras),
           fmtMoney(l.adelantos),
           fmtMoney(l.merc),
-          fmtMoney(l.descTarjeta),
           fmtMoney(l.otrosDesc),
           fmtMoney(l.neto)
         ]),
@@ -1040,7 +1020,6 @@
         HorasExtras: l.extras,
         Adelantos: l.adelantos,
         Mercaderia: l.merc,
-        DescuentoTarjeta: l.descTarjeta,
         OtrosDescuentos: l.otrosDesc,
         Ausencias: l.aus,
         TardanzasMin: l.tard,
