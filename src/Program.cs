@@ -26,6 +26,7 @@ namespace PanelAdministrativoUnificado
         private static HubServer _hubServer;
         private static InterpasesService _interpasesService;
         private static MayoristasService _mayoristasService;
+        private static CajasService _cajasService;
         private static AutoUpdater _autoUpdater;
         private static readonly List<StaticModuleServer> _staticServers = new List<StaticModuleServer>();
 
@@ -269,6 +270,12 @@ namespace PanelAdministrativoUnificado
                         );
                         _mayoristasService.Start();
                     }
+                    else if (type == "cajas")
+                    {
+                        string modRoot = Path.Combine(_baseDir, "modules", "cajas");
+                        _cajasService = new CajasService(modRoot, m.port > 0 ? m.port : 48775);
+                        _cajasService.Start();
+                    }
                     else if (type == "static-web")
                     {
                         string webDir = Path.Combine(_baseDir, (m.webDir ?? ("modules/" + m.id + "/web")).Replace('/', Path.DirectorySeparatorChar));
@@ -344,6 +351,7 @@ namespace PanelAdministrativoUnificado
             try { if (_hubServer != null) _hubServer.Stop(); } catch { }
             try { if (_interpasesService != null) _interpasesService.Stop(); } catch { }
             try { if (_mayoristasService != null) _mayoristasService.Stop(); } catch { }
+            try { if (_cajasService != null) _cajasService.Stop(); } catch { }
             foreach (var s in _staticServers)
             {
                 try { s.Stop(); } catch { }

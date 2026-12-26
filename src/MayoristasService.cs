@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -28,6 +29,8 @@ namespace PanelAdministrativoUnificado
     {
         private const string SUPABASE_URL = "https://gdkaavwxjemjcrwgjnaf.supabase.co";
         private const string SUPABASE_KEY = "sb_publishable_d9A9N-4Y-O7PjeIVoMNTvg_cUiA854l";
+        private const string MAIN_SUPABASE_URL = "https://poapdyxqowccorwlenkn.supabase.co";
+        private const string MAIN_SUPABASE_KEY = "sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA";
 
         private readonly int _port;
         private readonly string _webDir;
@@ -208,12 +211,32 @@ namespace PanelAdministrativoUnificado
 
                         if (path == "/api/session" && method == "GET")
                         {
-                            lock (_syncLock)
+                            MayoristasSessionData valid = EnsureValidSharedSession(false);
+                            if (valid != null && !string.IsNullOrEmpty(valid.access_token))
+                                SendJson(ns, 200, valid);
+                            else
+                                SendJson(ns, 404, new { ok = false });
+                            return;
+                        }
+
+                        if (path == "/api/shared-token" && method == "GET")
+                        {
+                            bool force = rawUrl.IndexOf("force=1", StringComparison.OrdinalIgnoreCase) >= 0;
+                            MayoristasSessionData valid = EnsureValidSharedSession(force);
+                            if (valid != null && !string.IsNullOrEmpty(valid.access_token))
                             {
-                                if (_currentSession != null && !string.IsNullOrEmpty(_currentSession.refresh_token))
-                                    SendJson(ns, 200, _currentSession);
-                                else
-                                    SendJson(ns, 404, new { ok = false });
+                                SendJson(ns, 200, new
+                                {
+                                    ok = true,
+                                    access_token = valid.access_token,
+                                    refresh_token = valid.refresh_token,
+                                    user_id = valid.user_id ?? "",
+                                    email = valid.email ?? ""
+                                });
+                            }
+                            else
+                            {
+                                SendJson(ns, 404, new { ok = false });
                             }
                             return;
                         }
@@ -282,18 +305,121 @@ namespace PanelAdministrativoUnificado
             StaticModuleServer.SendResponse(ns, code, code == 200 ? "OK" : "Error", "application/json; charset=utf-8", data);
         }
 
+        private static long ParseJwtExp(string jwt)
+        {
+            if (string.IsNullOrWhiteSpace(jwt)) return 0;
+            try
+            {
+                string[] parts = jwt.Split('.');
+                if (parts.Length < 2) return 0;
+                string p = parts[1].Replace('-', '+').Replace('_', '/');
+                switch (p.Length % 4)
+                {
+                    case 2: p += "=="; break;
+                    case 3: p += "="; break;
+                }
+                string json = Encoding.UTF8.GetString(Convert.FromBase64String(p));
+                Match m = Regex.Match(json, "\"exp\"\\s*:\\s*(\\d+)");
+                if (m.Success)
+                {
+                    long v;
+                    if (long.TryParse(m.Groups[1].Value, out v)) return v;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private static long NowUnix()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+        }
+
+        private MayoristasSessionData ReadCloudSharedSession()
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(MAIN_SUPABASE_URL + "/rest/v1/sistema_config?select=valor&clave=eq.mayoristas_shared_session");
+                req.Method = "GET";
+                req.Timeout = 7000;
+                req.Headers["apikey"] = MAIN_SUPABASE_KEY;
+                req.Headers["Authorization"] = "Bearer " + MAIN_SUPABASE_KEY;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var rows = _json.Deserialize<List<Dictionary<string, object>>>(sr.ReadToEnd());
+                    if (rows != null && rows.Count > 0 && rows[0] != null && rows[0].ContainsKey("valor") && rows[0]["valor"] != null)
+                    {
+                        string valStr = Convert.ToString(rows[0]["valor"]);
+                        if (!string.IsNullOrWhiteSpace(valStr))
+                        {
+                            return _json.Deserialize<MayoristasSessionData>(valStr);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private void WriteCloudSharedSession(MayoristasSessionData s)
+        {
+            if (s == null || string.IsNullOrEmpty(s.refresh_token)) return;
+            try
+            {
+                var inner = new Dictionary<string, object>();
+                inner["access_token"] = s.access_token ?? "";
+                inner["refresh_token"] = s.refresh_token ?? "";
+                inner["user_id"] = s.user_id ?? "";
+                inner["email"] = s.email ?? "";
+                inner["updated_at"] = DateTime.UtcNow.ToString("o");
+
+                var row = new Dictionary<string, object>();
+                row["clave"] = "mayoristas_shared_session";
+                row["valor"] = _json.Serialize(inner);
+                row["updated_at"] = DateTime.UtcNow.ToString("o");
+
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(MAIN_SUPABASE_URL + "/rest/v1/sistema_config?on_conflict=clave");
+                req.Method = "POST";
+                req.Timeout = 7000;
+                req.ContentType = "application/json";
+                req.Headers["apikey"] = MAIN_SUPABASE_KEY;
+                req.Headers["Authorization"] = "Bearer " + MAIN_SUPABASE_KEY;
+                req.Headers["Prefer"] = "resolution=merge-duplicates,return=minimal";
+                byte[] body = Encoding.UTF8.GetBytes(_json.Serialize(row));
+                using (Stream st = req.GetRequestStream()) st.Write(body, 0, body.Length);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) { }
+            }
+            catch { }
+        }
+
         private void LoadSession()
         {
             lock (_syncLock)
             {
+                MayoristasSessionData localSess = null;
                 try
                 {
                     if (File.Exists(_sessionFile))
                     {
-                        _currentSession = _json.Deserialize<MayoristasSessionData>(File.ReadAllText(_sessionFile, Encoding.UTF8));
+                        localSess = _json.Deserialize<MayoristasSessionData>(File.ReadAllText(_sessionFile, Encoding.UTF8));
                     }
                 }
-                catch { _currentSession = null; }
+                catch { localSess = null; }
+
+                MayoristasSessionData cloudSess = ReadCloudSharedSession();
+                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.refresh_token))
+                {
+                    long cloudExp = ParseJwtExp(cloudSess.access_token);
+                    long localExp = localSess != null ? ParseJwtExp(localSess.access_token) : 0;
+                    if (localSess == null || cloudExp >= localExp)
+                    {
+                        _currentSession = cloudSess;
+                        try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
+                        return;
+                    }
+                }
+                _currentSession = localSess;
             }
         }
 
@@ -302,7 +428,40 @@ namespace PanelAdministrativoUnificado
             lock (_syncLock)
             {
                 _currentSession = s;
-                File.WriteAllText(_sessionFile, _json.Serialize(s), Encoding.UTF8);
+                try { File.WriteAllText(_sessionFile, _json.Serialize(s), Encoding.UTF8); } catch { }
+                WriteCloudSharedSession(s);
+            }
+        }
+
+        private MayoristasSessionData EnsureValidSharedSession(bool forceRefresh)
+        {
+            lock (_syncLock)
+            {
+                long now = NowUnix();
+                if (!forceRefresh && _currentSession != null && !string.IsNullOrEmpty(_currentSession.access_token) && ParseJwtExp(_currentSession.access_token) > now + 120)
+                {
+                    return _currentSession;
+                }
+
+                // Consultar si en sistema_config ya hay una sesión más fresca (refrescada por otra PC o POS)
+                MayoristasSessionData cloudSess = ReadCloudSharedSession();
+                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.refresh_token))
+                {
+                    long cloudExp = ParseJwtExp(cloudSess.access_token);
+                    long curExp = _currentSession != null ? ParseJwtExp(_currentSession.access_token) : 0;
+                    if (_currentSession == null || cloudExp >= curExp)
+                    {
+                        _currentSession = cloudSess;
+                        try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
+                    }
+                    if (!forceRefresh && ParseJwtExp(_currentSession.access_token) > now + 120)
+                    {
+                        return _currentSession;
+                    }
+                }
+
+                RefreshSupabaseToken();
+                return _currentSession;
             }
         }
 
@@ -310,11 +469,26 @@ namespace PanelAdministrativoUnificado
         {
             lock (_syncLock)
             {
+                // Antes de rotar el refresh_token, verificar si otra instancia ya lo rotó en sistema_config
+                MayoristasSessionData cloudSess = ReadCloudSharedSession();
+                long now = NowUnix();
+                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.access_token) && ParseJwtExp(cloudSess.access_token) > now + 120)
+                {
+                    _currentSession = cloudSess;
+                    try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
+                    return true;
+                }
+                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.refresh_token) && (_currentSession == null || ParseJwtExp(cloudSess.access_token) >= ParseJwtExp(_currentSession.access_token)))
+                {
+                    _currentSession = cloudSess;
+                }
+
                 if (_currentSession == null || string.IsNullOrEmpty(_currentSession.refresh_token)) return false;
                 try
                 {
                     HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token");
                     req.Method = "POST";
+                    req.Timeout = 8000;
                     req.ContentType = "application/json";
                     req.Headers["apikey"] = SUPABASE_KEY;
                     byte[] body = Encoding.UTF8.GetBytes(_json.Serialize(new { refresh_token = _currentSession.refresh_token }));
@@ -328,7 +502,14 @@ namespace PanelAdministrativoUnificado
                         {
                             _currentSession.access_token = Convert.ToString(data["access_token"]);
                             _currentSession.refresh_token = Convert.ToString(data["refresh_token"]);
-                            File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8);
+                            if (data.ContainsKey("user") && data["user"] is Dictionary<string, object>)
+                            {
+                                var u = (Dictionary<string, object>)data["user"];
+                                if (u.ContainsKey("id") && u["id"] != null) _currentSession.user_id = Convert.ToString(u["id"]);
+                                if (u.ContainsKey("email") && u["email"] != null) _currentSession.email = Convert.ToString(u["email"]);
+                            }
+                            try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
+                            WriteCloudSharedSession(_currentSession);
                             return true;
                         }
                     }

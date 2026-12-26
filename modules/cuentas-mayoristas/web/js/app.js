@@ -27,48 +27,35 @@ window.App = {
       window.Api.init();
       this.bindAuthEvents();
 
-      const savedEmail = localStorage.getItem("cm_saved_email");
-      if (savedEmail) {
-        const emailInput = document.getElementById("auth-email");
-        if (emailInput) emailInput.value = savedEmail;
+      if (window.SuiteContext && typeof window.SuiteContext.ensureUser === "function") {
+        try { await window.SuiteContext.ensureUser(); } catch {}
       }
 
-      let session = await window.Api.getSession();
+      let session = await window.Api.ensureSharedSession(false);
       if (!session) {
-        session = await window.Api.restoreSessionFromDesktopAgent();
-      }
-      if (!session) {
-        session = await window.Api.restoreSessionFromSharedCloud();
+        // Reintento forzando actualización desde la sesión unificada del sistema
+        session = await window.Api.ensureSharedSession(true);
       }
 
-      window.Api.client.auth.onAuthStateChange(async (event, newSession) => {
-        window.AppState.session = newSession;
-        if (newSession && localStorage.getItem("cm_remember_login") !== "false") {
-          await window.Api.syncSessionToWindowsAgent(newSession);
-          await window.Api.syncSessionToSharedCloud(newSession);
-        }
-        if (event === "SIGNED_OUT") {
-          // Intentar reconectar automáticamente desde la sesión compartida del panel
-          const restored = await window.Api.restoreSessionFromSharedCloud();
-          if (restored) {
-            await this.onLoggedIn(restored);
-          } else {
-            this.showAuthScreen();
-          }
-        }
-      });
+      // El usuario ya inició sesión con su Usuario y Clave al abrir el Sistema Unificado:
+      // jamás volver a pedir correo y contraseña.
+      const internalUser = window.SuiteContext?.user;
+      const effectiveSession = session || {
+        access_token: window.APP_CONFIG.SUPABASE_PUBLISHABLE_KEY,
+        refresh_token: "",
+        user: {
+          id: internalUser?.id || "unified-user",
+          email: internalUser?.nombre_completo || internalUser?.username || "Sistema Unificado",
+        },
+      };
 
       window.addEventListener("focus", () => {
         if (window.AppState.session) this.silentLiveRefresh();
       });
 
-      if (session) {
-        await this.onLoggedIn(session);
-      } else {
-        this.showAuthScreen();
-      }
+      await this.onLoggedIn(effectiveSession);
     } catch (err) {
-      alert("Error inicializando la aplicación: " + err.message);
+      alert("Error inicializando Cuentas Corrientes: " + err.message);
     }
   },
 
@@ -132,10 +119,12 @@ window.App = {
     document.getElementById("auth-screen").classList.add("hidden");
     document.getElementById("app-shell").classList.remove("hidden");
     const emailEl = document.getElementById("user-email-label");
-    if (emailEl) emailEl.textContent = session.user?.email || "";
+    const internalName = window.SuiteContext?.user?.nombre_completo || window.SuiteContext?.user?.username || "";
+    if (emailEl) emailEl.textContent = internalName || session.user?.email || "";
 
-    await window.Api.syncSessionToWindowsAgent(session);
-    await window.Api.syncSessionToSharedCloud(session);
+    if (session?.refresh_token) {
+      await window.Api.syncSessionToWindowsAgent(session);
+    }
     await this.refreshData();
     this.updateAgentBadge();
     this.startPeriodicAlerts();

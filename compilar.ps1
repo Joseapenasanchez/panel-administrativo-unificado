@@ -31,11 +31,25 @@ if ((-not (Test-Path $IcoPath)) -or (-not (Test-Path $IntIcoPath))) {
 }
 if (-not (Test-Path $IntIcoPath)) { $IntIcoPath = $IcoPath }
 
-# 3. Preparar carpeta portable dist\app\
-Get-Process PanelAdministrativoUnificado, InterpasesSucursal -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 400
-if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
-New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+# 3. Preparar carpeta portable dist\app\ (con soporte NTFS hot-move si el EXE está abierto)
+$OldRunDir = Join-Path $DistDir "_running_prev"
+New-Item -ItemType Directory -Force -Path $StageDir, $OldRunDir | Out-Null
+Get-ChildItem $OldRunDir -File -ErrorAction SilentlyContinue | ForEach-Object {
+    Remove-Item -Force $_.FullName -ErrorAction SilentlyContinue
+}
+$ExistingExe = Join-Path $StageDir "PanelAdministrativoUnificado.exe"
+if (Test-Path $ExistingExe) {
+    try {
+        Remove-Item -Force $ExistingExe -ErrorAction Stop
+    } catch {
+        $stamp = [DateTime]::Now.Ticks
+        Move-Item -Path $ExistingExe -Destination (Join-Path $OldRunDir "$stamp-PanelAdministrativoUnificado.exe") -Force
+    }
+}
+foreach ($sub in @("hub", "assets", "modules")) {
+    $sp = Join-Path $StageDir $sub
+    if (Test-Path $sp) { Remove-Item -Recurse -Force $sp -ErrorAction SilentlyContinue }
+}
 
 # 4. Compilar aplicación principal: PanelAdministrativoUnificado.exe
 $AppExe = Join-Path $StageDir "PanelAdministrativoUnificado.exe"
@@ -45,6 +59,11 @@ $Sources = @(
     (Join-Path $SrcDir "StaticModuleServer.cs"),
     (Join-Path $SrcDir "MayoristasService.cs"),
     (Join-Path $SrcDir "InterpasesService.cs"),
+    (Join-Path $SrcDir "cajas\ThermalPrinterEngine.cs"),
+    (Join-Path $SrcDir "cajas\SharedLocalDatabase.cs"),
+    (Join-Path $SrcDir "cajas\UnifiedCloudSync.cs"),
+    (Join-Path $SrcDir "cajas\SharedApiHttpServer.cs"),
+    (Join-Path $SrcDir "CajasService.cs"),
     (Join-Path $SrcDir "HubServer.cs"),
     (Join-Path $SrcDir "MainForm.cs"),
     (Join-Path $SrcDir "Program.cs")
@@ -67,12 +86,16 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 5. Copiar librerías, configuración, hub y módulos al staging dist\app\
-Copy-Item "$LibDir\Microsoft.Web.WebView2.Core.dll","$LibDir\Microsoft.Web.WebView2.WinForms.dll","$LibDir\WebView2Loader.dll" $StageDir -Force
+foreach ($dll in @("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll")) {
+    $srcDll = Join-Path $LibDir $dll
+    $dstDll = Join-Path $StageDir $dll
+    try { Copy-Item $srcDll $dstDll -Force -ErrorAction Stop } catch { if (-not (Test-Path $dstDll)) { throw } }
+}
 Copy-Item (Join-Path $Root "modules.json") $StageDir -Force
 Copy-Item (Join-Path $Root "hub") (Join-Path $StageDir "hub") -Recurse -Force
 Copy-Item $AssetsDir (Join-Path $StageDir "assets") -Recurse -Force
 
-# Copiar solo los archivos de ejecución de cada módulo (web + catalogo.json, omitiendo docs/sql pesados si no son necesarios, o copiando todo modules/)
+# Copiar solo los archivos de ejecución de cada módulo (web + catalogo.json)
 $StageModules = Join-Path $StageDir "modules"
 New-Item -ItemType Directory -Force -Path $StageModules | Out-Null
 Get-ChildItem (Join-Path $Root "modules") -Directory | ForEach-Object {
@@ -88,11 +111,22 @@ Get-ChildItem (Join-Path $Root "modules") -Directory | ForEach-Object {
     }
 }
 
-# 6. Empaquetar payload.zip y compilar Instalador-PanelAdministrativoUnificado.exe
+# 6. Empaquetar payload.zip desde un directorio limpio (evita bloqueos de DLLs si la app está abierta)
+$ZipStage = Join-Path $DistDir "_zip_stage"
+if (Test-Path $ZipStage) { Remove-Item -Recurse -Force $ZipStage }
+New-Item -ItemType Directory -Force -Path $ZipStage | Out-Null
+Copy-Item $AppExe $ZipStage -Force
+Copy-Item "$LibDir\Microsoft.Web.WebView2.Core.dll","$LibDir\Microsoft.Web.WebView2.WinForms.dll","$LibDir\WebView2Loader.dll" $ZipStage -Force
+Copy-Item (Join-Path $Root "modules.json") $ZipStage -Force
+Copy-Item (Join-Path $Root "hub") (Join-Path $ZipStage "hub") -Recurse -Force
+Copy-Item $AssetsDir (Join-Path $ZipStage "assets") -Recurse -Force
+Copy-Item $StageModules (Join-Path $ZipStage "modules") -Recurse -Force
+
 $PayloadZip = Join-Path $DistDir "_payload.zip"
 if (Test-Path $PayloadZip) { Remove-Item -Force $PayloadZip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($StageDir, $PayloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+[System.IO.Compression.ZipFile]::CreateFromDirectory($ZipStage, $PayloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+Remove-Item -Recurse -Force $ZipStage
 
 $InstallerExe = Join-Path $DistDir "Instalador-PanelAdministrativoUnificado.exe"
 Write-Host "Compilando Instalador-PanelAdministrativoUnificado.exe..."

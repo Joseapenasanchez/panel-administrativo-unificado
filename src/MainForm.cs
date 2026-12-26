@@ -495,6 +495,13 @@ namespace PanelAdministrativoUnificado
                         g.DrawRectangle(pen, x + 1, y + 3, 14, 10);
                         g.DrawEllipse(pen, x + 6, y + 6, 4, 4);
                         break;
+                    case "register":
+                        g.DrawRectangle(pen, x + 3, y + 2, 10, 4);
+                        g.DrawRectangle(pen, x + 1, y + 6, 14, 8);
+                        g.DrawLine(pen, x + 4, y + 9, x + 6, y + 9);
+                        g.DrawLine(pen, x + 10, y + 9, x + 12, y + 9);
+                        g.DrawLine(pen, x + 4, y + 12, x + 12, y + 12);
+                        break;
                     case "cow":
                         // Cabeza de vaca estilizada y profesional (cuernos, orejas, rostro y hocico)
                         g.DrawLines(pen, new[] { new Point(x + 2, y + 2), new Point(x + 4, y + 5), new Point(x + 12, y + 5), new Point(x + 14, y + 2) });
