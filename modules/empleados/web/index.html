@@ -877,44 +877,56 @@
       document.getElementById('pe-neto').value = Math.max(0, window._peBase - window._peDesc - cuotasSum).toFixed(2);
     }
 
+    let pagoEmpEnCurso = false;
     async function savePagoEmp(e) {
       e.preventDefault();
-      const empId = document.getElementById('pe-emp-id').value;
-      const d1 = document.getElementById('f-desde').value;
-      const d2 = document.getElementById('f-hasta').value;
-      const fecha = document.getElementById('pe-fecha').value;
-      const obs = document.getElementById('pe-obs').value.trim();
-      const actor = window.SuiteContext ? window.SuiteContext.getUserName() : 'Administración';
+      if (pagoEmpEnCurso) return;
+      pagoEmpEnCurso = true;
+      const submitBtn = e.target && e.target.querySelector ? e.target.querySelector('button[type="submit"]') : null;
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const empId = document.getElementById('pe-emp-id').value;
+        const d1 = document.getElementById('f-desde').value;
+        const d2 = document.getElementById('f-hasta').value;
+        const fecha = document.getElementById('pe-fecha').value;
+        const obs = document.getElementById('pe-obs').value.trim();
+        const actor = window.SuiteContext ? window.SuiteContext.getUserName() : 'Administración';
 
-      const pendIds = novedades.filter(n => n.empleado_id === empId && n.estado === 'pendiente' && n.tipo !== 'bono' && n.tipo !== 'hora_extra' && inRange(n.fecha, d1, d2)).map(n => n.id);
-      if (pendIds.length > 0) {
-        const { error: uErr } = await sb.from('rrhh_novedades').update({ estado: 'liquidado' }).in('id', pendIds);
-        if (uErr) { alert('Error actualizando descuentos: ' + uErr.message); return; }
+        const pendIds = novedades.filter(n => n.empleado_id === empId && n.estado === 'pendiente' && n.tipo !== 'bono' && n.tipo !== 'hora_extra' && inRange(n.fecha, d1, d2)).map(n => n.id);
+        if (pendIds.length > 0) {
+          const { error: uErr } = await sb.from('rrhh_novedades').update({ estado: 'liquidado' }).in('id', pendIds);
+          if (uErr) { alert('Error actualizando descuentos: ' + uErr.message); return; }
+        }
+
+        let cuotasCnt = 0, cuotasTot = 0;
+        const chks = Array.from(document.querySelectorAll('.pe-prest-chk:checked'));
+        for (const ch of chks) {
+          const pObj = prestamos.find(p => p.id === ch.dataset.id);
+          if (!pObj) continue;
+          const nextPag = Number(pObj.cuotas_pagadas || 0) + 1;
+          const newSaldo = Math.max(0, Math.round((Number(pObj.saldo_pendiente) - Number(pObj.monto_cuota)) * 100) / 100);
+          const newEstado = (nextPag >= Number(pObj.cuotas_totales) || newSaldo <= 0.01) ? 'saldado' : 'activo';
+          const { error: prErr } = await sb.from('rrhh_prestamos').update({ cuotas_pagadas: nextPag, saldo_pendiente: newEstado === 'saldado' ? 0 : newSaldo, estado: newEstado, updated_at: new Date().toISOString() }).eq('id', pObj.id);
+          if (prErr) { alert('Error actualizando préstamo: ' + prErr.message); return; }
+          cuotasCnt++;
+          cuotasTot += Number(pObj.monto_cuota);
+        }
+
+        const neto = Number(document.getElementById('pe-neto').value || 0);
+        const { error: pgErr } = await sb.from('rrhh_pagos').insert({
+          empleado_id: empId, fecha, periodo_desde: d1 || null, periodo_hasta: d2 || null,
+          monto_descuentos_saldados: window._peDesc || 0, cuotas_prestamos_cobradas: cuotasCnt,
+          monto_prestamos_cobrados: cuotasTot, monto_pagado_neto: neto, observaciones: obs, creado_por: actor
+        });
+        if (pgErr) { alert('Error registrando pago: ' + pgErr.message); return; }
+
+        if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', 'PAGO_EMPLEADO', 'Pago cargado', `Desc. saldados: ${fmtMoney(window._peDesc || 0)} · Cuotas préstamos: ${cuotasCnt} · Neto: ${fmtMoney(neto)}`);
+        document.getElementById('modal-pago-emp').classList.add('hidden');
+        await loadAll();
+      } finally {
+        pagoEmpEnCurso = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
-
-      let cuotasCnt = 0, cuotasTot = 0;
-      const chks = Array.from(document.querySelectorAll('.pe-prest-chk:checked'));
-      for (const ch of chks) {
-        const pObj = prestamos.find(p => p.id === ch.dataset.id);
-        if (!pObj) continue;
-        const nextPag = Number(pObj.cuotas_pagadas || 0) + 1;
-        const newSaldo = Math.max(0, Math.round((Number(pObj.saldo_pendiente) - Number(pObj.monto_cuota)) * 100) / 100);
-        const newEstado = (nextPag >= Number(pObj.cuotas_totales) || newSaldo <= 0.01) ? 'saldado' : 'activo';
-        await sb.from('rrhh_prestamos').update({ cuotas_pagadas: nextPag, saldo_pendiente: newEstado === 'saldado' ? 0 : newSaldo, estado: newEstado, updated_at: new Date().toISOString() }).eq('id', pObj.id);
-        cuotasCnt++;
-        cuotasTot += Number(pObj.monto_cuota);
-      }
-
-      const neto = Number(document.getElementById('pe-neto').value || 0);
-      await sb.from('rrhh_pagos').insert({
-        empleado_id: empId, fecha, periodo_desde: d1 || null, periodo_hasta: d2 || null,
-        monto_descuentos_saldados: window._peDesc || 0, cuotas_prestamos_cobradas: cuotasCnt,
-        monto_prestamos_cobrados: cuotasTot, monto_pagado_neto: neto, observaciones: obs, creado_por: actor
-      });
-
-      if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', 'PAGO_EMPLEADO', 'Pago cargado', `Desc. saldados: ${fmtMoney(window._peDesc || 0)} · Cuotas préstamos: ${cuotasCnt} · Neto: ${fmtMoney(neto)}`);
-      document.getElementById('modal-pago-emp').classList.add('hidden');
-      await loadAll();
     }
 
     function openPrestamoModal(preEmpId) {
@@ -983,7 +995,8 @@
     }
     async function anularBancoHora(id) {
       if (!confirm('¿Anular este registro de banco de horas?')) return;
-      await sb.from('rrhh_banco_horas').update({ estado: 'anulado' }).eq('id', id);
+      const { error } = await sb.from('rrhh_banco_horas').update({ estado: 'anulado' }).eq('id', id);
+      if (error) { alert('Error anulando banco de horas: ' + error.message); return; }
       await loadAll();
     }
 
@@ -1082,7 +1095,8 @@
     }
     async function anularNov(id) {
       if (!confirm('¿Anular esta novedad?')) return;
-      await sb.from('rrhh_novedades').update({ estado: 'anulado' }).eq('id', id);
+      const { error } = await sb.from('rrhh_novedades').update({ estado: 'anulado' }).eq('id', id);
+      if (error) { alert('Error anulando novedad: ' + error.message); return; }
       await loadAll();
     }
 

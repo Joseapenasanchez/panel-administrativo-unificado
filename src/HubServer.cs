@@ -171,6 +171,7 @@ namespace PanelAdministrativoUnificado
                         path = Uri.UnescapeDataString(path);
 
                         int contentLength = 0;
+                        string reqOrigin = "";
                         for (int i = 1; i < lines.Length; i++)
                         {
                             int colon = lines[i].IndexOf(':');
@@ -180,6 +181,8 @@ namespace PanelAdministrativoUnificado
                                 string v = lines[i].Substring(colon + 1).Trim();
                                 if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
                                     int.TryParse(v, out contentLength);
+                                else if (k.Equals("Origin", StringComparison.OrdinalIgnoreCase))
+                                    reqOrigin = v;
                             }
                         }
 
@@ -199,14 +202,14 @@ namespace PanelAdministrativoUnificado
 
                         if (method == "OPTIONS")
                         {
-                            StaticModuleServer.SendResponse(ns, 204, "No Content", "text/plain", new byte[0]);
+                            StaticModuleServer.SendResponse(ns, 204, "No Content", "text/plain", new byte[0], reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/auth-session")
                         {
                             InternalAuthUser u = CurrentUser;
-                            SendJson(ns, 200, new { ok = true, loggedIn = u != null, user = u });
+                            SendJson(ns, 200, new { ok = true, loggedIn = u != null, user = u }, reqOrigin);
                             return;
                         }
 
@@ -245,31 +248,31 @@ namespace PanelAdministrativoUnificado
                                     catch { }
                                 }
                                 if (_onAuthChanged != null) _onAuthChanged(u);
-                                SendJson(ns, 200, new { ok = true, user = u });
+                                SendJson(ns, 200, new { ok = true, user = u }, reqOrigin);
                                 return;
                             }
-                            SendJson(ns, 400, new { ok = false, error = "Datos inválidos" });
+                            SendJson(ns, 400, new { ok = false, error = "Datos inválidos" }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/auth-logout" && method == "POST")
                         {
                             Logout();
-                            SendJson(ns, 200, new { ok = true });
+                            SendJson(ns, 200, new { ok = true }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/show-window" && method == "POST")
                         {
                             if (_onShowWindow != null) _onShowWindow();
-                            SendJson(ns, 200, new { ok = true });
+                            SendJson(ns, 200, new { ok = true }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/info")
                         {
                             object info = _getSuiteInfo != null ? _getSuiteInfo() : new { ok = true };
-                            SendJson(ns, 200, info);
+                            SendJson(ns, 200, info, reqOrigin);
                             return;
                         }
 
@@ -282,42 +285,42 @@ namespace PanelAdministrativoUnificado
                                 ? Convert.ToString(payload["id"])
                                 : "hub";
                             if (_onOpenModule != null) _onOpenModule(id);
-                            SendJson(ns, 200, new { ok = true, module = id });
+                            SendJson(ns, 200, new { ok = true, module = id }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/check-alerts" && method == "POST")
                         {
                             string msg = _onCheckMayoristasAlerts != null ? _onCheckMayoristasAlerts() : "No disponible";
-                            SendJson(ns, 200, new { ok = true, message = msg });
+                            SendJson(ns, 200, new { ok = true, message = msg }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/run-backup" && method == "POST")
                         {
                             string msg = _onRunMayoristasBackup != null ? _onRunMayoristasBackup() : "No disponible";
-                            SendJson(ns, 200, new { ok = true, message = msg });
+                            SendJson(ns, 200, new { ok = true, message = msg }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/open-backups" && method == "POST")
                         {
                             if (_onOpenMayoristasBackups != null) _onOpenMayoristasBackups();
-                            SendJson(ns, 200, new { ok = true });
+                            SendJson(ns, 200, new { ok = true }, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/check-update")
                         {
                             UpdateCheckResult u = _onCheckUpdate != null ? _onCheckUpdate() : new UpdateCheckResult { ok = false, message = "No configurado" };
-                            SendJson(ns, 200, u);
+                            SendJson(ns, 200, u, reqOrigin);
                             return;
                         }
 
                         if (path == "/api/suite/apply-update" && method == "POST")
                         {
                             string msg = _onApplyUpdate != null ? _onApplyUpdate() : "No disponible";
-                            SendJson(ns, 200, new { ok = true, message = msg });
+                            SendJson(ns, 200, new { ok = true, message = msg }, reqOrigin);
                             return;
                         }
 
@@ -330,17 +333,17 @@ namespace PanelAdministrativoUnificado
                             full = Path.Combine(_hubDir, "index.html");
                         }
                         byte[] bytes = File.ReadAllBytes(full);
-                        StaticModuleServer.SendResponse(ns, 200, "OK", StaticModuleServer.GetMimeType(full), bytes);
+                        StaticModuleServer.SendResponse(ns, 200, "OK", StaticModuleServer.GetMimeType(full), bytes, reqOrigin);
                     }
                 }
                 catch { }
             }
         }
 
-        private void SendJson(NetworkStream ns, int status, object payload)
+        private void SendJson(NetworkStream ns, int status, object payload, string reqOrigin = null)
         {
             byte[] data = Encoding.UTF8.GetBytes(_json.Serialize(payload));
-            StaticModuleServer.SendResponse(ns, status, status == 200 ? "OK" : "Error", "application/json; charset=utf-8", data);
+            StaticModuleServer.SendResponse(ns, status, status == 200 ? "OK" : "Error", "application/json; charset=utf-8", data, reqOrigin);
         }
     }
 }

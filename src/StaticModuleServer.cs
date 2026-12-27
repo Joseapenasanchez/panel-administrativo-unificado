@@ -97,16 +97,28 @@ namespace PanelAdministrativoUnificado
                         string path = qIdx >= 0 ? rawUrl.Substring(0, qIdx) : rawUrl;
                         path = Uri.UnescapeDataString(path);
 
+                        string reqOrigin = "";
+                        for (int i = 1; i < lines.Length; i++)
+                        {
+                            int colon = lines[i].IndexOf(':');
+                            if (colon > 0)
+                            {
+                                string k = lines[i].Substring(0, colon).Trim();
+                                if (k.Equals("Origin", StringComparison.OrdinalIgnoreCase))
+                                    reqOrigin = lines[i].Substring(colon + 1).Trim();
+                            }
+                        }
+
                         if (method == "OPTIONS")
                         {
-                            SendResponse(ns, 204, "No Content", "text/plain", new byte[0]);
+                            SendResponse(ns, 204, "No Content", "text/plain", new byte[0], reqOrigin);
                             return;
                         }
 
                         if (path == "/__health")
                         {
                             byte[] ok = Encoding.UTF8.GetBytes("{\"ok\":true,\"module\":\"" + _moduleId + "\",\"port\":" + _port + "}");
-                            SendResponse(ns, 200, "OK", "application/json; charset=utf-8", ok);
+                            SendResponse(ns, 200, "OK", "application/json; charset=utf-8", ok, reqOrigin);
                             return;
                         }
 
@@ -117,7 +129,7 @@ namespace PanelAdministrativoUnificado
 
                         if (!fullPath.StartsWith(_webDir, StringComparison.OrdinalIgnoreCase))
                         {
-                            SendResponse(ns, 403, "Forbidden", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Forbidden"));
+                            SendResponse(ns, 403, "Forbidden", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Forbidden"), reqOrigin);
                             return;
                         }
 
@@ -136,12 +148,12 @@ namespace PanelAdministrativoUnificado
 
                         if (!File.Exists(fullPath))
                         {
-                            SendResponse(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Not Found"));
+                            SendResponse(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Not Found"), reqOrigin);
                             return;
                         }
 
                         byte[] fileBytes = File.ReadAllBytes(fullPath);
-                        SendResponse(ns, 200, "OK", GetMimeType(fullPath), fileBytes);
+                        SendResponse(ns, 200, "OK", GetMimeType(fullPath), fileBytes, reqOrigin);
                     }
                 }
                 catch { }
@@ -167,15 +179,30 @@ namespace PanelAdministrativoUnificado
             }
         }
 
-        public static void SendResponse(NetworkStream ns, int code, string reason, string contentType, byte[] body)
+        public static bool IsAllowedLocalOrigin(string origin)
+        {
+            if (string.IsNullOrWhiteSpace(origin)) return false;
+            string o = origin.Trim();
+            return o.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase)
+                || o.StartsWith("http://localhost:", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o, "http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o, "http://localhost", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void SendResponse(NetworkStream ns, int code, string reason, string contentType, byte[] body, string requestOrigin = null)
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat("HTTP/1.1 {0} {1}\r\n", code, reason);
             sb.AppendFormat("Content-Type: {0}\r\n", contentType);
             sb.AppendFormat("Content-Length: {0}\r\n", body.Length);
-            sb.Append("Access-Control-Allow-Origin: *\r\n");
+            if (IsAllowedLocalOrigin(requestOrigin))
+            {
+                sb.AppendFormat("Access-Control-Allow-Origin: {0}\r\n", requestOrigin.Trim());
+                sb.Append("Vary: Origin\r\n");
+            }
             sb.Append("Access-Control-Allow-Headers: Content-Type\r\n");
             sb.Append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
+            sb.Append("X-Content-Type-Options: nosniff\r\n");
             sb.Append("Cache-Control: no-store, no-cache, must-revalidate\r\n");
             sb.Append("Pragma: no-cache\r\n");
             sb.Append("Connection: close\r\n\r\n");

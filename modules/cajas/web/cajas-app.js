@@ -87,6 +87,9 @@
       }
       const params = new URLSearchParams(window.location.search || '');
       this.vista = (params.get('vista') || 'arqueos').toLowerCase();
+      if (window.SuiteContext && typeof window.SuiteContext.applyReadOnlyGuard === 'function') {
+        try { await window.SuiteContext.applyReadOnlyGuard(this.vista === 'sistema-ventas' ? 'sistema-ventas' : 'cajas'); } catch (e) {}
+      }
       this.applyVistaChrome();
       await this.reload();
       this.nav(this.vista === 'sistema-ventas' ? 'articulos' : 'cajas');
@@ -741,7 +744,7 @@
             <div class="flex flex-wrap items-center gap-2">
               ${this.renderArqueoBadge(c)}
               <button type="button" onclick="CajasApp.openA4ForCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 font-semibold cursor-pointer">Hoja A4</button>
-              <button type="button" onclick="CajasApp.printThermalCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Comandera</button>
+              <button type="button" onclick="CajasApp.printThermalCierre('${this.esc(c.id)}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Ticket térmico</button>
             </div>
           </div>
 
@@ -1058,7 +1061,7 @@
       if (!c) return;
       await this.api('/api/print', this.buildCierrePrintPayload(c, 'THERMAL'));
       await this.reload();
-      this.toast('Cierre enviado a comandera');
+      this.toast('Cierre enviado a impresora térmica');
     },
 
     openA4ForCierre(cierreId) {
@@ -2101,14 +2104,6 @@
                     </div>
                     <button data-edit-only="true" onclick="CajasApp.openUserModal('${this.esc(u.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold cursor-pointer">Editar</button>
                   </div>
-                  ${isSup ? `
-                    <div class="bg-slate-50 rounded-xl p-3 text-center space-y-2 border border-slate-200">
-                      ${u.llaveroCodigo ? `<svg class="barcode-svg mx-auto" data-code="${this.esc(u.llaveroCodigo)}"></svg>` : `<div class="text-xs text-slate-500 py-1">Sin código asignado</div>`}
-                      <div class="flex justify-center gap-2">
-                        ${u.llaveroCodigo ? `<button onclick="CajasApp.printKeychainThermal('${this.esc(u.id)}')" class="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">Imprimir credencial</button>` : ''}
-                        <button data-edit-only="true" onclick="CajasApp.regenerarLlavero('${this.esc(u.id)}', false)" class="px-3 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold cursor-pointer">Regenerar</button>
-                      </div>
-                    </div>` : ''}
                 </div>`;
             }).join('')}
           </div>
@@ -2390,20 +2385,6 @@
       };
     },
 
-    async regenerarLlavero(id, revocar) {
-      await this.api('/api/usuarios/regenerar-llavero', { id, revocar });
-      await this.reload();
-      this.render();
-    },
-
-    async printKeychainThermal(id) {
-      const u = (this.db.usuarios || []).find(x => x.id === id);
-      if (!u || !u.llaveroCodigo) return;
-      await this.api('/api/print', { empresa: 'MIGNANI — CREDENCIAL ENCARGADO', banner: u.rol, titulo: u.nombre, barcode: u.llaveroCodigo });
-      await this.reload();
-      this.toast('Credencial enviada a impresora');
-    },
-
     openPrinterConfigModal() {
       const pc = this.pcSettings || {};
       const printers = this.printers || ['SIMULADOR_VIRTUAL'];
@@ -2424,7 +2405,7 @@
               ${realPrinters.map(p => `<option value="${this.esc(p)}" ${pc.printerA4Name === p ? 'selected' : ''}>${this.esc(p)}</option>`).join('')}
             </select>
           </div>
-          <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="escPosCut" ${pc.escPosCut !== false ? 'checked' : ''} /> Corte automático de papel en comandera</label>
+          <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="escPosCut" ${pc.escPosCut !== false ? 'checked' : ''} /> Corte automático de papel</label>
           <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar impresoras</button>
         </form>`, 'max-w-md');
 
@@ -2444,70 +2425,6 @@
 
     openVirtualPrinterDrawer() {
       this.toast('Los comprobantes se envían directamente a la impresora configurada.');
-      return;
-      const dr = document.getElementById('adm-printer-drawer');
-      const list = (this.db && this.db.impresiones) || [];
-      document.getElementById('adm-drawer-printer-status').textContent = `Térmica: ${(this.pcSettings && this.pcSettings.printerName === 'SIMULADOR_VIRTUAL') ? 'Vista previa en pantalla' : ((this.pcSettings && this.pcSettings.printerName) || 'Comandera')}`;
-      document.getElementById('adm-printer-drawer-list').innerHTML = list.length === 0
-        ? `<div class="text-center text-xs text-slate-400 py-14">Sin impresiones recientes</div>`
-        : list.map(entry => {
-            const t = entry.ticket || {};
-            if (t.format === 'GONDOLA_LABELS' && Array.isArray(t.labels)) {
-              return t.labels.map(lbl => {
-                const esPromo = !!lbl.esPromo || !!lbl.promoCondicion || !!lbl.promoTexto;
-                if (esPromo) {
-                  return `
-                    <div class="bg-white text-slate-950 border-[3px] border-slate-950 p-1 shadow">
-                      <div class="border border-slate-950 flex flex-col justify-between">
-                        <div class="bg-slate-950 text-white px-2.5 py-1.5 flex items-center justify-between">
-                          <span class="text-xs font-extrabold uppercase tracking-wider">${this.esc(lbl.promoTitulo || 'OFERTA')}</span>
-                          <span class="text-[9.5px] font-bold uppercase text-slate-300">MIGNANI</span>
-                        </div>
-                        <div class="px-3 py-2.5 text-center space-y-1.5">
-                          <div class="font-extrabold text-sm uppercase leading-tight">${this.esc(lbl.nombre)}</div>
-                          ${(lbl.promoCondicion || lbl.promoTexto) ? `<div class="bg-slate-100 border border-slate-900 py-1 px-2 text-[11px] font-extrabold uppercase">${this.esc(lbl.promoCondicion || lbl.promoTexto)}</div>` : ''}
-                          <div class="text-3xl font-extrabold tracking-tight tabular-nums">${this.esc(lbl.promoDestacado || (this.fmtMoney(lbl.precio) + ' /' + (lbl.unidad || 'UN')))}</div>
-                          ${lbl.precioNormal > 0 ? `<div class="text-[10.5px] text-slate-700 font-semibold">Precio regular: <b class="tabular-nums">${this.fmtMoney(lbl.precioNormal)} /${this.esc(lbl.unidad || 'UN')}</b></div>` : ''}
-                        </div>
-                        <div class="px-3 pb-1.5 text-center">
-                          <div>${this.renderOfflineBarcodeSvg(lbl.codigoBarras || lbl.codigoInterno, 18, false)}</div>
-                          <div class="text-[9px] font-bold text-slate-600 flex justify-between pt-1 mt-1 border-t border-slate-300 tabular-nums">
-                            <span>COD: ${this.esc(lbl.codigoInterno)}</span>
-                            <span>${this.esc(lbl.fecha || '')}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>`;
-                }
-                return `
-                  <div class="bg-white text-slate-950 border-2 border-slate-950 overflow-hidden shadow">
-                    <div class="bg-slate-950 text-white text-center font-bold py-1.5 px-2 text-xs uppercase tracking-wider">MIGNANI — CARNES PREMIADAS</div>
-                    <div class="p-3 text-center space-y-1.5">
-                      <div class="font-bold text-sm uppercase leading-tight">${this.esc(lbl.nombre)}</div>
-                      <div class="text-3xl font-bold tracking-tight tabular-nums">${this.esc(this.fmtMoney(lbl.precio) + ' /' + (lbl.unidad || 'UN'))}</div>
-                      <div>${this.renderOfflineBarcodeSvg(lbl.codigoBarras || lbl.codigoInterno, 22, false)}</div>
-                      <div class="text-[9.5px] font-bold text-slate-600 flex justify-between pt-1 border-t border-slate-300 tabular-nums">
-                        <span>COD: ${this.esc(lbl.codigoInterno)}</span>
-                        <span>${this.esc(lbl.fecha || '')}</span>
-                      </div>
-                    </div>
-                  </div>`;
-              }).join('');
-            }
-            return `
-              <div class="thermal-paper text-slate-900 p-3.5 text-[11px] leading-snug space-y-1.5">
-                <img src="logo-crop.png" alt="Logo" style="height:36px; max-width:130px; width:auto; object-fit:contain; display:block; margin:0 auto 4px;" />
-                <div class="text-center font-bold text-xs uppercase">${this.esc(t.empresa || 'MIGNANI')}</div>
-                <div class="bg-slate-950 text-white text-center font-bold py-1 px-1 text-[10.5px] uppercase">${this.esc(t.banner || 'COMPROBANTE')}</div>
-                ${t.titulo ? `<div class="text-center font-bold text-xs pt-1">${this.esc(t.titulo)}</div>` : ''}
-                ${(t.metaLines && t.metaLines.length) ? `<div class="border-t border-b border-slate-400 py-1 space-y-0.5 text-[10px]">${t.metaLines.map(l => `<div>${this.esc(l)}</div>`).join('')}</div>` : ''}
-                ${(t.sections || []).map(sec => `<div class="border-b border-dashed border-slate-400 pb-1 space-y-0.5"><div class="font-bold text-[10px] uppercase">${this.esc(sec.title)}</div>${(sec.lines || []).map(ln => `<div class="text-[9.8px]">${this.esc(ln)}</div>`).join('')}</div>`).join('')}
-                ${(t.totals || []).map(tot => `<div class="flex justify-between ${tot.highlight ? 'text-xs font-bold pt-1 border-t border-slate-900' : 'text-[10px] font-semibold'}"><span>${this.esc(tot.label)}</span><span>${this.esc(tot.value)}</span></div>`).join('')}
-                ${t.barcode ? `<div class="pt-1 text-center">${this.renderOfflineBarcodeSvg(t.barcode, 28, true)}</div>` : ''}
-                ${t.footer ? `<div class="text-center text-[9.5px] text-slate-600 pt-0.5">${this.esc(t.footer)}</div>` : ''}
-              </div>`;
-          }).join('');
-      dr.classList.remove('hidden');
     },
 
     renderOfflineBarcodeSvg(text, height = 36, showLabel = true) {

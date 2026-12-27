@@ -134,7 +134,8 @@ namespace PanelAdministrativoUnificado
         private static SucursalMainForm _form;
         private static NotifyIcon _tray;
         private static AutoUpdater _updater;
-        private static string _appVersion = "2.5.1";
+        private static System.Threading.Timer _updateTimer;
+        private static string _appVersion = "3.2.0";
         private static string _githubRepo = "Joseapenasanchez/panel-administrativo-unificado";
 
         [STAThread]
@@ -220,15 +221,7 @@ namespace PanelAdministrativoUnificado
 
         private static void ScheduleSucursalUpdateCheck()
         {
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    Thread.Sleep(3500);
-                    CheckSucursalUpdates(false);
-                }
-                catch { }
-            });
+            _updateTimer = new System.Threading.Timer(_ => CheckSucursalUpdates(false), null, 3500, 30 * 60 * 1000);
         }
 
         private static void CheckSucursalUpdates(bool showUpToDateDialog)
@@ -241,43 +234,35 @@ namespace PanelAdministrativoUnificado
                     var res = _updater.CheckForUpdates();
                     if (res != null && res.updateAvailable)
                     {
-                        Action prompt = () =>
+                        ShowBalloon("Actualizando Sistema Interpases", "Descargando e instalando v" + res.latestVersion + "...", ToolTipIcon.Info);
+                        _updater.DownloadAndInstallUpdate(() =>
                         {
-                            var dr = MessageBox.Show(
-                                _form != null && _form.Visible ? (IWin32Window)_form : null,
-                                "Hay una nueva actualización disponible de Sistema Interpases (v" + res.latestVersion + ").\n\n"
-                                + "Versión actual: v" + res.currentVersion + "\n"
-                                + "¿Desea descargar e instalar la actualización de Sistema Interpases ahora?",
-                                "Actualización disponible — Sistema Interpases",
-                                MessageBoxButtons.YesNo,
-                                MessageBoxIcon.Information);
-                            if (dr == DialogResult.Yes)
+                            try
                             {
-                                ShowBalloon("Actualizando Sistema Interpases", "Descargando v" + res.latestVersion + "...", ToolTipIcon.Info);
-                                ThreadPool.QueueUserWorkItem(__ =>
+                                if (_updateTimer != null) { _updateTimer.Dispose(); _updateTimer = null; }
+                                if (_svc != null) _svc.Stop();
+                                if (_tray != null) _tray.Visible = false;
+                                if (_form != null && _form.IsHandleCreated)
                                 {
-                                    _updater.DownloadAndInstallUpdate(() =>
+                                    _form.BeginInvoke((Action)(() =>
                                     {
-                                        try
-                                        {
-                                            if (_svc != null) _svc.Stop();
-                                            if (_tray != null) _tray.Visible = false;
-                                            if (_form != null) _form.BeginInvoke((Action)(() => { _form.ForceExit(); Application.Exit(); }));
-                                            else Application.Exit();
-                                        }
-                                        catch { Environment.Exit(0); }
-                                    });
-                                });
+                                        try { _form.ForceExit(); } catch { }
+                                        Application.Exit();
+                                    }));
+                                }
+                                else
+                                {
+                                    Environment.Exit(0);
+                                }
                             }
-                        };
-                        if (_form != null && _form.IsHandleCreated) _form.BeginInvoke(prompt);
-                        else prompt();
+                            catch { Environment.Exit(0); }
+                        });
                     }
                     else if (showUpToDateDialog)
                     {
                         Action info = () => MessageBox.Show(
-                            res != null ? res.message : "Interpases Sucursal está actualizado.",
-                            "Actualizaciones — Interpases Sucursal",
+                            res != null ? res.message : "Sistema Interpases está actualizado.",
+                            "Actualizaciones — Sistema Interpases",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Information);
                         if (_form != null && _form.IsHandleCreated) _form.BeginInvoke(info);

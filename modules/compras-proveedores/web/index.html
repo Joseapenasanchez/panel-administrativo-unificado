@@ -924,7 +924,7 @@
       if (!file) return;
       pendingCompraFile = file;
       const st = document.getElementById('scan-inv-status');
-      st.textContent = 'Leyendo comprobante con IA y preparando adjunto...';
+      st.textContent = 'Procesando datos del comprobante y preparando adjunto...';
       try {
         if (window.SuiteAI) {
           const d = await window.SuiteAI.scanInvoice(file);
@@ -939,7 +939,7 @@
             const found = proveedores.find(p => p.nombre.toLowerCase().includes(q) || q.includes(p.nombre.toLowerCase()));
             if (found) document.getElementById('c-prov').value = found.id;
           }
-          st.textContent = `✓ Comprobante leído y archivo adjunto listo (${file.name || 'imagen'}). Verifique y guarde.`;
+          st.textContent = `Comprobante leído y archivo adjunto listo (${file.name || 'imagen'}). Verifique y guarde.`;
         } else {
           st.textContent = `Archivo adjunto listo (${file.name || 'imagen'}).`;
         }

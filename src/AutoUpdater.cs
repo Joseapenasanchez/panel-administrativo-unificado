@@ -48,7 +48,9 @@ namespace PanelAdministrativoUnificado
                 : expectedAssetName.Trim();
             _tempFolderName = _expectedAssetName.IndexOf("Sucursal", StringComparison.OrdinalIgnoreCase) >= 0
                 ? "InterpasesSucursalUpdate"
-                : "PanelAdminUpdate";
+                : (_expectedAssetName.IndexOf("Ventas", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? "SistemaVentasUpdate"
+                    : "PanelAdminUpdate");
         }
 
         public UpdateCheckResult CheckForUpdates()

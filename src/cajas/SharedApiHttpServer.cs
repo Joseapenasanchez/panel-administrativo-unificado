@@ -100,9 +100,12 @@ namespace SistemaVentasPos
                     int qIdx = rawUrl.IndexOf('?');
                     if (qIdx >= 0) path = rawUrl.Substring(0, qIdx);
 
+                    string reqOrigin = "";
+                    if (headers.ContainsKey("Origin")) reqOrigin = headers["Origin"];
+
                     if (method == "OPTIONS")
                     {
-                        WriteResponse(ns, "204 No Content", "text/plain", new byte[0]);
+                        WriteResponse(ns, "204 No Content", "text/plain", new byte[0], reqOrigin);
                         return;
                     }
 
@@ -118,11 +121,11 @@ namespace SistemaVentasPos
 
                         object apiResp = DispatchApi(method, path.ToLowerInvariant(), payload);
                         byte[] respBytes = Encoding.UTF8.GetBytes(_json.Serialize(apiResp));
-                        WriteResponse(ns, "200 OK", "application/json; charset=utf-8", respBytes);
+                        WriteResponse(ns, "200 OK", "application/json; charset=utf-8", respBytes, reqOrigin);
                         return;
                     }
 
-                    ServeStaticFile(ns, path);
+                    ServeStaticFile(ns, path, reqOrigin);
                 }
                 catch { }
             }
@@ -183,7 +186,7 @@ namespace SistemaVentasPos
             return true;
         }
 
-        private void ServeStaticFile(NetworkStream ns, string urlPath)
+        private void ServeStaticFile(NetworkStream ns, string urlPath, string reqOrigin)
         {
             string rel = Uri.UnescapeDataString(urlPath ?? "/").TrimStart('/');
             if (string.IsNullOrEmpty(rel)) rel = "index.html";
@@ -193,7 +196,7 @@ namespace SistemaVentasPos
             if (!full.StartsWith(_webRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
             {
                 byte[] nf = Encoding.UTF8.GetBytes("404 Not Found");
-                WriteResponse(ns, "404 Not Found", "text/plain; charset=utf-8", nf);
+                WriteResponse(ns, "404 Not Found", "text/plain; charset=utf-8", nf, reqOrigin);
                 return;
             }
 
@@ -208,18 +211,33 @@ namespace SistemaVentasPos
             else if (ext == ".ico") mime = "image/x-icon";
 
             byte[] bytes = File.ReadAllBytes(full);
-            WriteResponse(ns, "200 OK", mime, bytes);
+            WriteResponse(ns, "200 OK", mime, bytes, reqOrigin);
         }
 
-        private void WriteResponse(NetworkStream ns, string status, string contentType, byte[] body)
+        private static bool IsAllowedLocalOrigin(string origin)
+        {
+            if (string.IsNullOrWhiteSpace(origin)) return false;
+            string o = origin.Trim();
+            return o.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase)
+                || o.StartsWith("http://localhost:", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o, "http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o, "http://localhost", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void WriteResponse(NetworkStream ns, string status, string contentType, byte[] body, string reqOrigin)
         {
             StringBuilder sb = new StringBuilder();
             sb.Append("HTTP/1.1 ").Append(status).Append("\r\n");
             sb.Append("Content-Type: ").Append(contentType).Append("\r\n");
             sb.Append("Content-Length: ").Append(body.Length).Append("\r\n");
-            sb.Append("Access-Control-Allow-Origin: *\r\n");
+            if (IsAllowedLocalOrigin(reqOrigin))
+            {
+                sb.Append("Access-Control-Allow-Origin: ").Append(reqOrigin.Trim()).Append("\r\n");
+                sb.Append("Vary: Origin\r\n");
+            }
             sb.Append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");
             sb.Append("Access-Control-Allow-Headers: Content-Type\r\n");
+            sb.Append("X-Content-Type-Options: nosniff\r\n");
             sb.Append("Cache-Control: no-store, no-cache, must-revalidate\r\n");
             sb.Append("Connection: close\r\n\r\n");
 
@@ -227,6 +245,53 @@ namespace SistemaVentasPos
             ns.Write(hdr, 0, hdr.Length);
             if (body.Length > 0) ns.Write(body, 0, body.Length);
             ns.Flush();
+        }
+
+        private string ReadInstalledAppVersion()
+        {
+            try
+            {
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                string posCfg = Path.Combine(baseDir, "pos-config.json");
+                if (File.Exists(posCfg))
+                {
+                    var d = _json.Deserialize<Dictionary<string, object>>(File.ReadAllText(posCfg, Encoding.UTF8));
+                    if (d != null && d.ContainsKey("version") && d["version"] != null) return Convert.ToString(d["version"]).Trim();
+                }
+                string modCfg = Path.Combine(baseDir, "modules.json");
+                if (File.Exists(modCfg))
+                {
+                    var d = _json.Deserialize<Dictionary<string, object>>(File.ReadAllText(modCfg, Encoding.UTF8));
+                    if (d != null && d.ContainsKey("version") && d["version"] != null) return Convert.ToString(d["version"]).Trim();
+                }
+            }
+            catch { }
+            return "3.2.0";
+        }
+
+        private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
+        {
+            if (snap == null) return new Dictionary<string, object>();
+            var copy = new Dictionary<string, object>();
+            foreach (var kv in snap)
+            {
+                if (string.Equals(kv.Key, "usuarios", StringComparison.OrdinalIgnoreCase) && kv.Value is IEnumerable && !(kv.Value is string))
+                {
+                    var safeUsers = new List<object>();
+                    foreach (object uo in (IEnumerable)kv.Value)
+                    {
+                        var u = uo as Dictionary<string, object>;
+                        if (u == null) continue;
+                        safeUsers.Add(CloneWithoutPin(u));
+                    }
+                    copy[kv.Key] = safeUsers;
+                }
+                else
+                {
+                    copy[kv.Key] = kv.Value;
+                }
+            }
+            return copy;
         }
 
         // ==================== API ROUTER ====================
@@ -247,6 +312,7 @@ namespace SistemaVentasPos
                     r["ok"] = true;
                     r["revision"] = snap.ContainsKey("revision") ? snap["revision"] : 1;
                     r["updatedAt"] = snap.ContainsKey("updatedAt") ? snap["updatedAt"] : "";
+                    r["appVersion"] = ReadInstalledAppVersion();
                     r["arcaConfigurada"] = arcaConfPing;
                     r["arcaOnline"] = arcaConfPing && IsArcaOnline(rsPing ?? arcaCfgPing);
                     r["arcaColaPendientes"] = pendArca;
@@ -264,7 +330,8 @@ namespace SistemaVentasPos
                     var rsBoot = SharedLocalDatabase.GetRazonSocialForSucursal(snap, defSucBoot);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
-                    r["db"] = snap;
+                    r["appVersion"] = ReadInstalledAppVersion();
+                    r["db"] = SanitizeSnapshotForClient(snap);
                     r["pcSettings"] = pcBoot;
                     r["printers"] = ThermalPrinterEngine.GetInstalledPrinters();
                     r["arcaConfigurada"] = arcaConfBoot;
@@ -357,7 +424,7 @@ namespace SistemaVentasPos
                     var rSync = new Dictionary<string, object>();
                     rSync["ok"] = true;
                     rSync["synced"] = ok;
-                    rSync["db"] = _db.ReadDbSnapshot();
+                    rSync["db"] = SanitizeSnapshotForClient(_db.ReadDbSnapshot());
                     return rSync;
                 }
                 if (path == "/api/demo/reset") return _db.ResetDemoTransactions(SharedLocalDatabase.Bool(body, "keepPrices", true));
@@ -382,39 +449,39 @@ namespace SistemaVentasPos
         private Dictionary<string, object> ApiLogin(Dictionary<string, object> body)
         {
             string userIdOrName = SharedLocalDatabase.Str(body, "user", "").Trim();
-            string pinOrBarcode = SharedLocalDatabase.Str(body, "secret", "").Trim();
+            string pinOrSecret = SharedLocalDatabase.Str(body, "secret", "").Trim();
             var snap = _db.ReadDbSnapshot();
             var users = SharedLocalDatabase.GetObjList(snap, "usuarios");
 
-            foreach (object o in users)
+            if (!string.IsNullOrEmpty(userIdOrName) && !string.IsNullOrEmpty(pinOrSecret))
             {
-                var u = o as Dictionary<string, object>;
-                if (u == null || !SharedLocalDatabase.Bool(u, "activo", true)) continue;
-
-                string uid = SharedLocalDatabase.Str(u, "id", "");
-                string uname = SharedLocalDatabase.Str(u, "username", "");
-                string pin = SharedLocalDatabase.Str(u, "pin", "");
-                string llavero = SharedLocalDatabase.Str(u, "llaveroCodigo", "");
-
-                // Permite login directo por escaneo de llavero o por selección + PIN
-                bool matchByBarcode = !string.IsNullOrEmpty(llavero) && string.Equals(llavero, pinOrBarcode, StringComparison.OrdinalIgnoreCase);
-                bool matchUser = string.Equals(uid, userIdOrName, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(uname, userIdOrName, StringComparison.OrdinalIgnoreCase);
-
-                if (matchByBarcode || (matchUser && pin == pinOrBarcode))
+                foreach (object o in users)
                 {
-                    var safeUser = CloneWithoutPin(u);
-                    var r = new Dictionary<string, object>();
-                    r["ok"] = true;
-                    r["user"] = safeUser;
-                    return r;
+                    var u = o as Dictionary<string, object>;
+                    if (u == null || !SharedLocalDatabase.Bool(u, "activo", true)) continue;
+
+                    string uid = SharedLocalDatabase.Str(u, "id", "");
+                    string uname = SharedLocalDatabase.Str(u, "username", "");
+                    string pin = SharedLocalDatabase.Str(u, "pin", "");
+
+                    bool matchUser = string.Equals(uid, userIdOrName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(uname, userIdOrName, StringComparison.OrdinalIgnoreCase);
+
+                    if (matchUser && !string.IsNullOrEmpty(pin) && pin == pinOrSecret)
+                    {
+                        var safeUser = CloneWithoutPin(u);
+                        var r = new Dictionary<string, object>();
+                        r["ok"] = true;
+                        r["user"] = safeUser;
+                        return r;
+                    }
                 }
             }
 
             // Autenticación unificada contra sistema_usuarios del Panel Administrativo Unificado
-            if (_cloudSync != null && !string.IsNullOrEmpty(userIdOrName) && !string.IsNullOrEmpty(pinOrBarcode))
+            if (_cloudSync != null && !string.IsNullOrEmpty(userIdOrName) && !string.IsNullOrEmpty(pinOrSecret))
             {
-                var cloudUser = _cloudSync.TryAuthenticateInternalUser(userIdOrName, pinOrBarcode);
+                var cloudUser = _cloudSync.TryAuthenticateInternalUser(userIdOrName, pinOrSecret);
                 if (cloudUser != null)
                 {
                     var rCloud = new Dictionary<string, object>();
@@ -434,7 +501,7 @@ namespace SistemaVentasPos
             string cajero = SharedLocalDatabase.Str(body, "cajero", "Cajero");
             string sucursal = SharedLocalDatabase.Str(body, "sucursalNombre", "");
 
-            if (string.IsNullOrEmpty(secret)) return ErrorResp("Ingrese clave o escanee el llavero de supervisor.");
+            if (string.IsNullOrEmpty(secret)) return ErrorResp("Ingrese clave o PIN de supervisor.");
 
             return _db.Mutate(db =>
             {
@@ -447,15 +514,8 @@ namespace SistemaVentasPos
                     if (rol != "ADMIN" && rol != "SUPERVISOR") continue;
 
                     string pin = SharedLocalDatabase.Str(u, "pin", "");
-                    string llavero = SharedLocalDatabase.Str(u, "llaveroCodigo", "");
 
-                    string metodo = null;
-                    if (!string.IsNullOrEmpty(llavero) && string.Equals(llavero, secret, StringComparison.OrdinalIgnoreCase))
-                        metodo = "LLAVERO_BARRAS";
-                    else if (!string.IsNullOrEmpty(pin) && pin == secret)
-                        metodo = "CLAVE_PIN";
-
-                    if (metodo != null)
+                    if (!string.IsNullOrEmpty(pin) && pin == secret)
                     {
                         string supNom = SharedLocalDatabase.Str(u, "nombre", "");
                         SharedLocalDatabase.AddAudit(
@@ -463,11 +523,11 @@ namespace SistemaVentasPos
                             supNom,
                             "AUTORIZACION_SUPERVISOR",
                             "POS Caja",
-                            string.Format("[{0}] Autorizó: {1} (Solicitó: {2} · {3})", metodo == "LLAVERO_BARRAS" ? "LLAVERO" : "PIN", motivo, cajero, sucursal),
+                            string.Format("[PIN] Autorizó: {0} (Solicitó: {1} · {2})", motivo, cajero, sucursal),
                             null);
 
                         var supInfo = CloneWithoutPin(u);
-                        supInfo["metodo"] = metodo;
+                        supInfo["metodo"] = "CLAVE_PIN";
                         var r = new Dictionary<string, object>();
                         r["ok"] = true;
                         r["supervisor"] = supInfo;
@@ -475,7 +535,7 @@ namespace SistemaVentasPos
                     }
                 }
 
-                // Permitir también usuario:clave o clave de admin del Panel Unificado (ej. "admin:admin123" o usuario "admin")
+                // Permitir también usuario:clave o clave de admin del Panel Unificado
                 if (_cloudSync != null)
                 {
                     string tryUser = SharedLocalDatabase.Str(body, "username", "admin");
@@ -500,8 +560,8 @@ namespace SistemaVentasPos
                     }
                 }
 
-                SharedLocalDatabase.AddAudit(db, cajero, "AUTORIZACION_RECHAZADA", "POS Caja", "Clave/llavero inválido para: " + motivo, null);
-                return ErrorResp("Clave o código de llavero inválido (o sin rol de Supervisor).");
+                SharedLocalDatabase.AddAudit(db, cajero, "AUTORIZACION_RECHAZADA", "POS Caja", "Clave o PIN inválido para: " + motivo, null);
+                return ErrorResp("Clave o PIN inválido (o sin permisos de Supervisor).");
             });
         }
 
@@ -510,7 +570,7 @@ namespace SistemaVentasPos
             var c = new Dictionary<string, object>();
             foreach (var kv in u)
             {
-                if (kv.Key == "pin") continue;
+                if (kv.Key == "pin" || kv.Key == "llaveroCodigo") continue;
                 c[kv.Key] = kv.Value;
             }
             return c;
@@ -549,8 +609,7 @@ namespace SistemaVentasPos
                 if (u == null || !SharedLocalDatabase.Bool(u, "activo", true)) continue;
                 if (SharedLocalDatabase.Str(u, "rol", "").ToUpperInvariant() != "ADMIN") continue;
                 string pin = SharedLocalDatabase.Str(u, "pin", "");
-                string llav = SharedLocalDatabase.Str(u, "llaveroCodigo", "");
-                if (pin == secret || (!string.IsNullOrEmpty(llav) && string.Equals(llav, secret, StringComparison.OrdinalIgnoreCase)))
+                if (!string.IsNullOrEmpty(pin) && pin == secret)
                 {
                     adminUser = u;
                     break;
@@ -566,7 +625,7 @@ namespace SistemaVentasPos
                 if (cu != null && SharedLocalDatabase.Str(cu, "rol", "") == "ADMIN") adminUser = cu;
             }
             if (adminUser == null)
-                return ErrorResp("Se requiere clave PIN, Llavero o clave de ADMINISTRADOR del sistema para cambiar la sucursal asignada a esta PC.");
+                return ErrorResp("Se requiere clave o PIN de ADMINISTRADOR del sistema para cambiar la sucursal asignada a esta PC.");
 
             string targetSucName = GetSucursalName(snap, sucId);
             if (SharedLocalDatabase.IsCentroReceptorName(targetSucName))
@@ -617,6 +676,7 @@ namespace SistemaVentasPos
                 double totRetiros = SharedLocalDatabase.Num(cierre, "totalRetiros");
                 double egrEfvo = SharedLocalDatabase.Num(cierre, "egresosEfectivo");
                 double totMostrador = SharedLocalDatabase.Num(cierre, "totalVentasMostrador");
+                double totIngresosCaja = SharedLocalDatabase.Num(cierre, "totalIngresosCaja");
 
                 double nuevoEfvo = SharedLocalDatabase.Num(body, "efectivoArqueado");
                 double nuevaTarj = SharedLocalDatabase.Num(body, "tarjetaArqueada");
@@ -629,7 +689,7 @@ namespace SistemaVentasPos
                 double difTransf = Math.Round(nuevaTransf - transfSist, 2);
 
                 double totalJustificado = Math.Round(
-                    (nuevoEfvo - fondoIni - cobrosEfvo) + nuevaTarj + nuevaTransf + ctaCteSist + totRetiros + egrEfvo, 2);
+                    (nuevoEfvo - fondoIni - cobrosEfvo - totIngresosCaja) + nuevaTarj + nuevaTransf + ctaCteSist + totRetiros + egrEfvo, 2);
                 double difFinal = Math.Round(totalJustificado - totMostrador, 2);
 
                 string resultado = "CONTROLADA";
@@ -646,7 +706,7 @@ namespace SistemaVentasPos
                 cierre["transferenciaContada"] = nuevaTransf;
                 cierre["diferenciaTransferencia"] = difTransf;
                 cierre["totalJustificado"] = totalJustificado;
-                cierre["montoNetoCaja"] = Math.Round(totMostrador - ctaCteSist - egrEfvo - totRetiros, 2);
+                cierre["montoNetoCaja"] = Math.Round(totMostrador + totIngresosCaja - ctaCteSist - egrEfvo - totRetiros, 2);
                 if (!cierre.ContainsKey("totalVentasBruto"))
                     cierre["totalVentasBruto"] = Math.Round(totMostrador + SharedLocalDatabase.Num(cierre, "totalVentasDelivery") + SharedLocalDatabase.Num(cierre, "totalAnuladosMonto"), 2);
                 cierre["diferencia"] = difFinal;
@@ -3296,6 +3356,24 @@ namespace SistemaVentasPos
 
                 var u = !string.IsNullOrEmpty(id) ? FindById(users, id) : null;
                 bool isNew = (u == null);
+
+                foreach (object eo in users)
+                {
+                    var ed = eo as Dictionary<string, object>;
+                    if (ed == null || !SharedLocalDatabase.Bool(ed, "activo", true)) continue;
+                    string eId = SharedLocalDatabase.Str(ed, "id", "");
+                    string eUser = SharedLocalDatabase.Str(ed, "username", "").Trim().ToLowerInvariant();
+                    if (!isNew && string.Equals(eId, id, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (eUser == username)
+                        return ErrorResp("Ya existe un operador activo con el usuario \"" + username + "\".");
+                }
+
+                string pin = SharedLocalDatabase.Str(body, "pin", "").Trim();
+                if (isNew && (string.IsNullOrEmpty(pin) || pin.Length < 4))
+                    return ErrorResp("El PIN es obligatorio (mínimo 4 caracteres) para usuarios nuevos.");
+                if (!isNew && !string.IsNullOrEmpty(pin) && pin.Length < 4)
+                    return ErrorResp("El PIN debe tener al menos 4 caracteres.");
+
                 if (isNew)
                 {
                     u = new Dictionary<string, object>();
@@ -3308,20 +3386,13 @@ namespace SistemaVentasPos
                 u["username"] = username;
                 u["nombre"] = nombre;
                 u["rol"] = rol;
-                string pin = SharedLocalDatabase.Str(body, "pin", "");
                 if (!string.IsNullOrEmpty(pin)) u["pin"] = pin;
-                else if (isNew) u["pin"] = "1234";
 
                 u["cambiarPreciosSucursal"] = SharedLocalDatabase.Bool(body, "cambiarPreciosSucursal", rol != "CAJERO");
                 u["sucursalAsignada"] = SharedLocalDatabase.Str(body, "sucursalAsignada", "");
                 u["activo"] = SharedLocalDatabase.Bool(body, "activo", true);
 
-                if ((rol == "ADMIN" || rol == "SUPERVISOR") && string.IsNullOrEmpty(SharedLocalDatabase.Str(u, "llaveroCodigo", "")))
-                {
-                    u["llaveroCodigo"] = GenerateKeychainCode(username);
-                }
-
-                SharedLocalDatabase.AddAudit(db, "Administrador", isNew ? "ALTA_USUARIO" : "EDICION_USUARIO", "Usuarios y Llaveros",
+                SharedLocalDatabase.AddAudit(db, "Administrador", isNew ? "ALTA_USUARIO" : "EDICION_USUARIO", "Usuarios de Caja",
                     string.Format("{0} ({1}) · Cambio precios suc.: {2}", nombre, rol, u["cambiarPreciosSucursal"]), null);
 
                 if (_cloudSync != null) _cloudSync.PushPosStateAsync(false, false, false, false, true);

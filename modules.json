@@ -1,7 +1,7 @@
 {
   "suiteName": "Sistema Gestión",
   "companyName": "Gestión Empresarial",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [

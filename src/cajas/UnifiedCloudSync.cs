@@ -920,7 +920,7 @@ namespace SistemaVentasPos
                         double totVtas = SharedLocalDatabase.Num(cie, "totalVentasMostrador");
                         cie["totalJustificado"] = totJust;
                         cie["diferencia"] = Math.Round(totJust - totVtas, 2);
-                        cie["montoNetoCaja"] = Math.Round(totVtas - SharedLocalDatabase.Num(cie, "ventasCtaCte") - SharedLocalDatabase.Num(cie, "egresosEfectivo") - sumRet, 2);
+                        cie["montoNetoCaja"] = Math.Round(totVtas + SharedLocalDatabase.Num(cie, "totalIngresosCaja") - SharedLocalDatabase.Num(cie, "ventasCtaCte") - SharedLocalDatabase.Num(cie, "egresosEfectivo") - sumRet, 2);
                         changedAnyCierre = true;
                     }
                     cie["retirosPendientesTesoreria"] = pendCount;

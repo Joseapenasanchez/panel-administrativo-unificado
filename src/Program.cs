@@ -28,6 +28,7 @@ namespace PanelAdministrativoUnificado
         private static MayoristasService _mayoristasService;
         private static CajasService _cajasService;
         private static AutoUpdater _autoUpdater;
+        private static System.Threading.Timer _updateTimer;
         private static readonly List<StaticModuleServer> _staticServers = new List<StaticModuleServer>();
 
         [STAThread]
@@ -113,38 +114,26 @@ namespace PanelAdministrativoUnificado
 
         private static void ScheduleBackgroundUpdateCheck()
         {
-            ThreadPool.QueueUserWorkItem(_ =>
+            _updateTimer = new System.Threading.Timer(_ => RunAutomaticUpdateCheck(), null, 2500, 30 * 60 * 1000);
+        }
+
+        private static void RunAutomaticUpdateCheck()
+        {
+            try
             {
-                try
+                if (_autoUpdater == null) return;
+                var res = _autoUpdater.CheckForUpdates();
+                if (res != null && res.updateAvailable)
                 {
-                    Thread.Sleep(2500);
-                    if (_autoUpdater == null) return;
-                    var res = _autoUpdater.CheckForUpdates();
-                    if (res != null && res.updateAvailable)
+                    if (_mainForm != null && _mainForm.IsHandleCreated)
                     {
-                        if (_mainForm != null)
-                        {
-                            _mainForm.SetUpdateAvailableBadge(res.latestVersion);
-                            _mainForm.BeginInvoke((Action)(() =>
-                            {
-                                var dr = MessageBox.Show(
-                                    _mainForm,
-                                    "Hay una nueva actualización disponible (v" + res.latestVersion + ").\n\n"
-                                    + "Versión actual: v" + res.currentVersion + "\n"
-                                    + "¿Desea descargar e instalar la actualización automáticamente ahora?",
-                                    "Actualización disponible — " + _config.suiteName,
-                                    MessageBoxButtons.YesNo,
-                                    MessageBoxIcon.Information);
-                                if (dr == DialogResult.Yes)
-                                {
-                                    ApplyUpdateNow();
-                                }
-                            }));
-                        }
+                        _mainForm.SetUpdateAvailableBadge(res.latestVersion);
                     }
+                    ShowBalloon("Actualizando " + _config.suiteName, "Descargando e instalando v" + res.latestVersion + "...", ToolTipIcon.Info);
+                    ApplyUpdateNow();
                 }
-                catch { }
-            });
+            }
+            catch { }
         }
 
         private static void CheckUpdatesInteractive(bool showUpToDateDialog)
@@ -153,26 +142,19 @@ namespace PanelAdministrativoUnificado
             {
                 if (_autoUpdater == null) return;
                 var res = _autoUpdater.CheckForUpdates();
-                if (_mainForm == null) return;
-                _mainForm.BeginInvoke((Action)(() =>
+                if (res != null && res.updateAvailable)
                 {
-                    if (res != null && res.updateAvailable)
+                    if (_mainForm != null && _mainForm.IsHandleCreated)
                     {
                         _mainForm.SetUpdateAvailableBadge(res.latestVersion);
-                        var dr = MessageBox.Show(
-                            _mainForm,
-                            "Nueva versión disponible: v" + res.latestVersion + "\n"
-                            + "Versión actual: v" + res.currentVersion + "\n\n"
-                            + "¿Desea descargar e instalar ahora? La aplicación se reiniciará automáticamente.",
-                            "Actualización disponible",
-                            MessageBoxButtons.YesNo,
-                            MessageBoxIcon.Information);
-                        if (dr == DialogResult.Yes)
-                        {
-                            ApplyUpdateNow();
-                        }
                     }
-                    else if (showUpToDateDialog)
+                    ShowBalloon("Actualizando " + _config.suiteName, "Descargando e instalando v" + res.latestVersion + "...", ToolTipIcon.Info);
+                    ApplyUpdateNow();
+                    return;
+                }
+                if (showUpToDateDialog && _mainForm != null && _mainForm.IsHandleCreated)
+                {
+                    _mainForm.BeginInvoke((Action)(() =>
                     {
                         MessageBox.Show(
                             _mainForm,
@@ -180,8 +162,8 @@ namespace PanelAdministrativoUnificado
                             "Actualizaciones",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Information);
-                    }
-                }));
+                    }));
+                }
             });
         }
 
@@ -190,9 +172,26 @@ namespace PanelAdministrativoUnificado
             if (_autoUpdater == null) return "Actualizador no disponible";
             return _autoUpdater.DownloadAndInstallUpdate(() =>
             {
-                StopAllServices();
-                if (_mainForm != null) _mainForm.ForceExit();
-                Application.Exit();
+                try
+                {
+                    StopAllServices();
+                    if (_mainForm != null && _mainForm.IsHandleCreated)
+                    {
+                        _mainForm.BeginInvoke((Action)(() =>
+                        {
+                            try { _mainForm.ForceExit(); } catch { }
+                            Application.Exit();
+                        }));
+                    }
+                    else
+                    {
+                        Environment.Exit(0);
+                    }
+                }
+                catch
+                {
+                    Environment.Exit(0);
+                }
             });
         }
 
@@ -348,6 +347,7 @@ namespace PanelAdministrativoUnificado
 
         private static void StopAllServices()
         {
+            try { if (_updateTimer != null) { _updateTimer.Dispose(); _updateTimer = null; } } catch { }
             try { if (_hubServer != null) _hubServer.Stop(); } catch { }
             try { if (_interpasesService != null) _interpasesService.Stop(); } catch { }
             try { if (_mayoristasService != null) _mayoristasService.Stop(); } catch { }

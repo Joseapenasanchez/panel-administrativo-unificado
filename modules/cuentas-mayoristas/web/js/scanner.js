@@ -288,16 +288,16 @@ window.ScannerView = {
       this.updateLimitWarning();
 
       statusBox.className = "text-xs rounded-xl p-3 bg-emerald-50 text-emerald-800 border border-emerald-200";
-      statusBox.innerHTML = `✅ <b>Lectura completada</b> (${result.model_used || "Gemini"}): se detectaron <b>${this.items.length}</b> ítems por <b>${window.Utils.formatMoney(result.total || 0, window.AppState.config?.simbolo_moneda || "$")}</b>.${result.cliente_sugerido ? ` Cliente detectado en tique: <i>${window.Utils.escapeHtml(result.cliente_sugerido)}</i>.` : ""} Revisá los datos y confirmá.`;
-      window.Utils.toast("¡Tique leído por IA! Revisá y confirmá.", "success");
+      statusBox.innerHTML = `<b>Lectura completada:</b> se detectaron <b>${this.items.length}</b> ítems por <b>${window.Utils.formatMoney(result.total || 0, window.AppState.config?.simbolo_moneda || "$")}</b>.${result.cliente_sugerido ? ` Cliente detectado en comprobante: <i>${window.Utils.escapeHtml(result.cliente_sugerido)}</i>.` : ""} Revisá los datos y confirmá.`;
+      window.Utils.toast("Comprobante procesado. Revisá los datos y confirmá.", "success");
     } catch (err) {
       statusBox.className = "text-xs rounded-xl p-3 bg-rose-50 text-rose-800 border border-rose-200";
-      statusBox.innerHTML = `❌ ${window.Utils.escapeHtml(err.message)}`;
+      statusBox.innerHTML = `${window.Utils.escapeHtml(err.message)}`;
       window.Utils.toast(err.message, "error");
     } finally {
       this.isAnalyzing = false;
       btn.disabled = false;
-      btn.innerHTML = `<span>✨</span> Volver a leer con IA`;
+      btn.innerHTML = `Volver a procesar comprobante`;
     }
   },
 

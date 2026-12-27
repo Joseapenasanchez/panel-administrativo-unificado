@@ -540,10 +540,10 @@
         </div>
         <input type="hidden" id="chq-mode" value="tercero" />
 
-        <!-- Escaneo IA y Adjunto de Cheque -->
+        <!-- Lectura automática y Adjunto de Cheque -->
         <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-xs font-bold text-slate-900">Leer cheque con IA y adjuntar imagen</div>
+            <div class="text-xs font-bold text-slate-900">Lectura automática de cheque y adjunto</div>
             <div id="chq-ai-status" class="text-[11px] text-slate-600">Subí una foto del cheque o pegá con Ctrl+V para autocompletar y dejarlo adjunto</div>
           </div>
           <label class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer text-center shrink-0">
@@ -1429,7 +1429,7 @@
       if (!file) return;
       pendingChequeFile = file;
       const st = document.getElementById('chq-ai-status');
-      if (st) st.textContent = 'Leyendo datos del cheque con IA...';
+      if (st) st.textContent = 'Procesando datos del cheque...';
       try {
         setChequeFieldsReadOnly(false);
         if (window.SuiteAI) {
@@ -1439,7 +1439,7 @@
           if (Number(d.monto) > 0) document.getElementById('chq-monto').value = Number(d.monto).toFixed(2);
           if (d.fecha_cobro) document.getElementById('chq-vto').value = d.fecha_cobro;
           if (d.titular) document.getElementById('chq-emisor').value = d.titular;
-          if (st) st.textContent = `✓ Cheque leído y archivo adjunto listo (${file.name || 'cheque.jpg'}). Verificá y guardá.`;
+          if (st) st.textContent = `Cheque leído y archivo adjunto listo (${file.name || 'cheque.jpg'}). Verificá y guardá.`;
         } else if (st) {
           st.textContent = `Archivo adjunto listo (${file.name || 'cheque.jpg'}).`;
         }

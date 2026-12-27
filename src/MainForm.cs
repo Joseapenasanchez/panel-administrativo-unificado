@@ -385,8 +385,8 @@ namespace PanelAdministrativoUnificado
                 BeginInvoke((Action)(() => SetUpdateAvailableBadge(latestVersion)));
                 return;
             }
-            _updateBtn.Size = new Size(134, 26);
-            _updateBtn.Text = "Actualizar v" + latestVersion;
+            _updateBtn.Size = new Size(146, 26);
+            _updateBtn.Text = "Actualizando v" + latestVersion;
             _updateBtn.BackColor = Color.FromArgb(37, 99, 235);
             _updateBtn.ForeColor = Color.White;
             _updateBtn.FlatAppearance.BorderColor = Color.FromArgb(37, 99, 235);

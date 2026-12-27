@@ -325,7 +325,7 @@ window.MovementsView = {
             </div>
           </div>
 
-          <!-- Campos para Transferencia (con Lectura Automática IA) -->
+          <!-- Campos para Transferencia (con lectura automática) -->
           <div id="pay-fields-transferencia" class="hidden space-y-3 bg-blue-50/60 p-3.5 rounded-xl border border-blue-200">
             <div class="bg-white border border-blue-200 rounded-xl p-3 space-y-2.5">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -835,7 +835,7 @@ window.MovementsView = {
       if (d.titular && document.getElementById("chq-titular")) document.getElementById("chq-titular").value = d.titular;
       if (d.cuit_librador && document.getElementById("chq-cuit")) document.getElementById("chq-cuit").value = d.cuit_librador;
       if (d.tipo_cheque && document.getElementById("chq-tipo")) document.getElementById("chq-tipo").value = d.tipo_cheque;
-      if (st) st.innerHTML = `<span class="text-emerald-700 font-semibold">✓ Cheque leído y archivo adjuntado (${window.Utils.escapeHtml(compressed.filename)}).</span> Verifique los datos antes de guardar.`;
+      if (st) st.innerHTML = `<span class="text-emerald-700 font-semibold">Cheque leído y archivo adjuntado (${window.Utils.escapeHtml(compressed.filename)}).</span> Verifique los datos antes de guardar.`;
       window.Utils.toast("Datos del cheque completados e imagen adjuntada.", "success");
     } catch (err) {
       if (st) st.textContent = err.message;

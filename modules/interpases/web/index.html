@@ -1193,7 +1193,7 @@
             const clave = (payload && payload.new && payload.new.clave) || '';
             if (clave === 'interpases_live_feed' || clave === 'interpases_correcciones') {
               loadData(true);
-              showLiveToast('⚡ Movimiento de interpase actualizado en tiempo real');
+              showLiveToast('Movimiento de interpase actualizado en tiempo real');
             }
           })
           .subscribe();
@@ -1206,7 +1206,7 @@
           if (feed.ts > lastLiveTs) {
             lastLiveTs = feed.ts;
             await loadData(false);
-            showLiveToast('⚡ Nuevo movimiento sincronizado en tiempo real');
+            showLiveToast('Nuevo movimiento sincronizado en tiempo real');
           }
         } catch (e) {}
       }, 5000);

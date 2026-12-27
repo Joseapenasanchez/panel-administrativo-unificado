@@ -175,7 +175,7 @@ window.DashboardView = {
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
             <div>
-              <h3 class="font-bold text-slate-800">Análisis de Productos Más Llevados (desde Tiques IA)</h3>
+              <h3 class="font-bold text-slate-800">Análisis de Productos Más Solicitados</h3>
               <p class="text-xs text-slate-500">Filtrá por cliente o período para ver exactamente qué productos compra más cada mayorista</p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -326,7 +326,7 @@ window.DashboardView = {
     if (top.length === 0) {
       body.innerHTML = `
         <div class="text-center py-8 text-slate-400 text-sm">
-          Todavía no hay productos registrados en tiques para este filtro. Subí tu primer tique con IA para empezar a ver estadísticas.
+          Todavía no hay productos registrados en comprobantes para este filtro. Cargá tu primer comprobante para ver estadísticas.
         </div>
       `;
       return;

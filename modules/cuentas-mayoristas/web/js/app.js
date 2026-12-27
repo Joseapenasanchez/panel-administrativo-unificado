@@ -29,7 +29,9 @@ window.App = {
       window.Api.init();
       this.bindAuthEvents();
 
-      if (window.SuiteContext && typeof window.SuiteContext.ensureUser === "function") {
+      if (window.SuiteContext && typeof window.SuiteContext.applyReadOnlyGuard === "function") {
+        try { await window.SuiteContext.applyReadOnlyGuard("cuentas-mayoristas"); } catch {}
+      } else if (window.SuiteContext && typeof window.SuiteContext.ensureUser === "function") {
         try { await window.SuiteContext.ensureUser(); } catch {}
       }
 
@@ -316,7 +318,7 @@ window.App = {
       el.textContent = "● App de Escritorio Activa";
     } else {
       el.className = "px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-700 text-slate-300";
-      el.textContent = "☁️ Conectado a la Nube";
+      el.textContent = "● Conectado";
     }
   },
 
@@ -329,7 +331,7 @@ window.App = {
         const excedidos = (window.AppState.clientes || []).filter((c) => c.activo && c.excede_limite);
         if (excedidos.length > 0) {
           this.notifyBrowser(
-            `⚠️ ${excedidos.length} mayorista(s) exceden su límite`,
+            `Alerta: ${excedidos.length} mayorista(s) exceden su límite`,
             excedidos.map((c) => c.nombre).slice(0, 4).join(", ")
           );
         }

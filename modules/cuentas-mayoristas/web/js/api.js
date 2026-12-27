@@ -622,7 +622,7 @@ window.Api = {
 
     const data = await resp.json();
     if (!resp.ok) {
-      const err = new Error(data?.error || "Error al procesar el comprobante con IA.");
+      const err = new Error(data?.error || "Error al procesar el comprobante.");
       err.code = data?.code;
       throw err;
     }
