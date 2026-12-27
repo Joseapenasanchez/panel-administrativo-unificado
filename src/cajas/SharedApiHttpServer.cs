@@ -266,7 +266,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "3.2.0";
+            return "3.3.0";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
@@ -371,10 +371,19 @@ namespace SistemaVentasPos
                 {
                     var snap = _db.ReadDbSnapshot();
                     string rubroQ = SharedLocalDatabase.Str(body, "rubro", "ALMACEN");
+                    string prefQ = SharedLocalDatabase.GetSectorPrefix(rubroQ);
+                    int minPlu, maxPlu;
+                    SharedLocalDatabase.GetBalanzaRangeForSector(rubroQ, out minPlu, out maxPlu);
+                    bool defBalanza = (prefQ != "A");
+                    bool defPesable = (prefQ == "C" || prefQ == "F" || prefQ == "V");
                     var rSig = new Dictionary<string, object>();
                     rSig["ok"] = true;
-                    rSig["prefijo"] = SharedLocalDatabase.GetSectorPrefix(rubroQ);
+                    rSig["prefijo"] = prefQ;
                     rSig["codigoInterno"] = SharedLocalDatabase.NextArticleCodeForSector(snap, rubroQ);
+                    rSig["codigoBalanza"] = SharedLocalDatabase.NextBalanzaCodeForSector(snap, rubroQ);
+                    rSig["rangoBalanza"] = minPlu + " - " + maxPlu;
+                    rSig["defaultTipoCodigo"] = defBalanza ? "BALANZA" : "ENVASE";
+                    rSig["defaultPesable"] = defPesable;
                     return rSig;
                 }
                 if (path == "/api/articulos/guardar") return ApiGuardarArticulo(body);
@@ -1672,7 +1681,12 @@ namespace SistemaVentasPos
                 }
 
                 // Validar que el código de barras NO esté repetido en otro artículo
+                string tipoCodigoArt = SharedLocalDatabase.Str(body, "tipoCodigo", "").Trim().ToUpperInvariant();
                 string cbInput = SharedLocalDatabase.Str(body, "codigoBarras", "").Trim();
+                if (string.IsNullOrEmpty(cbInput) && tipoCodigoArt == "BALANZA")
+                {
+                    cbInput = SharedLocalDatabase.NextBalanzaCodeForSector(db, rubro);
+                }
                 if (!string.IsNullOrEmpty(cbInput))
                 {
                     foreach (object o in articulos)
@@ -1977,7 +1991,7 @@ namespace SistemaVentasPos
                     if (!string.IsNullOrEmpty(cb) && !byBarcode.ContainsKey(cb)) byBarcode[cb] = ci;
                 }
 
-                int creados = 0, actualizados = 0, omitidos = 0;
+                int creados = 0, actualizados = 0, sinCambios = 0, omitidos = 0;
                 var errores = new List<object>();
                 string nowIso = DateTime.UtcNow.ToString("o");
 
@@ -1988,6 +2002,7 @@ namespace SistemaVentasPos
                     string ci = SharedLocalDatabase.Str(it, "codigoInterno", "").Trim().ToUpperInvariant();
                     string cb = SharedLocalDatabase.Str(it, "codigoBarras", "").Trim();
                     string nom = SharedLocalDatabase.Str(it, "nombre", "").Trim().ToUpperInvariant();
+                    string tipoCod = SharedLocalDatabase.Str(it, "tipoCodigo", "").Trim().ToUpperInvariant();
                     string sector = SharedLocalDatabase.NormalizeSectorLabel(SharedLocalDatabase.Str(it, "sector", SharedLocalDatabase.Str(it, "rubro", "Almacén")));
                     string rubro = sector.ToUpperInvariant().Replace("É", "E").Replace("Í", "I").Replace("Á", "A");
                     if (rubro.Contains("VERD")) rubro = "VERDULERIA";
@@ -2001,6 +2016,11 @@ namespace SistemaVentasPos
                     Dictionary<string, object> target = (!string.IsNullOrEmpty(ci) && byCode.ContainsKey(ci)) ? byCode[ci] : null;
                     bool isNew = (target == null);
 
+                    if (isNew && string.IsNullOrEmpty(cb) && (tipoCod == "BALANZA" || (string.IsNullOrEmpty(tipoCod) && rubro != "ALMACEN")))
+                    {
+                        cb = SharedLocalDatabase.NextBalanzaCodeForSector(db, rubro);
+                    }
+
                     // Validar código de barras único
                     if (!string.IsNullOrEmpty(cb) && byBarcode.ContainsKey(cb))
                     {
@@ -2012,6 +2032,9 @@ namespace SistemaVentasPos
                             continue;
                         }
                     }
+
+                    bool hasMultiSuc = it.ContainsKey("preciosSucursal") && it["preciosSucursal"] is Dictionary<string, object>;
+                    bool rowChanged = false;
 
                     if (isNew)
                     {
@@ -2025,36 +2048,68 @@ namespace SistemaVentasPos
                         target["sector"] = sector;
                         target["esPesable"] = SharedLocalDatabase.Bool(it, "esPesable", rubro == "CARNE" || rubro == "FIAMBRE" || rubro == "VERDULERIA");
                         target["iva"] = SharedLocalDatabase.Num(it, "iva") > 0 ? SharedLocalDatabase.Num(it, "iva") : 21.0;
-                        target["precioBase"] = SharedLocalDatabase.Num(it, "precioBase");
-                        target["preciosSucursal"] = new Dictionary<string, object>();
+                        target["precioBase"] = (!hasMultiSuc && !string.IsNullOrEmpty(sucDefault)) ? 0.0 : SharedLocalDatabase.Num(it, "precioBase");
+                        var initPs = new Dictionary<string, object>();
+                        if (!hasMultiSuc && !string.IsNullOrEmpty(sucDefault))
+                        {
+                            foreach (object so in SharedLocalDatabase.GetObjList(db, "sucursales"))
+                            {
+                                var sd = so as Dictionary<string, object>;
+                                if (sd == null) continue;
+                                if (SharedLocalDatabase.Bool(sd, "esProduccion", false) || SharedLocalDatabase.Bool(sd, "esCentroReceptor", false)) continue;
+                                string sid = SharedLocalDatabase.Str(sd, "id", "");
+                                if (!string.IsNullOrEmpty(sid)) initPs[sid] = 0.0;
+                            }
+                        }
+                        target["preciosSucursal"] = initPs;
                         target["preciosUpdatedAt"] = new Dictionary<string, object>();
                         target["creadoEnPos"] = true;
                         target["activo"] = true;
                         articulos.Insert(0, target);
                         byCode[ci] = target;
                         if (!string.IsNullOrEmpty(cb)) byBarcode[cb] = ci;
+                        rowChanged = true;
                         creados++;
                     }
                     else
                     {
-                        if (!string.IsNullOrEmpty(nom)) target["nombre"] = nom;
-                        if (!string.IsNullOrEmpty(cb))
+                        if (!string.IsNullOrEmpty(nom) && !string.Equals(SharedLocalDatabase.Str(target, "nombre", ""), nom, StringComparison.Ordinal))
+                        {
+                            target["nombre"] = nom;
+                            rowChanged = true;
+                        }
+                        if (!string.IsNullOrEmpty(cb) && !string.Equals(SharedLocalDatabase.Str(target, "codigoBarras", "").Trim(), cb, StringComparison.Ordinal))
                         {
                             string oldCb = SharedLocalDatabase.Str(target, "codigoBarras", "").Trim();
                             if (!string.IsNullOrEmpty(oldCb) && byBarcode.ContainsKey(oldCb)) byBarcode.Remove(oldCb);
                             target["codigoBarras"] = cb;
                             byBarcode[cb] = ci;
+                            rowChanged = true;
                         }
-                        if (it.ContainsKey("esPesable")) target["esPesable"] = SharedLocalDatabase.Bool(it, "esPesable", SharedLocalDatabase.Bool(target, "esPesable", false));
-                        if (it.ContainsKey("precioBase") && SharedLocalDatabase.Num(it, "precioBase") >= 0) target["precioBase"] = SharedLocalDatabase.Num(it, "precioBase");
-                        actualizados++;
+                        if (it.ContainsKey("esPesable"))
+                        {
+                            bool newPes = SharedLocalDatabase.Bool(it, "esPesable", SharedLocalDatabase.Bool(target, "esPesable", false));
+                            if (newPes != SharedLocalDatabase.Bool(target, "esPesable", false))
+                            {
+                                target["esPesable"] = newPes;
+                                rowChanged = true;
+                            }
+                        }
+                        if (it.ContainsKey("precioBase") && SharedLocalDatabase.Num(it, "precioBase") >= 0)
+                        {
+                            double npb = SharedLocalDatabase.Num(it, "precioBase");
+                            if (Math.Abs(npb - SharedLocalDatabase.Num(target, "precioBase")) > 0.01)
+                            {
+                                target["precioBase"] = npb;
+                                rowChanged = true;
+                            }
+                        }
                     }
 
-                    target["precioModificado"] = true;
                     var ps = SharedLocalDatabase.GetDict(target, "preciosSucursal");
                     var ts = SharedLocalDatabase.GetDict(target, "preciosUpdatedAt");
 
-                    if (it.ContainsKey("preciosSucursal") && it["preciosSucursal"] is Dictionary<string, object>)
+                    if (hasMultiSuc)
                     {
                         var incP = (Dictionary<string, object>)it["preciosSucursal"];
                         foreach (var kv in incP)
@@ -2065,8 +2120,9 @@ namespace SistemaVentasPos
                             {
                                 ps[kv.Key] = Math.Round(np, 2);
                                 ts[kv.Key] = nowIso;
-                                target["pendienteEtiqueta"] = true;
+                                if (!isNew) target["pendienteEtiqueta"] = true;
                                 LogHistorialPrecio(db, ci, SharedLocalDatabase.Str(target, "nombre", nom), kv.Key, op, np, actor, "Importación Masiva");
+                                rowChanged = true;
                             }
                         }
                     }
@@ -2078,19 +2134,31 @@ namespace SistemaVentasPos
                         {
                             ps[sucDefault] = Math.Round(np, 2);
                             ts[sucDefault] = nowIso;
-                            target["pendienteEtiqueta"] = true;
+                            if (!isNew) target["pendienteEtiqueta"] = true;
                             LogHistorialPrecio(db, ci, SharedLocalDatabase.Str(target, "nombre", nom), sucDefault, op, np, actor, "Importación Masiva");
+                            rowChanged = true;
                         }
+                    }
+
+                    if (rowChanged)
+                    {
+                        target["precioModificado"] = true;
+                        if (!isNew) actualizados++;
+                    }
+                    else if (!isNew)
+                    {
+                        sinCambios++;
                     }
                 }
 
                 SharedLocalDatabase.AddAudit(db, actor, "IMPORTACION_MASIVA_ARTICULOS", "Artículos",
-                    string.Format("Importación masiva: {0} creado(s), {1} actualizado(s), {2} omitido(s)", creados, actualizados, omitidos), null);
+                    string.Format("Importación masiva: {0} creado(s), {1} actualizado(s), {2} sin cambios, {3} omitido(s)", creados, actualizados, sinCambios, omitidos), null);
 
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;
                 r["creados"] = creados;
                 r["actualizados"] = actualizados;
+                r["sinCambios"] = sinCambios;
                 r["omitidos"] = omitidos;
                 r["errores"] = errores;
                 return r;
@@ -3232,28 +3300,82 @@ namespace SistemaVentasPos
 
         private Dictionary<string, object> ApiGuardarNovedadRrhh(Dictionary<string, object> body)
         {
-            return _db.Mutate(db =>
+            string empId = SharedLocalDatabase.Str(body, "empleadoId", "").Trim();
+            if (string.IsNullOrEmpty(empId)) return ErrorResp("Debe seleccionar un empleado.");
+            string tipo = SharedLocalDatabase.Str(body, "tipo", "descuento").Trim().ToLowerInvariant();
+            double monto = SharedLocalDatabase.Num(body, "monto");
+            if (monto <= 0) return ErrorResp("El monto debe ser mayor a cero.");
+            string fecha = SharedLocalDatabase.Str(body, "fecha", DateTime.Now.ToString("yyyy-MM-dd")).Trim();
+            if (string.IsNullOrEmpty(fecha)) fecha = DateTime.Now.ToString("yyyy-MM-dd");
+            string desc = SharedLocalDatabase.Str(body, "descripcion", "Novedad RRHH").Trim();
+            string cierreId = SharedLocalDatabase.Str(body, "cierreId", "").Trim();
+            string actor = SharedLocalDatabase.Str(body, "usuario", "Administración").Trim();
+            string signo = (tipo == "bono" || tipo == "hora_extra") ? "informativo" : "resta";
+            string empNombreOut = "";
+            bool cierreActualizado = false;
+
+            var resp = _db.Mutate(db =>
             {
-                string empId = SharedLocalDatabase.Str(body, "empleadoId", "");
-                string tipo = SharedLocalDatabase.Str(body, "tipo", "bono");
+                empNombreOut = GetEmpleadoName(db, empId);
                 var nov = new Dictionary<string, object>();
                 nov["id"] = "NOV-" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
                 nov["empleadoId"] = empId;
-                nov["empleadoNombre"] = GetEmpleadoName(db, empId);
-                nov["fecha"] = DateTime.Now.ToString("yyyy-MM-dd");
+                nov["empleadoNombre"] = empNombreOut;
+                nov["fecha"] = fecha;
                 nov["hora"] = DateTime.Now.ToString("HH:mm");
-                nov["periodo"] = DateTime.Now.ToString("yyyy-MM");
+                nov["periodo"] = fecha.Length >= 7 ? fecha.Substring(0, 7) : DateTime.Now.ToString("yyyy-MM");
                 nov["tipo"] = tipo;
-                nov["signo"] = (tipo == "bono" || tipo == "hora_extra") ? "suma" : "resta";
-                nov["monto"] = SharedLocalDatabase.Num(body, "monto");
-                nov["descripcion"] = SharedLocalDatabase.Str(body, "descripcion", "");
+                nov["signo"] = signo;
+                nov["cantidad"] = 1.0;
+                nov["unidad"] = "u";
+                nov["monto"] = monto;
+                nov["descripcion"] = desc;
                 nov["estado"] = "pendiente";
                 SharedLocalDatabase.GetObjList(db, "rrhhNovedades").Insert(0, nov);
 
+                if (!string.IsNullOrEmpty(cierreId))
+                {
+                    var cierre = FindById(SharedLocalDatabase.GetObjList(db, "cierresCaja"), cierreId);
+                    if (cierre != null)
+                    {
+                        cierre["faltanteImputadoRrhh"] = true;
+                        cierre["faltanteImputadoEmpleadoId"] = empId;
+                        cierre["faltanteImputadoEmpleadoNombre"] = empNombreOut;
+                        cierre["faltanteImputadoMonto"] = monto;
+                        cierre["faltanteImputadoFecha"] = fecha;
+                        cierreActualizado = true;
+                    }
+                    SharedLocalDatabase.AddAudit(db, actor, "FALTANTE_IMPUTADO_RRHH", "Control de Cajas / RRHH",
+                        string.Format("Cierre {0} · Empleado: {1} · Monto: $ {2:N2} · {3}", cierreId, empNombreOut, monto, desc), null);
+                }
+                else
+                {
+                    SharedLocalDatabase.AddAudit(db, actor, "RRHH_NOVEDAD", "RRHH",
+                        string.Format("Empleado: {0} · {1} · $ {2:N2} · {3}", empNombreOut, tipo, monto, desc), null);
+                }
+
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;
+                r["empleadoNombre"] = empNombreOut;
                 return r;
             });
+
+            bool synced = false;
+            if (_cloudSync != null && SharedLocalDatabase.Bool(resp, "ok", false))
+            {
+                synced = _cloudSync.ExecuteCloudActionImmediate("RRHH_NOVEDAD", new Dictionary<string, object>
+                {
+                    { "empleadoId", empId }, { "fecha", fecha }, { "tipo", tipo },
+                    { "signo", signo }, { "cantidad", 1.0 }, { "unidad", "u" },
+                    { "monto", monto }, { "descripcion", desc }
+                });
+                if (cierreActualizado)
+                {
+                    _cloudSync.PushPosStateAsync(false, true, true, false, false);
+                }
+            }
+            resp["syncedToCloud"] = synced;
+            return resp;
         }
 
         private Dictionary<string, object> ApiGuardarNovedadPos(Dictionary<string, object> body)
@@ -3390,6 +3512,7 @@ namespace SistemaVentasPos
 
                 u["cambiarPreciosSucursal"] = SharedLocalDatabase.Bool(body, "cambiarPreciosSucursal", rol != "CAJERO");
                 u["sucursalAsignada"] = SharedLocalDatabase.Str(body, "sucursalAsignada", "");
+                u["empleadoId"] = SharedLocalDatabase.Str(body, "empleadoId", "").Trim();
                 u["activo"] = SharedLocalDatabase.Bool(body, "activo", true);
 
                 SharedLocalDatabase.AddAudit(db, "Administrador", isNew ? "ALTA_USUARIO" : "EDICION_USUARIO", "Usuarios de Caja",

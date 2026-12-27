@@ -350,7 +350,7 @@ namespace SistemaVentasPos
                 // 6b. Lectura relacional POS desde tablas pos_* (sin límite JSON de 250 ventas)
                 List<object> posTurnosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?select=puesto_key,estado,data", PosSupabaseKey, PosSupabaseKey);
                 List<object> posRazonesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_razones_sociales?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
-                List<object> posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
+                List<object> posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias,operadores_empleados_map)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
                 List<object> posCierresRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?select=data&order=fecha_cierre.desc,numero.desc&limit=500", PosSupabaseKey, PosSupabaseKey);
                 List<object> posVentasRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_ventas?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
                 List<object> posMovsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_movimientos_caja?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
@@ -390,6 +390,7 @@ namespace SistemaVentasPos
 
                 Dictionary<string, object> arcaMetaRemote = null;
                 Dictionary<string, object> secuenciasRemote = null;
+                Dictionary<string, object> opEmpMapRemote = null;
                 if (posCfgGenRows != null)
                 {
                     foreach (object co in posCfgGenRows)
@@ -401,6 +402,8 @@ namespace SistemaVentasPos
                             arcaMetaRemote = (Dictionary<string, object>)cd["valor"];
                         else if (k == "secuencias" && cd.ContainsKey("valor") && cd["valor"] is Dictionary<string, object>)
                             secuenciasRemote = (Dictionary<string, object>)cd["valor"];
+                        else if (k == "operadores_empleados_map" && cd.ContainsKey("valor") && cd["valor"] is Dictionary<string, object>)
+                            opEmpMapRemote = (Dictionary<string, object>)cd["valor"];
                     }
                 }
 
@@ -741,7 +744,27 @@ namespace SistemaVentasPos
                         }
                         if (posOpsRows != null && posOpsRows.Count > 0)
                         {
-                            local["usuarios"] = MapOperadoresFromDb(posOpsRows);
+                            var prevEmpById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                            foreach (object puo in SharedLocalDatabase.GetObjList(local, "usuarios"))
+                            {
+                                var pud = puo as Dictionary<string, object>;
+                                if (pud == null) continue;
+                                string puid = SharedLocalDatabase.Str(pud, "id", "");
+                                string peid = SharedLocalDatabase.Str(pud, "empleadoId", "");
+                                if (!string.IsNullOrEmpty(puid) && !string.IsNullOrEmpty(peid)) prevEmpById[puid] = peid;
+                            }
+                            var mappedOps = MapOperadoresFromDb(posOpsRows);
+                            foreach (object muo in mappedOps)
+                            {
+                                var mud = muo as Dictionary<string, object>;
+                                if (mud == null) continue;
+                                string muid = SharedLocalDatabase.Str(mud, "id", "");
+                                if (opEmpMapRemote != null && opEmpMapRemote.ContainsKey(muid))
+                                    mud["empleadoId"] = SharedLocalDatabase.Str(opEmpMapRemote, muid, "");
+                                else if (prevEmpById.ContainsKey(muid))
+                                    mud["empleadoId"] = prevEmpById[muid];
+                            }
+                            local["usuarios"] = mappedOps;
                         }
                         if (posArtsRows != null || posPricesRows != null)
                         {
@@ -1772,6 +1795,7 @@ namespace SistemaVentasPos
             {
                 var users = SharedLocalDatabase.GetObjList(snap, "usuarios");
                 var uRows = new List<object>();
+                var opEmpMap = new Dictionary<string, object>();
                 foreach (object uo in users)
                 {
                     var u = uo as Dictionary<string, object>;
@@ -1791,9 +1815,16 @@ namespace SistemaVentasPos
                     row["activo"] = SharedLocalDatabase.Bool(u, "activo", true);
                     row["updated_at"] = DateTime.UtcNow.ToString("o");
                     uRows.Add(row);
+
+                    string eid = SharedLocalDatabase.Str(u, "empleadoId", "").Trim();
+                    if (!string.IsNullOrEmpty(eid)) opEmpMap[uid] = eid;
                 }
                 if (uRows.Count > 0)
                     ok = UpsertRowsBatched(PosSupabaseUrl, "pos_operadores", "id", uRows, PosSupabaseKey, 100) && ok;
+
+                var mapRows = new List<object>();
+                mapRows.Add(new Dictionary<string, object> { { "clave", "operadores_empleados_map" }, { "valor", opEmpMap }, { "updated_at", DateTime.UtcNow.ToString("o") } });
+                ok = UpsertRowsBatched(PosSupabaseUrl, "pos_config_general", "clave", mapRows, PosSupabaseKey, 10) && ok;
             }
             return ok;
         }
@@ -1835,6 +1866,14 @@ namespace SistemaVentasPos
                 if (offset > 50000) break;
             }
             return all;
+        }
+
+        public bool ExecuteCloudActionImmediate(string actionType, Dictionary<string, object> payload)
+        {
+            if (ExecuteSingleCloudAction(actionType, payload))
+                return true;
+            EnqueueOffline(actionType, payload);
+            return false;
         }
 
         public void EnqueueOrExecuteCloudAction(string actionType, Dictionary<string, object> payload)

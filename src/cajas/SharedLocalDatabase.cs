@@ -403,6 +403,53 @@ namespace SistemaVentasPos
             return pref + (maxNum + 1).ToString("D4");
         }
 
+        public static void GetBalanzaRangeForSector(string rubroOrSector, out int minPlu, out int maxPlu)
+        {
+            string k = (rubroOrSector ?? "ALMACEN").Trim().ToUpperInvariant()
+                .Replace("Á", "A").Replace("É", "E").Replace("Í", "I")
+                .Replace("Ó", "O").Replace("Ú", "U").Replace("Ñ", "N");
+            if (k.StartsWith("CARN")) { minPlu = 1; maxPlu = 399; return; }
+            if (k.StartsWith("FIAMB") || k.StartsWith("QUESO")) { minPlu = 400; maxPlu = 799; return; }
+            if (k.StartsWith("VERD") || k.StartsWith("FRUT")) { minPlu = 800; maxPlu = 899; return; }
+            if (k.StartsWith("PAN")) { minPlu = 900; maxPlu = 999; return; }
+            minPlu = 1000; maxPlu = 1999;
+        }
+
+        public static string NextBalanzaCodeForSector(Dictionary<string, object> db, string rubroOrSector)
+        {
+            int minPlu, maxPlu;
+            GetBalanzaRangeForSector(rubroOrSector, out minPlu, out maxPlu);
+            var used = new HashSet<int>();
+            int maxUsedInRange = minPlu - 1;
+            if (db != null)
+            {
+                foreach (object o in GetObjList(db, "articulos"))
+                {
+                    var d = o as Dictionary<string, object>;
+                    if (d == null) continue;
+                    string cb = Str(d, "codigoBarras", "").Trim();
+                    if (string.IsNullOrEmpty(cb)) continue;
+                    int val;
+                    if (int.TryParse(cb, out val) && val > 0)
+                    {
+                        used.Add(val);
+                        if (val >= minPlu && val <= maxPlu && val > maxUsedInRange)
+                            maxUsedInRange = val;
+                    }
+                }
+            }
+            int next = maxUsedInRange + 1;
+            if (next <= maxPlu && !used.Contains(next))
+                return next.ToString(CultureInfo.InvariantCulture);
+            for (int c = minPlu; c <= maxPlu; c++)
+            {
+                if (!used.Contains(c)) return c.ToString(CultureInfo.InvariantCulture);
+            }
+            int fallback = maxPlu + 1;
+            while (used.Contains(fallback)) fallback++;
+            return fallback.ToString(CultureInfo.InvariantCulture);
+        }
+
         public static bool IsCentroReceptorName(string nombre)
         {
             if (string.IsNullOrWhiteSpace(nombre)) return false;

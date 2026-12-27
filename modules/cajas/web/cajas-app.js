@@ -18,6 +18,10 @@
       || k.includes('frigorifico') || k.includes('produccion') || k.includes('planta');
   }
 
+  function normText(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
   window.CajasApp = {
     db: null,
     pcSettings: {},
@@ -27,6 +31,8 @@
     artSearch: '',
     artSector: 'TODOS',
     artTab: 'matriz',
+    artViewMode: 'sucursal',
+    artSucId: '',
     artLabelSucId: '',
     cajasFilter: 'TODAS',
     cajasSucFilter: 'TODAS',
@@ -218,9 +224,12 @@
       this.arcaOnline = boot.arcaOnline === true;
       this.arcaColaPendientes = Number(boot.arcaColaPendientes) || 0;
       this.cloudOnline = boot.cloudOnline !== false;
-      if (!this.artLabelSucId) {
+      if (!this.artLabelSucId || !this.artSucId) {
         const rb = this.getRetailBranches();
-        if (rb.length > 0) this.artLabelSucId = rb[0].id;
+        if (rb.length > 0) {
+          if (!this.artLabelSucId) this.artLabelSucId = rb[0].id;
+          if (!this.artSucId) this.artSucId = rb[0].id;
+        }
       }
       this.updateTopNav();
     },
@@ -841,7 +850,8 @@
                   <input name="notasArqueo" value="${this.esc(c.notasArqueo || '')}" placeholder="Nota opcional del arqueo..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
                 </div>
                 <div id="arq-live-result" class="p-3 rounded-xl border text-center"></div>
-                <button type="button" id="arq-btn-rrhh" data-edit-only="true" onclick="CajasApp.imputarFaltanteRrhh('${this.esc(c.id)}')" class="hidden w-full py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold text-xs cursor-pointer">Imputar faltante a Personal (RRHH)</button>
+                ${c.faltanteImputadoRrhh ? `<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">Faltante ya imputado en RRHH a ${this.esc(c.faltanteImputadoEmpleadoNombre || 'Empleado')} (${this.fmtMoney(c.faltanteImputadoMonto || 0)}).</div>` : ''}
+                <button type="button" id="arq-btn-rrhh" data-edit-only="true" onclick="CajasApp.imputarFaltanteRrhh('${this.esc(c.id)}')" class="hidden w-full py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold text-xs cursor-pointer">${c.faltanteImputadoRrhh ? 'Volver a imputar faltante a Personal (RRHH)' : 'Imputar faltante a Personal (RRHH)'}</button>
               </div>
               <button type="submit" data-edit-only="true" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm cursor-pointer">Guardar y marcar como arqueada</button>
             </form>
@@ -889,7 +899,7 @@
 
       const difEf = efvo - efvoSist;
       const difTa = tarj - tarjSist;
-      const totJust = (efvo - fondoIni - cobrosEfvo) + tarj + transf + ctaCteSist + totRetiros + egrEfvo;
+      const totJust = (efvo - fondoIni - cobrosEfvo - (Number(c.totalIngresosCaja) || 0)) + tarj + transf + ctaCteSist + totRetiros + egrEfvo;
       const difFinal = totJust - totMostrador;
 
       const elEf = document.getElementById('arq-dif-efvo');
@@ -941,25 +951,41 @@
       const efvo = Number(document.getElementById('arq-inp-efvo')?.value) || Number(c.efectivoContado) || 0;
       const tarj = Number(document.getElementById('arq-inp-tarj')?.value) || Number(c.tarjetaContada) || 0;
       const transf = Number(document.getElementById('arq-inp-transf')?.value) || Number(c.transferenciaContada != null ? c.transferenciaContada : c.transferenciaEsperada) || 0;
-      const totJust = (efvo - (Number(c.fondoInicial)||0) - (Number(c.cobrosCtaCteEfectivo)||0)) + tarj + transf + (Number(c.ventasCtaCte)||0) + (Number(c.totalRetiros)||0) + (Number(c.egresosEfectivo)||0);
+      const totJust = (efvo - (Number(c.fondoInicial)||0) - (Number(c.cobrosCtaCteEfectivo)||0) - (Number(c.totalIngresosCaja)||0)) + tarj + transf + (Number(c.ventasCtaCte)||0) + (Number(c.totalRetiros)||0) + (Number(c.egresosEfectivo)||0);
       const dif = totJust - (Number(c.totalVentasMostrador)||0);
       const monto = Math.abs(dif);
       if (!(monto > 0.01)) { this.toast('No hay faltante para imputar', false); return; }
 
       const emps = (this.db.empleados || []).filter(e => e.activo !== false);
-      const cNorm = String(c.cajero || '').toLowerCase();
-      const guessed = emps.find(e => `${e.nombre} ${e.apellido}`.toLowerCase().includes(cNorm) || cNorm.includes(String(e.nombre || '').toLowerCase()));
+      if (!emps.length) { this.toast('No hay empleados activos en Personal y RRHH.', false); return; }
+      const cNorm = normText(c.cajero);
+      const opMatch = (this.db.usuarios || []).find(u => normText(u.nombre) === cNorm || normText(u.username) === cNorm);
+      let guessed = (opMatch && opMatch.empleadoId) ? emps.find(e => e.id === opMatch.empleadoId) : null;
+      if (!guessed) {
+        guessed = emps.find(e => {
+          const full1 = normText(`${e.nombre} ${e.apellido}`);
+          const full2 = normText(`${e.apellido} ${e.nombre}`);
+          return (full1 && (full1 === cNorm || full1.includes(cNorm) || cNorm.includes(full1)))
+            || (full2 && (full2 === cNorm || full2.includes(cNorm) || cNorm.includes(full2)));
+        }) || emps.find(e => {
+          const n = normText(e.nombre);
+          const a = normText(e.apellido);
+          return (n.length >= 3 && cNorm.includes(n)) && (a.length >= 3 && cNorm.includes(a));
+        });
+      }
 
       this.openModal('Imputar Faltante de Caja a RRHH', `
         <form id="rrhh-faltante-form" class="space-y-3 text-xs">
           <div class="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-900">
             Cierre <b>#${c.numero}</b> (${this.esc(c.sucursalNombre)}) · Cajero: <b>${this.esc(c.cajero)}</b> · Faltante: <b class="tabular-nums">${this.fmtMoney(monto)}</b>
           </div>
+          ${c.faltanteImputadoRrhh ? `<div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 font-semibold">Atención: este cierre ya tiene un faltante imputado a ${this.esc(c.faltanteImputadoEmpleadoNombre || 'Empleado')} por ${this.fmtMoney(c.faltanteImputadoMonto || 0)}.</div>` : ''}
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Empleado a descontar *</label>
             <select name="empleadoId" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
               ${emps.map(e => `<option value="${this.esc(e.id)}" ${(guessed && guessed.id === e.id) ? 'selected' : ''}>${this.esc(e.apellido)}, ${this.esc(e.nombre)}${e.sector ? ' · ' + this.esc(e.sector) : ''}</option>`).join('')}
             </select>
+            ${guessed ? `<div class="text-[11px] text-emerald-700 font-medium mt-1">Vinculado automáticamente con el cajero ${this.esc(c.cajero)}.</div>` : `<div class="text-[11px] text-amber-700 mt-1">Podés vincular permanentemente este cajero con su legajo en "Usuarios de Caja y ARCA".</div>`}
           </div>
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Monto del descuento ($)</label>
@@ -975,8 +1001,11 @@
       document.getElementById('rrhh-faltante-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const btn = e.target.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
         try {
-          await this.api('/api/rrhh/novedad', {
+          const res = await this.api('/api/rrhh/novedad', {
+            cierreId: c.id,
             empleadoId: fd.get('empleadoId'),
             tipo: 'descuento',
             monto: Number(fd.get('monto')) || monto,
@@ -985,9 +1014,14 @@
             usuario: this.getAdminActorName()
           });
           this.closeModal();
-          this.toast('Faltante imputado correctamente en Personal y RRHH');
+          await this.reload();
+          this.render();
+          this.toast(res && res.syncedToCloud
+            ? `Faltante imputado en Personal y RRHH a ${res.empleadoNombre || 'empleado'}`
+            : 'Descuento guardado localmente (se sincronizará al reconectar)', !!(res && res.syncedToCloud));
         } catch (err) {
           this.toast(err.message || 'No se pudo imputar el faltante', false);
+          if (btn) btn.disabled = false;
         }
       };
     },
@@ -1374,54 +1408,91 @@
     // =========================================================================
     renderArticulos(box) {
       const branches = this.getRetailBranches();
+      if ((!this.artSucId || !branches.some(b => b.id === this.artSucId)) && branches.length > 0) {
+        this.artSucId = branches[0].id;
+      }
+      if (!this.artLabelSucId && this.artSucId) this.artLabelSucId = this.artSucId;
       const all = this.db.articulos || [];
       const promos = this.db.promociones || [];
       const pendEtq = all.filter(a => a.activo !== false && a.pendienteEtiqueta);
+      const activeSucObj = branches.find(b => b.id === this.artSucId) || branches[0];
+      const activeSucName = activeSucObj ? activeSucObj.nombre : 'Sucursal';
 
       box.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
+        <div class="space-y-3">
+          <!-- Línea 1: Pestañas y acciones principales -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm text-xs font-semibold gap-0.5">
               <button onclick="CajasApp.artTab='matriz'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'matriz' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Precios (${all.length})</button>
               <button onclick="CajasApp.artTab='promos'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'promos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Ofertas y Carteles (${promos.length})</button>
               <button onclick="CajasApp.artTab='historial'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'historial' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Historial</button>
             </div>
-            ${this.artTab === 'matriz' ? `
-              <input id="adm-art-search" type="text" value="${this.esc(this.artSearch)}" oninput="CajasApp.artSearch=this.value; CajasApp.paintArticulosTableBody();" placeholder="Buscar artículo o código..." class="w-60 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs focus:border-blue-600 outline-none" />
-              <select onchange="CajasApp.artSector=this.value; CajasApp.paintArticulosTableBody();" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium">
-                <option value="TODOS">Todos los sectores</option>
-                ${SECTORES.map(s => `<option value="${s}" ${this.artSector === s ? 'selected' : ''}>${s}</option>`).join('')}
-              </select>` : ''}
+            <div class="flex flex-wrap gap-2 items-center">
+              <button data-edit-only="true" onclick="CajasApp.exportArticulosExcel()" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer">Exportar Excel</button>
+              <button data-edit-only="true" onclick="CajasApp.openImportArticulosModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer">Importar Lista</button>
+              <button data-edit-only="true" onclick="CajasApp.openBulkPriceModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">% Ajuste Masivo</button>
+              <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">+ Nueva Oferta</button>
+              <button data-edit-only="true" onclick="CajasApp.openArticuloModal(null)" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nuevo Artículo</button>
+            </div>
           </div>
-          <div class="flex flex-wrap gap-2 items-center">
-            <select onchange="CajasApp.artLabelSucId=this.value;" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium">
-              ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.artLabelSucId === b.id ? 'selected' : ''}>Góndola: ${this.esc(b.nombre)}</option>`).join('')}
-            </select>
-            ${pendEtq.length > 0 ? `<button onclick="CajasApp.printGondolaBatchChanged()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer">Imprimir ${pendEtq.length} pendiente(s)</button>` : ''}
-            <button data-edit-only="true" onclick="CajasApp.exportArticulosExcel()" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer">Exportar Excel</button>
-            <button data-edit-only="true" onclick="CajasApp.openImportArticulosModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer">Importar Lista</button>
-            <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">+ Nueva Oferta</button>
-            <button data-edit-only="true" onclick="CajasApp.openBulkPriceModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">% Ajuste Masivo</button>
-            <button data-edit-only="true" onclick="CajasApp.openArticuloModal(null)" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nuevo Artículo</button>
-          </div>
+
+          ${this.artTab === 'matriz' ? `
+            <!-- Línea 2: Filtros, selector de sucursal y modo de vista -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-sm">
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="adm-art-search" type="text" value="${this.esc(this.artSearch)}" oninput="CajasApp.artSearch=this.value; CajasApp.paintArticulosTableBody();" placeholder="Buscar artículo, código o PLU..." class="w-56 sm:w-64 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs focus:bg-white focus:border-blue-600 outline-none" />
+                <select onchange="CajasApp.artSector=this.value; CajasApp.paintArticulosTableBody();" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium">
+                  <option value="TODOS">Todos los sectores</option>
+                  ${SECTORES.map(s => `<option value="${s}" ${this.artSector === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+                <select onchange="CajasApp.artSucId=this.value; CajasApp.artLabelSucId=this.value; CajasApp.render();" class="px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs font-semibold">
+                  ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.artSucId === b.id ? 'selected' : ''}>Sucursal: ${this.esc(b.nombre)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                ${pendEtq.length > 0 ? `<button onclick="CajasApp.printGondolaBatchChanged()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer">Imprimir ${pendEtq.length} pendiente(s)</button>` : ''}
+                <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                  <button type="button" onclick="CajasApp.artViewMode='sucursal'; CajasApp.render();" class="px-2.5 py-1 rounded-md cursor-pointer ${this.artViewMode !== 'matriz' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}">Vista Sucursal</button>
+                  <button type="button" onclick="CajasApp.artViewMode='matriz'; CajasApp.render();" class="px-2.5 py-1 rounded-md cursor-pointer ${this.artViewMode === 'matriz' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}">Comparar Todas</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
         </div>
 
-        ${this.artTab === 'matriz' ? `
-          <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
-            <table class="w-full text-xs sm:text-sm min-w-[780px]">
-              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
-                <tr>
-                  <th class="text-left px-4 py-2.5 font-semibold">Código</th>
-                  <th class="text-left px-3 py-2.5 font-semibold min-w-[220px]">Artículo</th>
-                  <th class="text-left px-3 py-2.5 font-semibold">Sector</th>
-                  ${branches.map(b => `<th class="text-right px-3 py-2.5 font-semibold whitespace-nowrap">${this.esc(b.nombre)}</th>`).join('')}
-                  <th class="text-right px-4 py-2.5 font-semibold">Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="adm-art-tbody" class="divide-y divide-slate-100"></tbody>
-            </table>
-          </div>
-        ` : this.artTab === 'promos' ? `
+        ${this.artTab === 'matriz' ? (
+          this.artViewMode === 'matriz' ? `
+            <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10.5px] uppercase">
+                  <tr>
+                    <th class="sticky left-0 z-10 bg-slate-50 text-left px-3 py-2.5 font-semibold min-w-[210px] border-r border-slate-200">Artículo</th>
+                    <th class="text-left px-2 py-2.5 font-semibold whitespace-nowrap">Sector</th>
+                    ${branches.map(b => `<th class="text-right px-2 py-2.5 font-semibold whitespace-nowrap">${this.esc(b.nombre)}</th>`).join('')}
+                    <th class="sticky right-0 z-10 bg-slate-50 text-right px-3 py-2.5 font-semibold border-l border-slate-200">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="adm-art-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          ` : `
+            <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+              <table class="w-full text-xs sm:text-sm">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                  <tr>
+                    <th class="text-left px-4 py-2.5 font-semibold w-24">Código</th>
+                    <th class="text-left px-3 py-2.5 font-semibold w-36">Barras / PLU</th>
+                    <th class="text-left px-3 py-2.5 font-semibold">Artículo</th>
+                    <th class="text-left px-3 py-2.5 font-semibold w-28">Sector</th>
+                    <th class="text-right px-3 py-2.5 font-semibold w-40">Precio (${this.esc(activeSucName)})</th>
+                    <th class="text-right px-4 py-2.5 font-semibold w-44">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="adm-art-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          `
+        ) : this.artTab === 'promos' ? `
           <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">Ofertas por cantidad y carteles de góndola</div>
             <div class="overflow-x-auto">
@@ -1488,32 +1559,61 @@
         if (this.artSector !== 'TODOS' && a.sector !== this.artSector) return false;
         if (!q) return true;
         return a.nombre.toUpperCase().includes(q) || a.codigoInterno.includes(q) || String(a.codigoBarras || '').includes(q);
-      }).slice(0, 80);
+      }).slice(0, 120);
 
+      if (this.artViewMode === 'matriz') {
+        tb.innerHTML = filtered.map(a => {
+          const ps = a.preciosSucursal || {};
+          const artPromos = promos.filter(p => p.activa !== false && String(p.codigoInterno).toUpperCase() === String(a.codigoInterno).toUpperCase());
+          const rowBg = a.pendienteEtiqueta ? 'bg-amber-50/40' : 'bg-white';
+          return `
+            <tr class="${rowBg} hover:bg-slate-50">
+              <td class="sticky left-0 z-10 ${rowBg} px-3 py-1.5 border-r border-slate-100">
+                <div class="font-semibold text-slate-900 truncate max-w-[200px]" title="${this.esc(a.nombre)}">${this.esc(a.nombre)}</div>
+                <div class="text-[10.5px] text-slate-400 tabular-nums">${this.esc(a.codigoInterno)} · /${a.esPesable ? 'kg' : 'un'}${artPromos.length ? ' · <span class="text-emerald-700 font-semibold">Oferta</span>' : ''}</div>
+              </td>
+              <td class="px-2 py-1.5 text-slate-500 whitespace-nowrap">${this.esc(a.sector)}</td>
+              ${branches.map(b => {
+                const hasKey = Object.prototype.hasOwnProperty.call(ps, b.id);
+                const val = hasKey ? Number(ps[b.id]) : (a.creadoEnPos ? 0 : (Number(a.precioBase) || 0));
+                const isZero = !(val > 0);
+                return `<td class="px-1.5 py-1.5 text-right"><input type="number" step="0.01" min="0" value="${val}" onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(b.id)}', this.value)" class="w-20 px-1.5 py-1 text-right font-semibold rounded border ${isZero ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50'} focus:border-blue-600 outline-none focus:bg-white tabular-nums" /></td>`;
+              }).join('')}
+              <td class="sticky right-0 z-10 ${rowBg} px-2.5 py-1.5 text-right whitespace-nowrap space-x-1 border-l border-slate-100">
+                <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(a.codigoInterno)}')" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer">Etq.</button>
+                <button data-edit-only="true" onclick="CajasApp.openArticuloModal('${this.esc(a.codigoInterno)}')" class="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer">Editar</button>
+              </td>
+            </tr>`;
+        }).join('') || `<tr><td colspan="${3 + branches.length}" class="py-8 text-center text-slate-400">Sin artículos con ese filtro</td></tr>`;
+        return;
+      }
+
+      const sucId = this.artSucId || (branches[0] && branches[0].id) || '';
       tb.innerHTML = filtered.map(a => {
         const ps = a.preciosSucursal || {};
         const artPromos = promos.filter(p => p.activa !== false && String(p.codigoInterno).toUpperCase() === String(a.codigoInterno).toUpperCase());
+        const hasKey = Object.prototype.hasOwnProperty.call(ps, sucId);
+        const val = hasKey ? Number(ps[sucId]) : (a.creadoEnPos ? 0 : (Number(a.precioBase) || 0));
+        const isZero = !(val > 0);
+        const cb = String(a.codigoBarras || '').trim();
+        const isBalanza = /^\d{1,5}$/.test(cb);
         return `
           <tr class="${a.pendienteEtiqueta ? 'bg-amber-50/40' : 'hover:bg-slate-50'}">
-            <td class="px-4 py-2 text-slate-500 tabular-nums">${this.esc(a.codigoInterno)}</td>
+            <td class="px-4 py-2 text-slate-500 font-medium tabular-nums">${this.esc(a.codigoInterno)}</td>
+            <td class="px-3 py-2 text-slate-600 font-mono text-xs whitespace-nowrap">${cb ? `${this.esc(cb)}${isBalanza ? ' <span class="font-sans text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">PLU</span>' : ''}` : '<span class="text-slate-300">—</span>'}</td>
             <td class="px-3 py-2 font-semibold text-slate-900">
               ${this.esc(a.nombre)} <span class="text-[11px] font-normal text-slate-400">/${a.esPesable ? 'kg' : 'un'}</span>
               ${a.pendienteEtiqueta ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">Etiqueta pend.</span>` : ''}
               ${artPromos.length ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">Oferta</span>` : ''}
             </td>
             <td class="px-3 py-2 text-slate-500">${this.esc(a.sector)}</td>
-            ${branches.map(b => {
-              const hasKey = Object.prototype.hasOwnProperty.call(ps, b.id);
-              const val = hasKey ? Number(ps[b.id]) : (a.creadoEnPos ? 0 : (Number(a.precioBase) || 0));
-              const isZero = !(val > 0);
-              return `<td class="px-3 py-1.5 text-right"><input type="number" step="0.01" min="0" value="${val}" title="${isZero ? 'Sin precio en esta sucursal' : ''}" onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(b.id)}', this.value)" class="w-24 px-2 py-1 text-right font-semibold rounded-lg border ${isZero ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50'} focus:border-blue-600 outline-none focus:bg-white tabular-nums" /></td>`;
-            }).join('')}
+            <td class="px-3 py-1.5 text-right"><input type="number" step="0.01" min="0" value="${val}" title="${isZero ? 'Sin precio en esta sucursal' : ''}" onchange="CajasApp.saveInlineBranchPrice('${this.esc(a.codigoInterno)}', '${this.esc(sucId)}', this.value)" class="w-28 px-2.5 py-1 text-right font-semibold rounded-lg border ${isZero ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50'} focus:border-blue-600 outline-none focus:bg-white tabular-nums" /></td>
             <td class="px-4 py-2 text-right whitespace-nowrap space-x-1">
-              <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">${artPromos.length ? 'Cartel Oferta' : 'Etiqueta Góndola'}</button>
+              <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(a.codigoInterno)}', '${this.esc(sucId)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">${artPromos.length ? 'Cartel Oferta' : 'Etiqueta'}</button>
               <button data-edit-only="true" onclick="CajasApp.openArticuloModal('${this.esc(a.codigoInterno)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Editar</button>
             </td>
           </tr>`;
-      }).join('') || `<tr><td colspan="${4 + branches.length}" class="py-8 text-center text-slate-400">Sin artículos con ese filtro</td></tr>`;
+      }).join('') || `<tr><td colspan="6" class="py-8 text-center text-slate-400">Sin artículos con ese filtro</td></tr>`;
     },
 
     buildAdminGondolaLabel(art, sucId = '') {
@@ -1622,45 +1722,112 @@
       this.toast(`Exportados ${rows.length} artículos a Excel`);
     },
 
-    downloadPlantillaArticulos() {
-      if (!window.XLSX) return;
+    downloadPlantillaArticulos(mode = 'sucursal', sucId = '') {
+      if (!window.XLSX) { this.toast('Librería Excel no disponible', false); return; }
       const branches = this.getRetailBranches();
-      const sample = { CodigoInterno: '', CodigoBarras: '7791234567890', Nombre: 'EJEMPLO PRODUCTO', Sector: 'Almacén', Pesable: 'NO', IVA: 21, PrecioBase: 1500 };
-      branches.forEach(b => { sample['Precio_' + b.nombre] = 1500; });
-      const ws = window.XLSX.utils.json_to_sheet([sample]);
+      const targetSucId = sucId || this.artSucId || (branches[0] && branches[0].id) || '';
+      const targetSuc = branches.find(b => b.id === targetSucId);
+      const targetName = targetSuc ? targetSuc.nombre : 'Sucursal';
+      const safeName = targetName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const fecha = new Date().toISOString().slice(0, 10);
+
+      const inferTipoCod = (a) => {
+        const cb = String(a.codigoBarras || '').trim();
+        if (/^\d{1,5}$/.test(cb)) return 'BALANZA';
+        if (cb.length >= 8) return 'ENVASE';
+        return (String(a.rubro || '').toUpperCase() === 'ALMACEN') ? 'ENVASE' : 'BALANZA';
+      };
+
+      const arts = (this.db.articulos || []).slice().sort((a, b) => String(a.codigoInterno || '').localeCompare(String(b.codigoInterno || '')));
+      const rows = arts.map(a => {
+        const ps = a.preciosSucursal || {};
+        if (mode === 'todas') {
+          const obj = {
+            CodigoInterno: a.codigoInterno || '',
+            CodigoBarras: a.codigoBarras || '',
+            Nombre: a.nombre || '',
+            Sector: a.sector || a.rubro || 'Almacén',
+            TipoCodigo: inferTipoCod(a),
+            Pesable: a.esPesable ? 'SI' : 'NO'
+          };
+          branches.forEach(b => {
+            const hasKey = Object.prototype.hasOwnProperty.call(ps, b.id);
+            obj['Precio_' + b.nombre] = hasKey ? Number(ps[b.id]) : (a.creadoEnPos ? 0 : (Number(a.precioBase) || 0));
+          });
+          return obj;
+        }
+        const hasKey = Object.prototype.hasOwnProperty.call(ps, targetSucId);
+        return {
+          CodigoInterno: a.codigoInterno || '',
+          CodigoBarras: a.codigoBarras || '',
+          Nombre: a.nombre || '',
+          Sector: a.sector || a.rubro || 'Almacén',
+          TipoCodigo: inferTipoCod(a),
+          Pesable: a.esPesable ? 'SI' : 'NO',
+          Precio: hasKey ? Number(ps[targetSucId]) : (a.creadoEnPos ? 0 : (Number(a.precioBase) || 0))
+        };
+      });
+
+      const instrucciones = [
+        { Paso: '1', Descripcion: 'Para actualizar precios existentes: modificá solo el número en la columna Precio (o Precio_Sucursal) y guardá el archivo.' },
+        { Paso: '2', Descripcion: 'Para agregar artículos nuevos: agregá filas al final dejando CodigoInterno vacío (el sistema genera C/F/V/P/A automático).' },
+        { Paso: '3', Descripcion: 'TipoCodigo = BALANZA: dejá CodigoBarras vacío para que se asigne consecutivo (Carne 1-399, Fiambre 400-799, Verduras 800-899, Panadería 900-999).' },
+        { Paso: '4', Descripcion: 'TipoCodigo = ENVASE: escribí el código de barras de la caja o envase del producto.' },
+        { Paso: '5', Descripcion: 'Los artículos sin cambios se omiten automáticamente y no generan etiquetas pendientes.' }
+      ];
+
       const wb = window.XLSX.utils.book_new();
-      window.XLSX.utils.book_append_sheet(wb, ws, 'Plantilla');
-      window.XLSX.writeFile(wb, 'Plantilla_Importar_Articulos.xlsx');
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(rows), 'Articulos');
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(instrucciones), 'Instrucciones');
+      const fileName = mode === 'todas'
+        ? `Plantilla_Completa_Todas_Sucursales_${fecha}.xlsx`
+        : `Plantilla_Precios_${safeName}_${fecha}.xlsx`;
+      window.XLSX.writeFile(wb, fileName);
+      this.toast(`Plantilla descargada con ${rows.length} artículos`);
     },
 
     openImportArticulosModal() {
       const branches = this.getRetailBranches();
+      const defSucId = this.artSucId || (branches[0] && branches[0].id) || '';
+      const defSucObj = branches.find(b => b.id === defSucId) || branches[0];
+      const defSucName = defSucObj ? defSucObj.nombre : 'Sucursal';
+
       this.openModal('Importar Lista de Artículos y Precios (Excel / CSV)', `
         <div class="space-y-4 text-xs">
-          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-slate-600 space-y-1">
-            <div class="font-bold text-slate-800">Formato compatible:</div>
-            <p>Columnas: <b>CodigoInterno</b> (si se deja vacío se genera automático por sector), <b>CodigoBarras</b> (único), <b>Nombre</b>, <b>Sector</b>, <b>Pesable</b> (SI/NO), <b>PrecioBase</b> y columnas opcionales <b>Precio_NombreSucursal</b>.</p>
-            <button type="button" onclick="CajasApp.downloadPlantillaArticulos()" class="text-blue-700 font-semibold hover:underline cursor-pointer">Descargar plantilla Excel de ejemplo</button>
+          <div class="space-y-2">
+            <label class="block font-semibold text-slate-700">1. Sucursal destino</label>
+            <select id="imp-suc-def" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              ${branches.map(b => `<option value="${this.esc(b.id)}" ${b.id === defSucId ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
+            </select>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block font-semibold text-slate-700 mb-1">Sucursal por defecto (si el archivo trae columna "Precio")</label>
-              <select id="imp-suc-def" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
-                ${branches.map(b => `<option value="${this.esc(b.id)}">${this.esc(b.nombre)}</option>`).join('')}
-              </select>
-            </div>
-            <div>
-              <label class="block font-semibold text-slate-700 mb-1">Seleccionar archivo (.xlsx / .csv)</label>
-              <input id="imp-file" type="file" accept=".xlsx,.xls,.csv" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-slate-600 space-y-2">
+            <div class="font-bold text-slate-800">2. Descargá la plantilla con todos los artículos</div>
+            <p>Incluye todos los artículos actuales con sus precios cargados. Modificá precios o agregá filas nuevas al final (dejando <b>CodigoInterno</b> vacío).</p>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" id="imp-btn-dl-suc" class="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Descargar plantilla para ${this.esc(defSucName)}</button>
+              <button type="button" onclick="CajasApp.downloadPlantillaArticulos('todas')" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer">Plantilla todas las sucursales</button>
             </div>
           </div>
-          <div id="imp-preview" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-3 text-slate-700"></div>
+          <div class="space-y-1.5">
+            <label class="block font-semibold text-slate-700">3. Subí el archivo completado (.xlsx / .csv)</label>
+            <input id="imp-file" type="file" accept=".xlsx,.xls,.csv" class="w-full px-2 py-2 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div id="imp-preview" class="hidden rounded-xl border border-slate-200 bg-blue-50/60 p-3 text-slate-800"></div>
           <div class="flex justify-end gap-2">
             <button type="button" onclick="CajasApp.closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 bg-white font-semibold cursor-pointer">Cancelar</button>
-            <button type="button" id="imp-btn-run" disabled class="px-4 py-2 rounded-lg bg-blue-600 disabled:bg-slate-300 text-white font-semibold cursor-pointer">Importar Artículos</button>
+            <button type="button" id="imp-btn-run" disabled class="px-4 py-2 rounded-lg bg-blue-600 disabled:bg-slate-300 text-white font-semibold cursor-pointer">Importar Lista</button>
           </div>
         </div>
       `, 'max-w-xl');
+
+      const sucSel = document.getElementById('imp-suc-def');
+      const dlSucBtn = document.getElementById('imp-btn-dl-suc');
+      const updateDlLabel = () => {
+        const b = branches.find(x => x.id === sucSel.value);
+        dlSucBtn.textContent = `Descargar plantilla para ${b ? b.nombre : 'Sucursal'}`;
+      };
+      sucSel.onchange = () => { updateDlLabel(); };
+      dlSucBtn.onclick = () => this.downloadPlantillaArticulos('sucursal', sucSel.value);
 
       let parsedItems = [];
       const fileInp = document.getElementById('imp-file');
@@ -1683,8 +1850,9 @@
             }
           });
           const item = {
-            codigoInterno: String(r.CodigoInterno || r.codigoInterno || r.Codigo || '').trim(),
+            codigoInterno: String(r.CodigoInterno || r.codigoInterno || r.Codigo || '').trim().toUpperCase(),
             codigoBarras: String(r.CodigoBarras || r.codigoBarras || r.Barras || '').trim(),
+            tipoCodigo: String(r.TipoCodigo || r.tipoCodigo || '').trim().toUpperCase(),
             nombre: String(r.Nombre || r.nombre || r.Descripcion || r.Producto || '').trim(),
             sector: String(r.Sector || r.sector || r.Rubro || 'Almacén').trim(),
             esPesable: /^(si|s|true|1|kg)$/i.test(String(r.Pesable || r.pesable || '').trim()),
@@ -1692,12 +1860,18 @@
             precioBase: Number(r.PrecioBase || r.precioBase || 0) || 0
           };
           if (Object.keys(preciosSucursal).length > 0) item.preciosSucursal = preciosSucursal;
-          else if (r.Precio !== undefined && r.Precio !== '') item.precio = Number(r.Precio) || 0;
+          else if (r.Precio !== undefined && r.Precio !== '' && !isNaN(Number(r.Precio))) item.precio = Number(r.Precio);
           return item;
         }).filter(x => x.codigoInterno || x.nombre);
 
+        const existingMap = new Set((this.db.articulos || []).map(a => String(a.codigoInterno || '').toUpperCase()));
+        let cntNew = 0, cntExisting = 0;
+        parsedItems.forEach(it => {
+          if (it.codigoInterno && existingMap.has(it.codigoInterno)) cntExisting++;
+          else cntNew++;
+        });
         prevEl.classList.remove('hidden');
-        prevEl.innerHTML = `<strong>${parsedItems.length}</strong> artículo(s) detectado(s) listos para importar o actualizar precios.`;
+        prevEl.innerHTML = `<strong>${parsedItems.length}</strong> fila(s) leída(s): <b>${cntExisting}</b> existente(s) para verificar/actualizar y <b>${cntNew}</b> artículo(s) nuevo(s) para dar de alta.`;
         runBtn.disabled = parsedItems.length === 0;
       };
 
@@ -1706,22 +1880,22 @@
         runBtn.disabled = true;
         runBtn.textContent = 'Importando...';
         try {
-          const sucId = document.getElementById('imp-suc-def').value;
+          const sucId = sucSel.value;
           const res = await this.api('/api/articulos/importar-masivo', {
             sucursalId: sucId,
-            usuario: 'Administrador',
+            usuario: this.getAdminActorName(),
             items: parsedItems
           });
           await this.reload();
           this.closeModal();
           this.render();
-          let msg = `Importación lista: ${res.creados} creado(s), ${res.actualizados} actualizado(s), ${res.omitidos} omitido(s).`;
+          let msg = `Importación lista:\n• ${res.creados} artículo(s) nuevo(s) creado(s)\n• ${res.actualizados} artículo(s) actualizado(s)\n• ${res.sinCambios || 0} sin cambios\n• ${res.omitidos} omitido(s)`;
           if (res.errores && res.errores.length) msg += `\n\nObservaciones:\n- ` + res.errores.slice(0, 8).join('\n- ');
           alert(msg);
         } catch (err) {
           this.toast(err.message, false);
           runBtn.disabled = false;
-          runBtn.textContent = 'Importar Artículos';
+          runBtn.textContent = 'Importar Lista';
         }
       };
     },
@@ -1960,19 +2134,39 @@
       const branches = this.getRetailBranches();
       const art = ci ? (this.db.articulos || []).find(a => a.codigoInterno === ci) : null;
       const ps = (art && art.preciosSucursal) || {};
+      const initIsBalanza = art ? /^\d{1,5}$/.test(String(art.codigoBarras || '').trim()) : true;
 
       this.openModal(art ? art.nombre : 'Alta de artículo', `
         <form id="adm-art-form" class="space-y-3.5 text-xs">
-          <div class="grid grid-cols-3 gap-2">
-            <input id="adm-art-ci" name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" readonly placeholder="Código (auto)" class="px-3 py-2 rounded-lg border border-slate-300 bg-slate-100 font-semibold" />
-            <input name="codigoBarras" value="${this.esc(art ? art.codigoBarras : '')}" placeholder="Barras o PLU (único)" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
-            <select id="adm-art-rubro" name="rubro" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
-              ${[['CARNE', 'Carne (C)'], ['FIAMBRE', 'Fiambre (F)'], ['VERDURA', 'Verduras (V)'], ['PANADERIA', 'Panadería (P)'], ['ALMACEN', 'Almacén (A)']].map(([k, lbl]) => `<option value="${k}" ${(art && art.rubro === k) ? 'selected' : ''}>${lbl}</option>`).join('')}
-            </select>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Sector *</label>
+              <select id="adm-art-rubro" name="rubro" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                ${[['CARNE', 'Carne (C)'], ['FIAMBRE', 'Fiambre (F)'], ['VERDURA', 'Verduras (V)'], ['PANADERIA', 'Panadería (P)'], ['ALMACEN', 'Almacén (A)']].map(([k, lbl]) => `<option value="${k}" ${(art && art.rubro === k) ? 'selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Código interno (auto)</label>
+              <input id="adm-art-ci" name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" readonly placeholder="Código (auto)" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-100 font-semibold" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de código de barras</label>
+              <select id="adm-art-tipo-cod" name="tipoCodigo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option value="BALANZA" ${initIsBalanza ? 'selected' : ''}>Balanza (consecutivo por sector)</option>
+                <option value="ENVASE" ${!initIsBalanza ? 'selected' : ''}>Envase / Caja (manual o lector)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Código de barras / PLU</label>
+              <input id="adm-art-barras" name="codigoBarras" value="${this.esc(art ? art.codigoBarras : '')}" placeholder="Barras o PLU (único)" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold font-mono" />
+              <div id="adm-art-barras-hint" class="text-[10.5px] text-slate-500 mt-0.5"></div>
+            </div>
           </div>
           <input name="nombre" required value="${this.esc(art ? art.nombre : '')}" placeholder="Descripción del artículo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold uppercase" />
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="esPesable" ${(art && art.esPesable) ? 'checked' : ''} /> Pesable por KG</label>
+            <label class="flex items-center gap-2 font-semibold"><input id="adm-art-pes" type="checkbox" name="esPesable" ${(art && art.esPesable) ? 'checked' : ''} /> Pesable por KG</label>
             <div class="flex items-center gap-2">
               <span class="font-semibold">Base $</span>
               <input id="art-base-p" name="precioBase" type="number" step="0.01" min="0" value="${art ? Number(art.precioBase || 0) : 0}" class="w-28 px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold tabular-nums" />
@@ -1990,17 +2184,48 @@
           <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar artículo</button>
         </form>`);
 
+      const rubSel = document.getElementById('adm-art-rubro');
+      const ciInp = document.getElementById('adm-art-ci');
+      const tipoCodSel = document.getElementById('adm-art-tipo-cod');
+      const barrasInp = document.getElementById('adm-art-barras');
+      const barrasHint = document.getElementById('adm-art-barras-hint');
+      const pesChk = document.getElementById('adm-art-pes');
+      let lastSigData = null;
+
+      const applyTipoCod = () => {
+        if (tipoCodSel.value === 'BALANZA') {
+          if (!art && lastSigData && lastSigData.codigoBalanza) barrasInp.value = lastSigData.codigoBalanza;
+          barrasInp.readOnly = !art;
+          barrasInp.classList.toggle('bg-slate-100', !art);
+          barrasHint.textContent = lastSigData ? `PLU balanza consecutivo · Rango ${lastSigData.rangoBalanza}` : 'Código numérico de balanza.';
+        } else {
+          if (!art && lastSigData && barrasInp.value === lastSigData.codigoBalanza) barrasInp.value = '';
+          barrasInp.readOnly = false;
+          barrasInp.classList.remove('bg-slate-100');
+          barrasHint.textContent = 'Escribí o escaneá el código del envase.';
+        }
+      };
+
+      const refreshCode = async (autoSelectTipo) => {
+        try {
+          const r = await this.api('/api/articulos/siguiente-codigo', { rubro: rubSel.value });
+          if (r) {
+            lastSigData = r;
+            if (!art && r.codigoInterno) ciInp.value = r.codigoInterno;
+            if (!art && autoSelectTipo) {
+              tipoCodSel.value = r.defaultTipoCodigo || 'BALANZA';
+              pesChk.checked = !!r.defaultPesable;
+            }
+            applyTipoCod();
+          }
+        } catch (e) {}
+      };
+      tipoCodSel.onchange = applyTipoCod;
       if (!art) {
-        const rubSel = document.getElementById('adm-art-rubro');
-        const ciInp = document.getElementById('adm-art-ci');
-        const refreshCode = async () => {
-          try {
-            const r = await this.api('/api/articulos/siguiente-codigo', { rubro: rubSel.value });
-            if (r && r.codigoInterno) ciInp.value = r.codigoInterno;
-          } catch (e) {}
-        };
-        rubSel.onchange = refreshCode;
-        refreshCode();
+        rubSel.onchange = () => refreshCode(true);
+        refreshCode(true);
+      } else {
+        refreshCode(false);
       }
 
       document.getElementById('adm-art-form').onsubmit = async (e) => {
@@ -2011,6 +2236,7 @@
         try {
           await this.api('/api/articulos/guardar', {
             codigoInterno: fd.get('codigoInterno'),
+            tipoCodigo: tipoCodSel.value,
             codigoBarras: String(fd.get('codigoBarras') || '').trim(),
             nombre: String(fd.get('nombre') || '').toUpperCase(),
             rubro: fd.get('rubro'),
@@ -2094,11 +2320,15 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             ${users.map(u => {
               const isSup = u.rol === 'ADMIN' || u.rol === 'SUPERVISOR';
+              const linkedEmp = u.empleadoId ? (this.db.empleados || []).find(e => e.id === u.empleadoId) : null;
               return `
                 <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col gap-3">
                   <div class="flex items-start justify-between">
                     <div>
-                      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${isSup ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700'}">${this.esc(u.rol)}</span>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${isSup ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700'}">${this.esc(u.rol)}</span>
+                        ${linkedEmp ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">RRHH: ${this.esc(linkedEmp.apellido)}, ${this.esc(linkedEmp.nombre)}</span>` : `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-50 text-slate-500 border border-slate-200">Sin vincular a RRHH</span>`}
+                      </div>
                       <div class="text-sm font-bold text-slate-900 mt-1">${this.esc(u.nombre)}</div>
                       <div class="text-xs text-slate-500">Usuario: <b class="text-slate-800">${this.esc(u.username)}</b> · Cambia precios: <b>${u.cambiarPreciosSucursal ? 'Sí' : 'No'}</b></div>
                     </div>
@@ -2363,25 +2593,59 @@
 
     openUserModal(id = null) {
       const u = id ? (this.db.usuarios || []).find(x => x.id === id) : null;
+      const emps = (this.db.empleados || []).filter(e => e.activo !== false);
       this.openModal(u ? 'Editar operador de caja' : 'Nuevo cajero / encargado', `
         <form id="usr-form" class="space-y-3 text-xs">
-          <input name="nombre" required value="${this.esc(u ? u.nombre : '')}" placeholder="Nombre completo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Empleado vinculado (Personal y RRHH)</label>
+            <select id="usr-emp-sel" name="empleadoId" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="">— Sin vincular —</option>
+              ${emps.map(e => `<option value="${this.esc(e.id)}" data-nom="${this.esc((e.nombre + ' ' + e.apellido).trim())}" data-user="${this.esc(normText(e.nombre).split(/\s+/)[0] || '')}" ${(u && u.empleadoId === e.id) ? 'selected' : ''}>${this.esc(e.apellido)}, ${this.esc(e.nombre)}${e.sector ? ' · ' + this.esc(e.sector) : ''}</option>`).join('')}
+            </select>
+            <div class="text-[10.5px] text-slate-500 mt-0.5">Permite imputar faltantes de caja directamente a la cuenta del empleado.</div>
+          </div>
+          <input id="usr-nom-inp" name="nombre" required value="${this.esc(u ? u.nombre : '')}" placeholder="Nombre completo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
           <div class="grid grid-cols-2 gap-2">
-            <input name="username" required value="${this.esc(u ? u.username : '')}" placeholder="Usuario *" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <input id="usr-user-inp" name="username" required value="${this.esc(u ? u.username : '')}" placeholder="Usuario *" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
             <select name="rol" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"><option value="CAJERO" ${(u && u.rol === 'CAJERO') ? 'selected' : ''}>Cajero</option><option value="SUPERVISOR" ${(u && u.rol === 'SUPERVISOR') ? 'selected' : ''}>Encargado / Supervisor</option><option value="ADMIN" ${(u && u.rol === 'ADMIN') ? 'selected' : ''}>Administrador</option></select>
           </div>
-          <input name="pin" type="password" placeholder="PIN ${u ? '(vacío = mantener)' : '*'}" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+          <input name="pin" type="password" placeholder="PIN ${u ? '(vacío = mantener)' : '(mín. 4 caracteres) *'}" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
           <label class="flex items-center gap-2 font-semibold pt-1"><input type="checkbox" name="cambiarPreciosSucursal" ${(u && u.cambiarPreciosSucursal) ? 'checked' : ''} /> Puede cambiar precios en sucursal</label>
           <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar</button>
         </form>`, 'max-w-sm');
 
+      const empSel = document.getElementById('usr-emp-sel');
+      const nomInp = document.getElementById('usr-nom-inp');
+      const userInp = document.getElementById('usr-user-inp');
+      if (empSel && !u) {
+        empSel.onchange = () => {
+          const opt = empSel.options[empSel.selectedIndex];
+          if (!opt || !opt.value) return;
+          if (!nomInp.value.trim()) nomInp.value = String(opt.getAttribute('data-nom') || '').toUpperCase();
+          if (!userInp.value.trim()) userInp.value = String(opt.getAttribute('data-user') || '');
+        };
+      }
+
       document.getElementById('usr-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        await this.api('/api/usuarios/guardar', { id: u ? u.id : '', nombre: fd.get('nombre'), username: fd.get('username'), rol: fd.get('rol'), pin: fd.get('pin'), cambiarPreciosSucursal: fd.get('cambiarPreciosSucursal') === 'on' });
-        this.closeModal();
-        await this.reload();
-        this.render();
+        try {
+          await this.api('/api/usuarios/guardar', {
+            id: u ? u.id : '',
+            empleadoId: String(fd.get('empleadoId') || '').trim(),
+            nombre: fd.get('nombre'),
+            username: fd.get('username'),
+            rol: fd.get('rol'),
+            pin: fd.get('pin'),
+            cambiarPreciosSucursal: fd.get('cambiarPreciosSucursal') === 'on'
+          });
+          this.closeModal();
+          await this.reload();
+          this.render();
+          this.toast('Operador guardado correctamente');
+        } catch (err) {
+          this.toast(err.message || 'No se pudo guardar el operador', false);
+        }
       };
     },
 

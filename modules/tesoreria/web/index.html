@@ -31,6 +31,9 @@
         <p class="text-xs text-slate-500 mt-0.5">Retiros de caja de sucursales, ingresos, egresos por tipo, salida de cheques y cierres diarios</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <button data-edit-only="true" id="btn-abrir-caja-tes" onclick="openAperturaModal()" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm transition">
+          Abrir Caja
+        </button>
         <button data-edit-only="true" onclick="openMovModal('retiro_caja')" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1"/></svg>
           Retiro de Caja
@@ -53,6 +56,17 @@
         </button>
       </div>
     </header>
+
+    <!-- Banner de Caja Cerrada -->
+    <div id="tes-closed-banner" class="hidden rounded-xl border border-amber-300 bg-amber-50 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs text-amber-950">
+        <div class="font-bold text-sm">Caja de Tesorería cerrada</div>
+        <div id="tes-closed-banner-sub" class="mt-0.5 text-amber-900">Abrí la caja confirmando el saldo inicial del cierre anterior para registrar movimientos del día.</div>
+      </div>
+      <button data-edit-only="true" type="button" onclick="openAperturaModal()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold shadow-sm">
+        Abrir Caja del Día
+      </button>
+    </div>
 
     <!-- KPIs -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
@@ -620,6 +634,40 @@
     </form>
   </div>
 
+  <!-- Modal Apertura de Caja de Tesorería -->
+  <div id="modal-apertura-tes" class="no-print hidden fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+    <form onsubmit="confirmarAperturaTes(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Abrir Caja de Tesorería</h3>
+          <p class="text-[11px] text-slate-500">El saldo inicial debe coincidir con el saldo final del cierre anterior.</p>
+        </div>
+        <button type="button" onclick="closeAperturaModal()" class="p-1 rounded-lg text-slate-400 hover:bg-slate-200">✕</button>
+      </div>
+      <div class="p-6 space-y-3.5 text-xs">
+        <div id="ap-info-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
+          <div class="flex justify-between"><span class="text-slate-500">Último cierre:</span><strong id="ap-last-num" class="text-slate-900">—</strong></div>
+          <div class="flex justify-between"><span class="text-slate-500">Saldo final esperado:</span><strong id="ap-expected" class="text-sm text-blue-700 tabular-nums">$ 0,00</strong></div>
+        </div>
+        <div id="ap-neg-warn" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 text-[11px]">
+          El último cierre registrado quedó con saldo negativo. Ingresá el efectivo real disponible hoy para regularizar la apertura.
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Saldo inicial recibido en efectivo ($) *</label>
+          <input type="number" step="0.01" min="0" id="ap-saldo-ini" required class="w-full px-3 py-2.5 rounded-lg border-2 border-slate-300 focus:border-blue-600 font-bold text-base tabular-nums outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Responsable de apertura *</label>
+          <input type="text" id="ap-resp" required class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+      </div>
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeAperturaModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700">Cancelar</button>
+        <button type="submit" class="px-5 py-2 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Confirmar Apertura</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Modal Cierre de Caja -->
   <div id="modal-cierre" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
     <form onsubmit="confirmarCierre(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
@@ -742,6 +790,9 @@
     let pendingChequeFile = null;
     let lastSaldoInicial = 0;
     let currentTeorico = 0;
+    let cajaAbierta = true;
+    let tesSesion = null;
+    const TES_SESION_KEY = 'tesoreria_caja_sesion';
 
     const todayISO = () => new Date().toISOString().slice(0, 10);
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
@@ -817,13 +868,14 @@
     }
 
     async function loadAll() {
-      const [movR, cieR, pendR, fcR, mcR, posRetR, attIds] = await Promise.all([
+      const [movR, cieR, pendR, fcR, mcR, posRetR, sessR, attIds] = await Promise.all([
         sb.from('tesoreria_movimientos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
         sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('clients').select('id,name').eq('is_active', true).order('name'),
         sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre'),
         sb.from('pos_retiros_pendientes').select('*').order('created_at', { ascending: false }).limit(250),
+        sb.from('sistema_config').select('valor').eq('clave', TES_SESION_KEY).maybeSingle(),
         window.SuiteAttachments ? window.SuiteAttachments.listIds('tesoreria') : Promise.resolve([])
       ]);
       tesoreriaAdjuntosSet = new Set(Array.isArray(attIds) ? attIds : []);
@@ -861,7 +913,28 @@
       allPendientes = pendR.data || [];
       frigoClients = fcR.data || [];
       mayClients = mcR.data || [];
-      lastSaldoInicial = allCierres.length > 0 ? Number(allCierres[0].arqueo_real || 0) : 0;
+
+      tesSesion = null;
+      if (sessR && sessR.data && sessR.data.valor) {
+        try { tesSesion = JSON.parse(sessR.data.valor); } catch {}
+      }
+      const openNow = allMovs.filter(m => !m.cierre_id);
+      const lastCierre = allCierres.length > 0 ? allCierres[0] : null;
+      const lastArqueoVal = lastCierre ? Number(lastCierre.arqueo_real || 0) : 0;
+      if (tesSesion && typeof tesSesion.abierta === 'boolean') {
+        cajaAbierta = tesSesion.abierta === true;
+        lastSaldoInicial = cajaAbierta ? Math.max(0, Number(tesSesion.saldo_inicial || 0)) : Math.max(0, lastArqueoVal);
+      } else if (openNow.length > 0) {
+        cajaAbierta = true;
+        lastSaldoInicial = Math.max(0, lastArqueoVal);
+      } else if (lastCierre) {
+        cajaAbierta = false;
+        lastSaldoInicial = Math.max(0, lastArqueoVal);
+      } else {
+        cajaAbierta = true;
+        lastSaldoInicial = 0;
+      }
+
       initHistorialFilters();
       renderAll();
     }
@@ -914,8 +987,24 @@
       });
       currentTeorico = lastSaldoInicial + ingEf - egrEf;
 
-      document.getElementById('kpi-saldo').textContent = fmtMoney(currentTeorico);
-      document.getElementById('kpi-saldo-ini').textContent = 'Saldo inicial: ' + fmtMoney(lastSaldoInicial);
+      const btnOpen = document.getElementById('btn-abrir-caja-tes');
+      if (btnOpen) btnOpen.classList.toggle('hidden', cajaAbierta);
+      const closedBanner = document.getElementById('tes-closed-banner');
+      if (closedBanner) {
+        closedBanner.classList.toggle('hidden', cajaAbierta);
+        const lastC = allCierres.length > 0 ? allCierres[0] : null;
+        const subEl = document.getElementById('tes-closed-banner-sub');
+        if (subEl) {
+          subEl.textContent = lastC
+            ? `Último cierre #${lastC.numero_cierre} (${lastC.fecha}) terminó con ${fmtMoney(lastC.arqueo_real)}. Abrí la caja para comenzar el día.`
+            : 'Abrí la caja para comenzar a registrar movimientos del día.';
+        }
+      }
+
+      const saldoEl = document.getElementById('kpi-saldo');
+      saldoEl.textContent = fmtMoney(currentTeorico);
+      saldoEl.className = 'text-xl font-bold mt-1 tabular-nums truncate ' + (currentTeorico < 0 ? 'text-rose-700' : 'text-slate-900');
+      document.getElementById('kpi-saldo-ini').textContent = `Saldo inicial: ${fmtMoney(lastSaldoInicial)} (+${fmtMoney(ingEf)} / -${fmtMoney(egrEf)})`;
       document.getElementById('kpi-ingresos').textContent = fmtMoney(ingTot);
       document.getElementById('kpi-ing-count').textContent = `Retiros: ${fmtMoney(retTot)} · Otros: ${fmtMoney(otrosIngTot)}`;
       document.getElementById('kpi-egresos').textContent = fmtMoney(egrCajaTot);
@@ -1390,8 +1479,68 @@
       doc.save(`Tesoreria_Historial_${d}_a_${h}.pdf`);
     }
 
+    // === APERTURA DE CAJA DE TESORERÍA ===
+    function requireCajaAbierta() {
+      if (cajaAbierta) return true;
+      openAperturaModal();
+      return false;
+    }
+
+    function openAperturaModal() {
+      const lastC = allCierres.length > 0 ? allCierres[0] : null;
+      const esperadoRaw = lastC ? Number(lastC.arqueo_real || 0) : 0;
+      const isNegHist = esperadoRaw < -0.009;
+      document.getElementById('ap-last-num').textContent = lastC ? `#${lastC.numero_cierre} (${lastC.fecha})` : 'Sin cierres previos';
+      document.getElementById('ap-expected').textContent = fmtMoney(esperadoRaw);
+      document.getElementById('ap-neg-warn').classList.toggle('hidden', !isNegHist);
+      document.getElementById('ap-saldo-ini').value = isNegHist ? '0.00' : esperadoRaw.toFixed(2);
+      document.getElementById('ap-resp').value = window.SuiteContext ? window.SuiteContext.getUserName() : '';
+      document.getElementById('modal-apertura-tes').classList.remove('hidden');
+      setTimeout(() => document.getElementById('ap-saldo-ini')?.focus(), 40);
+    }
+
+    function closeAperturaModal() {
+      document.getElementById('modal-apertura-tes').classList.add('hidden');
+    }
+
+    async function confirmarAperturaTes(e) {
+      e.preventDefault();
+      const lastC = allCierres.length > 0 ? allCierres[0] : null;
+      const esperadoRaw = lastC ? Number(lastC.arqueo_real || 0) : 0;
+      const ingresado = Number(document.getElementById('ap-saldo-ini').value || 0);
+      const resp = document.getElementById('ap-resp').value.trim() || 'Tesorería';
+      if (isNaN(ingresado) || ingresado < 0) {
+        alert('El saldo inicial no puede ser negativo.');
+        return;
+      }
+      if (lastC && esperadoRaw >= 0 && Math.abs(ingresado - esperadoRaw) > 0.01) {
+        alert(`El saldo inicial ingresado (${fmtMoney(ingresado)}) debe coincidir exactamente con el saldo final del último cierre (${fmtMoney(esperadoRaw)}).`);
+        return;
+      }
+      const payload = {
+        abierta: true,
+        fecha_apertura: todayISO(),
+        hora_apertura: new Date().toTimeString().slice(0, 5),
+        saldo_inicial: Number(ingresado.toFixed(2)),
+        abierto_por: resp,
+        ultimo_cierre_id: lastC ? lastC.id : null
+      };
+      const { error } = await sb.from('sistema_config').upsert({
+        clave: TES_SESION_KEY,
+        valor: JSON.stringify(payload),
+        updated_at: new Date().toISOString()
+      });
+      if (error) { alert('Error al abrir caja: ' + error.message); return; }
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log('Tesorería', 'APERTURA_CAJA', 'Caja Tesorería', `Saldo inicial: ${fmtMoney(ingresado)} · Resp: ${resp}`);
+      }
+      closeAperturaModal();
+      await loadAll();
+    }
+
     // === MODAL SALIDA DE CHEQUES ===
     async function openChequeSalidaModal() {
+      if (!requireCajaAbierta()) return;
       pendingChequeFile = null;
       const aiSt = document.getElementById('chq-ai-status');
       if (aiSt) aiSt.textContent = 'Subí una foto del cheque o pegá con Ctrl+V para autocompletar y dejarlo adjunto';
@@ -1581,6 +1730,7 @@
 
     // === MODAL MOVIMIENTO REGULAR ===
     function openMovModal(mode) {
+      if (!requireCajaAbierta()) return;
       const isRetiro = mode === 'retiro_caja';
       const tipo = isRetiro ? 'ingreso' : mode;
       document.getElementById('m-id').value = '';
@@ -1688,6 +1838,10 @@
         if (!sucursalRef) { alert('Seleccione la sucursal de origen del retiro de caja.'); return; }
       } else if (tipo === 'egreso') {
         sucursalRef = document.getElementById('m-sucursal').value || null;
+        if (medio === 'efectivo' && monto > currentTeorico + 0.009) {
+          alert(`Efectivo insuficiente en Tesorería. Disponible actual (incluyendo saldo inicial): ${fmtMoney(currentTeorico)}. No se puede generar saldo negativo.`);
+          return;
+        }
       }
 
       let clienteModulo = null, clienteId = null, clienteNombre = null;
@@ -1738,6 +1892,7 @@
 
     // === CONFIRMACIÓN DE RETIROS DE SUCURSALES PENDIENTES ===
     function openPosRetiroModal(retId) {
+      if (!requireCajaAbierta()) return;
       const item = (posRetirosPendientes || []).find(r => String(r.id || r.retiroSucursalId) === String(retId));
       if (!item) return;
       posRetiroActive = item;
@@ -1873,6 +2028,7 @@
     let cierreEnCurso = false;
 
     function openCierreModal() {
+      if (!requireCajaAbierta()) return;
       const open = getOpenMovs();
       if (!open.length) {
         alert('No hay movimientos nuevos para cerrar en la caja de Tesorería. No se puede realizar un cierre en cero.');
@@ -1943,6 +2099,10 @@
       if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Cerrando caja...'; }
       try {
         const arqueo = Number(document.getElementById('c-arqueo').value || 0);
+        if (isNaN(arqueo) || arqueo < 0) {
+          alert('El arqueo real de efectivo no puede ser negativo.');
+          return;
+        }
         const diff = Number((arqueo - currentTeorico).toFixed(2));
         const resp = document.getElementById('c-resp').value.trim();
         const obs = document.getElementById('c-obs').value.trim() || null;
@@ -1968,6 +2128,17 @@
             alert('Cierre #' + cierre.numero_cierre + ' creado, pero hubo un error al vincular movimientos: ' + updErr.message);
           }
         }
+
+        await sb.from('sistema_config').upsert({
+          clave: TES_SESION_KEY,
+          valor: JSON.stringify({
+            abierta: false,
+            ultimo_cierre_id: cierre.id,
+            ultimo_cierre_numero: cierre.numero_cierre,
+            ultimo_saldo_cierre: arqueo
+          }),
+          updated_at: new Date().toISOString()
+        });
 
         if (window.SuiteAudit) {
           window.SuiteAudit.log('Tesorería', 'CIERRE_CAJA', `Cierre #${cierre.numero_cierre}`, `Movs: ${ids.length} · Ingresos: ${fmtMoney(ingEf)} · Egresos: ${fmtMoney(egrEf)} · Arqueo real: ${fmtMoney(arqueo)} · Dif: ${fmtMoney(diff)} · Resp: ${resp}`);
