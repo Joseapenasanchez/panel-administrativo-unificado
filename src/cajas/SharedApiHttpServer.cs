@@ -2266,6 +2266,8 @@ namespace SistemaVentasPos
                     _cloudSync.PushPosStateAsync(false, false, true, false, false);
                     _cloudSync.EnqueueOrExecuteCloudAction("COMPRA_SUCURSAL", new Dictionary<string, object>
                     {
+                        { "id", compra["id"] },
+                        { "posCompraId", compra["id"] },
                         { "proveedorId", provId },
                         { "proveedorNombre", provNom },
                         { "rubro", provRubro },
@@ -3092,7 +3094,11 @@ namespace SistemaVentasPos
                 SyncArcaRazonesIntoSucursales(db, arca);
 
                 SharedLocalDatabase.AddAudit(db, "Administrador", "BAJA_RAZON_SOCIAL", "Facturación ARCA", "Eliminada razón social \"" + nom + "\"", null);
-                if (_cloudSync != null) _cloudSync.PushPosStateAsync(true, false, false, false, false);
+                if (_cloudSync != null)
+                {
+                    _cloudSync.PushPosStateAsync(true, false, false, false, false);
+                    _cloudSync.EnqueueOrExecuteCloudAction("RAZON_SOCIAL_ELIMINAR", new Dictionary<string, object> { { "id", id } });
+                }
 
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;

@@ -24,6 +24,11 @@ namespace SistemaVentasPos
         public const string MainSupabaseUrl = "https://poapdyxqowccorwlenkn.supabase.co";
         public const string MainSupabaseKey = "sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA";
 
+        // Referencias separadas para Cajas/POS (actualmente consolidadas en poapdyxqowccorwlenkn
+        // por límite global de 2 proyectos gratuitos en Supabase; migrable en 2 líneas).
+        public const string PosSupabaseUrl = MainSupabaseUrl;
+        public const string PosSupabaseKey = MainSupabaseKey;
+
         public const string MaySupabaseUrl = "https://gdkaavwxjemjcrwgjnaf.supabase.co";
         public const string MaySupabaseKey = "sb_publishable_d9A9N-4Y-O7PjeIVoMNTvg_cUiA854l";
 
@@ -43,6 +48,8 @@ namespace SistemaVentasPos
         private Timer _bgTimer;
         private volatile bool _syncInProgress = false;
         private DateTime _lastAppsScriptPullUtc = DateTime.MinValue;
+        private DateTime _lastCatalogFullPullUtc = DateTime.MinValue;
+        private string _lastCatalogDeltaIso = "";
 
         private string _cachedMayAccessToken = "";
         private string _cachedMayRefreshToken = "";
@@ -280,34 +287,85 @@ namespace SistemaVentasPos
                 }
                 List<object> syncClientsFallback = SafeGetList(MainSupabaseUrl + "/rest/v1/mayoristas_clientes_sync?select=client_id,nombre,razon_social,cuit_dni,activo&order=nombre", MainSupabaseKey, MainSupabaseKey);
 
-                // 6. Claves propias de POS y Cajas en sistema_config
-                string cfgUrl = MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.("
-                    + KeyEstadoVivo + "," + KeyCierres + "," + KeyOperaciones + "," + KeyCatalogoDelta + "," + KeyOperadores + "," + KeyRetirosPendientes + ",interpases_correcciones)&select=clave,valor";
-                List<object> posCfgRows = SafeGetList(cfgUrl, MainSupabaseKey, MainSupabaseKey);
+                // 6. Claves administrativas de Interpases en sistema_config + Retiros pendientes relacionales
+                List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=eq.interpases_correcciones&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
                 var cfgMap = new Dictionary<string, Dictionary<string, object>>();
-                var cfgArrMap = new Dictionary<string, List<object>>();
-                foreach (object ro in posCfgRows)
+                if (posCfgRows != null)
                 {
-                    var rd = ro as Dictionary<string, object>;
-                    if (rd == null) continue;
-                    string k = SharedLocalDatabase.Str(rd, "clave", "");
-                    string val = SharedLocalDatabase.Str(rd, "valor", "");
-                    if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(val)) continue;
-                    try
+                    foreach (object ro in posCfgRows)
                     {
-                        string trimmed = val.TrimStart();
-                        if (trimmed.StartsWith("["))
-                        {
-                            var arr = _json.Deserialize<List<object>>(val);
-                            if (arr != null) cfgArrMap[k] = arr;
-                        }
-                        else if (trimmed.StartsWith("{"))
+                        var rd = ro as Dictionary<string, object>;
+                        if (rd == null) continue;
+                        string k = SharedLocalDatabase.Str(rd, "clave", "");
+                        string val = SharedLocalDatabase.Str(rd, "valor", "");
+                        if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(val)) continue;
+                        try
                         {
                             var obj = _json.Deserialize<Dictionary<string, object>>(val);
                             if (obj != null) cfgMap[k] = obj;
                         }
+                        catch { }
                     }
-                    catch { }
+                }
+
+                List<object> cloudRetirosPendRaw = SafeGetList(MainSupabaseUrl + "/rest/v1/pos_retiros_pendientes?select=*&order=created_at.desc&limit=300", MainSupabaseKey, MainSupabaseKey);
+                List<object> mappedRetirosPend = MapRetirosPendientesFromDb(cloudRetirosPendRaw);
+
+                // 6b. Lectura relacional POS desde tablas pos_* (sin límite JSON de 250 ventas)
+                List<object> posTurnosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?select=puesto_key,estado,data", PosSupabaseKey, PosSupabaseKey);
+                List<object> posRazonesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_razones_sociales?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
+                List<object> posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
+                List<object> posCierresRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?select=data&order=fecha_cierre.desc,numero.desc&limit=500", PosSupabaseKey, PosSupabaseKey);
+                List<object> posVentasRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_ventas?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
+                List<object> posMovsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_movimientos_caja?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
+                List<object> posCobrosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cobros_ctacte?select=data&order=created_at.desc&limit=300", PosSupabaseKey, PosSupabaseKey);
+                List<object> posAudRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_auditoria?select=data&order=created_at.desc&limit=300", PosSupabaseKey, PosSupabaseKey);
+                List<object> posOpsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_operadores?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
+                List<object> posPromosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_promociones?select=data&order=id", PosSupabaseKey, PosSupabaseKey);
+                List<object> posHistRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_historial_precios?select=*&order=created_at.desc&limit=250", PosSupabaseKey, PosSupabaseKey);
+
+                bool doFullCatalog = includeInterpasesRemote
+                    || _lastCatalogFullPullUtc == DateTime.MinValue
+                    || string.IsNullOrEmpty(_lastCatalogDeltaIso)
+                    || (DateTime.UtcNow - _lastCatalogFullPullUtc).TotalSeconds >= 60;
+                string newDeltaStamp = DateTime.UtcNow.AddSeconds(-5).ToString("o");
+                List<object> posArtsRows = null;
+                List<object> posPricesRows = null;
+                if (doFullCatalog)
+                {
+                    posArtsRows = SafeGetListPaginated(PosSupabaseUrl + "/rest/v1/pos_articulos?select=codigo_interno,codigo_barras,nombre,rubro,sector,es_pesable,iva,precio_base,creado_en_pos,activo,updated_at&order=codigo_interno", PosSupabaseKey, PosSupabaseKey, 1000);
+                    posPricesRows = SafeGetListPaginated(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?select=codigo_interno,sucursal_id,precio,pendiente_etiqueta,updated_by,updated_at&order=codigo_interno,sucursal_id", PosSupabaseKey, PosSupabaseKey, 1000);
+                    if (posArtsRows != null && posPricesRows != null)
+                    {
+                        _lastCatalogFullPullUtc = DateTime.UtcNow;
+                        _lastCatalogDeltaIso = newDeltaStamp;
+                    }
+                }
+                else
+                {
+                    string gtEnc = Uri.EscapeDataString(_lastCatalogDeltaIso);
+                    posArtsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_articulos?updated_at=gt." + gtEnc + "&select=codigo_interno,codigo_barras,nombre,rubro,sector,es_pesable,iva,precio_base,creado_en_pos,activo,updated_at", PosSupabaseKey, PosSupabaseKey);
+                    posPricesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?updated_at=gt." + gtEnc + "&select=codigo_interno,sucursal_id,precio,pendiente_etiqueta,updated_by,updated_at", PosSupabaseKey, PosSupabaseKey);
+                    if (posArtsRows != null && posPricesRows != null)
+                    {
+                        _lastCatalogDeltaIso = newDeltaStamp;
+                    }
+                }
+
+                Dictionary<string, object> arcaMetaRemote = null;
+                Dictionary<string, object> secuenciasRemote = null;
+                if (posCfgGenRows != null)
+                {
+                    foreach (object co in posCfgGenRows)
+                    {
+                        var cd = co as Dictionary<string, object>;
+                        if (cd == null) continue;
+                        string k = SharedLocalDatabase.Str(cd, "clave", "");
+                        if (k == "arca_meta" && cd.ContainsKey("valor") && cd["valor"] is Dictionary<string, object>)
+                            arcaMetaRemote = (Dictionary<string, object>)cd["valor"];
+                        else if (k == "secuencias" && cd.ContainsKey("valor") && cd["valor"] is Dictionary<string, object>)
+                            secuenciasRemote = (Dictionary<string, object>)cd["valor"];
+                    }
                 }
 
                 // 7. Interpases reales desde Google Apps Script (cada 12s o si se fuerza)
@@ -342,11 +400,9 @@ namespace SistemaVentasPos
                     }
 
                     var savedPvs = new Dictionary<string, object>();
-                    if (cfgMap.ContainsKey(KeyEstadoVivo) && cfgMap[KeyEstadoVivo].ContainsKey("arcaConfig"))
+                    if (arcaMetaRemote != null && arcaMetaRemote.ContainsKey("puntosVentaPorSucursal") && arcaMetaRemote["puntosVentaPorSucursal"] is Dictionary<string, object>)
                     {
-                        var acRemote = cfgMap[KeyEstadoVivo]["arcaConfig"] as Dictionary<string, object>;
-                        if (acRemote != null && acRemote.ContainsKey("puntosVentaPorSucursal") && acRemote["puntosVentaPorSucursal"] is Dictionary<string, object>)
-                            savedPvs = (Dictionary<string, object>)acRemote["puntosVentaPorSucursal"];
+                        savedPvs = (Dictionary<string, object>)arcaMetaRemote["puntosVentaPorSucursal"];
                     }
                     else
                     {
@@ -566,52 +622,85 @@ namespace SistemaVentasPos
                         local["clientes"] = mappedClients;
                     }
 
-                    // Retiros de caja sincronizados con Tesorería (Pendiente por recibir vs Confirmado / Modificado)
-                    if (cfgArrMap.ContainsKey(KeyRetirosPendientes))
+                    // Retiros de caja sincronizados con Tesorería (tabla relacional pos_retiros_pendientes)
+                    if (mappedRetirosPend != null)
                     {
-                        local["tesoreriaRetirosPendientes"] = cfgArrMap[KeyRetirosPendientes];
+                        local["tesoreriaRetirosPendientes"] = mappedRetirosPend;
                     }
 
                     // Estado de Cajas POS (solo si no hay operaciones offline sin subir para no pisar cambios locales)
                     var pendingQ = SharedLocalDatabase.GetObjList(local, "colaNubePendiente");
                     if (pendingQ.Count == 0)
                     {
-                        if (cfgMap.ContainsKey(KeyEstadoVivo))
+                        if (posTurnosRows != null)
                         {
-                            var ev = cfgMap[KeyEstadoVivo];
-                            if (ev.ContainsKey("cajasAbiertas") && ev["cajasAbiertas"] is Dictionary<string, object>)
-                                local["cajasAbiertas"] = ev["cajasAbiertas"];
-                            if (ev.ContainsKey("arcaConfig") && ev["arcaConfig"] is Dictionary<string, object>)
-                                local["arcaConfig"] = ev["arcaConfig"];
-                            if (ev.ContainsKey("secuencias") && ev["secuencias"] is Dictionary<string, object>)
-                                MergeSequencesMax(SharedLocalDatabase.GetDict(local, "secuencias"), (Dictionary<string, object>)ev["secuencias"]);
+                            var abiertas = new Dictionary<string, object>();
+                            foreach (object to in posTurnosRows)
+                            {
+                                var td = to as Dictionary<string, object>;
+                                if (td == null) continue;
+                                if (SharedLocalDatabase.Str(td, "estado", "").ToUpperInvariant() != "ABIERTA") continue;
+                                string pk = SharedLocalDatabase.Str(td, "puesto_key", "");
+                                var dataObj = td.ContainsKey("data") ? td["data"] as Dictionary<string, object> : null;
+                                if (!string.IsNullOrEmpty(pk) && dataObj != null) abiertas[pk] = dataObj;
+                            }
+                            local["cajasAbiertas"] = abiertas;
                         }
-                        if (cfgArrMap.ContainsKey(KeyCierres))
+                        if (arcaMetaRemote != null || (posRazonesRows != null && posRazonesRows.Count > 0))
                         {
-                            local["cierresCaja"] = cfgArrMap[KeyCierres];
+                            var acMerged = arcaMetaRemote != null ? arcaMetaRemote : SharedLocalDatabase.GetDict(local, "arcaConfig");
+                            if (posRazonesRows != null && posRazonesRows.Count > 0)
+                            {
+                                acMerged["razonesSociales"] = MapRazonesSocialesFromDb(posRazonesRows);
+                            }
+                            local["arcaConfig"] = acMerged;
                         }
-                        if (cfgMap.ContainsKey(KeyOperaciones))
+                        if (secuenciasRemote != null)
                         {
-                            var op = cfgMap[KeyOperaciones];
-                            if (op.ContainsKey("ventas")) local["ventas"] = op["ventas"];
-                            if (op.ContainsKey("movimientosCajaSucursal")) local["movimientosCajaSucursal"] = op["movimientosCajaSucursal"];
-                            if (op.ContainsKey("cobrosCtaCte")) local["cobrosCtaCte"] = op["cobrosCtaCte"];
-                            if (op.ContainsKey("auditoria")) local["auditoria"] = op["auditoria"];
+                            MergeSequencesMax(SharedLocalDatabase.GetDict(local, "secuencias"), secuenciasRemote);
                         }
-                        if (cfgArrMap.ContainsKey(KeyOperadores) && cfgArrMap[KeyOperadores].Count > 0)
+                        if (posCierresRows != null)
                         {
-                            local["usuarios"] = cfgArrMap[KeyOperadores];
+                            local["cierresCaja"] = ExtractDataObjects(posCierresRows);
                         }
-                        if (cfgMap.ContainsKey(KeyCatalogoDelta))
+                        if (posVentasRows != null)
                         {
-                            ApplyCatalogDeltaToLocal(local, cfgMap[KeyCatalogoDelta]);
+                            local["ventas"] = ExtractDataObjects(posVentasRows);
+                        }
+                        if (posMovsRows != null)
+                        {
+                            local["movimientosCajaSucursal"] = ExtractDataObjects(posMovsRows);
+                        }
+                        if (posCobrosRows != null)
+                        {
+                            local["cobrosCtaCte"] = ExtractDataObjects(posCobrosRows);
+                        }
+                        if (posAudRows != null)
+                        {
+                            local["auditoria"] = ExtractDataObjects(posAudRows);
+                        }
+                        if (posOpsRows != null && posOpsRows.Count > 0)
+                        {
+                            local["usuarios"] = MapOperadoresFromDb(posOpsRows);
+                        }
+                        if (posArtsRows != null || posPricesRows != null)
+                        {
+                            ApplyRelationalCatalogToLocal(local, posArtsRows, posPricesRows);
+                        }
+                        if (posPromosRows != null && (doFullCatalog || posPromosRows.Count > 0))
+                        {
+                            local["promociones"] = ExtractDataObjects(posPromosRows);
+                        }
+                        if (posHistRows != null && posHistRows.Count > 0)
+                        {
+                            local["historialPrecios"] = MapHistorialPreciosFromDb(posHistRows);
                         }
                     }
 
                     // Reconciliar retiros confirmados/modificados por Tesorería sobre cajas abiertas y cerradas
-                    if (cfgArrMap.ContainsKey(KeyRetirosPendientes))
+                    if (mappedRetirosPend != null && mappedRetirosPend.Count > 0)
                     {
-                        cierresReconciliados = ReconcileTesoreriaRetiros(local, cfgArrMap[KeyRetirosPendientes]);
+                        cierresReconciliados = ReconcileTesoreriaRetiros(local, mappedRetirosPend);
                     }
 
                     // Interpases desde Apps Script + correcciones auditadas de sistema_config
@@ -988,7 +1077,231 @@ namespace SistemaVentasPos
             return list;
         }
 
-        // ==================== ESCRITURA Y COLA OFFLINE NO DESTRUCTIVA ====================
+        // ==================== MAPEO Y SYNC RELACIONAL POS (*) ====================
+        private static string SafeDateIso(string raw)
+        {
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                string s = raw.Trim();
+                if (s.Length >= 10 && Regex.IsMatch(s.Substring(0, 10), "^\\d{4}-\\d{2}-\\d{2}$"))
+                    return s.Substring(0, 10);
+            }
+            return DateTime.Now.ToString("yyyy-MM-dd");
+        }
+
+        private static List<object> ExtractDataObjects(List<object> rows)
+        {
+            var outList = new List<object>();
+            if (rows == null) return outList;
+            foreach (object ro in rows)
+            {
+                var rd = ro as Dictionary<string, object>;
+                if (rd == null) continue;
+                if (rd.ContainsKey("data") && rd["data"] is Dictionary<string, object>)
+                    outList.Add(rd["data"]);
+            }
+            return outList;
+        }
+
+        private static List<object> MapRetirosPendientesFromDb(List<object> rows)
+        {
+            var outList = new List<object>();
+            if (rows == null) return outList;
+            foreach (object ro in rows)
+            {
+                var r = ro as Dictionary<string, object>;
+                if (r == null) continue;
+                string retId = SharedLocalDatabase.Str(r, "retiro_sucursal_id", SharedLocalDatabase.Str(r, "id", ""));
+                if (string.IsNullOrEmpty(retId)) continue;
+                var m = new Dictionary<string, object>();
+                m["id"] = SharedLocalDatabase.Str(r, "id", retId);
+                m["retiroSucursalId"] = retId;
+                m["turnoId"] = SharedLocalDatabase.Str(r, "turno_id", "");
+                m["numero"] = SharedLocalDatabase.IntVal(r, "numero");
+                m["fecha"] = SharedLocalDatabase.Str(r, "fecha", "");
+                m["hora"] = SharedLocalDatabase.Str(r, "hora", "");
+                m["sucursalId"] = SharedLocalDatabase.Str(r, "sucursal_id", "");
+                m["sucursalNombre"] = SharedLocalDatabase.Str(r, "sucursal_nombre", "");
+                m["cajaNumero"] = SharedLocalDatabase.Str(r, "caja_numero", "Caja 01");
+                m["cajero"] = SharedLocalDatabase.Str(r, "cajero", "");
+                m["responsable"] = SharedLocalDatabase.Str(r, "responsable", "");
+                string mot = SharedLocalDatabase.Str(r, "motivo", "Retiro de Caja");
+                m["concepto"] = mot;
+                m["motivo"] = mot;
+                double decl = SharedLocalDatabase.Num(r, "monto_declarado");
+                m["montoDeclarado"] = decl;
+                object mcObj = r.ContainsKey("monto_confirmado") ? r["monto_confirmado"] : null;
+                bool hasConf = (mcObj != null);
+                double conf = hasConf ? SharedLocalDatabase.Num(r, "monto_confirmado") : decl;
+                m["montoConfirmado"] = hasConf ? (object)conf : null;
+                m["monto"] = hasConf ? conf : decl;
+                m["modificadoPorTesoreria"] = SharedLocalDatabase.Bool(r, "modificado_por_tesoreria", false);
+                m["estado"] = SharedLocalDatabase.Str(r, "estado", "PENDIENTE").ToUpperInvariant();
+                m["confirmadoPor"] = SharedLocalDatabase.Str(r, "confirmado_por", "");
+                m["confirmadoFecha"] = SharedLocalDatabase.Str(r, "confirmado_fecha", "");
+                m["observacionTesoreria"] = SharedLocalDatabase.Str(r, "observacion_tesoreria", "");
+                outList.Add(m);
+            }
+            return outList;
+        }
+
+        private static List<object> MapRazonesSocialesFromDb(List<object> rows)
+        {
+            var outList = new List<object>();
+            if (rows == null) return outList;
+            foreach (object ro in rows)
+            {
+                var r = ro as Dictionary<string, object>;
+                if (r == null) continue;
+                var m = new Dictionary<string, object>();
+                m["id"] = SharedLocalDatabase.Str(r, "id", "");
+                m["razonSocial"] = SharedLocalDatabase.Str(r, "razon_social", "");
+                m["nombreFantasia"] = SharedLocalDatabase.Str(r, "nombre_fantasia", "");
+                m["cuit"] = SharedLocalDatabase.Str(r, "cuit", "");
+                m["condicionIva"] = SharedLocalDatabase.Str(r, "condicion_iva", "IVA Responsable Inscripto");
+                m["ingresosBrutos"] = SharedLocalDatabase.Str(r, "ingresos_brutos", "");
+                m["inicioActividades"] = SharedLocalDatabase.Str(r, "inicio_actividades", "");
+                m["domicilioFiscal"] = SharedLocalDatabase.Str(r, "domicilio_fiscal", "");
+                m["modo"] = SharedLocalDatabase.Str(r, "modo", "SIN_CONFIGURAR");
+                m["habilitadoFiscal"] = SharedLocalDatabase.Bool(r, "habilitado_fiscal", false);
+                m["certificadoRuta"] = SharedLocalDatabase.Str(r, "certificado_ruta", "");
+                m["certificadoCargado"] = SharedLocalDatabase.Bool(r, "certificado_cargado", false);
+                m["clavePrivadaRuta"] = SharedLocalDatabase.Str(r, "clave_privada_ruta", "");
+                m["clavePrivadaCargada"] = SharedLocalDatabase.Bool(r, "clave_privada_cargada", false);
+                m["simularSinConexion"] = SharedLocalDatabase.Bool(r, "simular_sin_conexion", false);
+                m["sucursalesAsignadas"] = r.ContainsKey("sucursales_asignadas") && r["sucursales_asignadas"] is IEnumerable ? r["sucursales_asignadas"] : new List<object>();
+                m["puntosVentaPorSucursal"] = r.ContainsKey("puntos_venta_por_sucursal") && r["puntos_venta_por_sucursal"] is Dictionary<string, object> ? r["puntos_venta_por_sucursal"] : new Dictionary<string, object>();
+                outList.Add(m);
+            }
+            return outList;
+        }
+
+        private static List<object> MapOperadoresFromDb(List<object> rows)
+        {
+            var outList = new List<object>();
+            if (rows == null) return outList;
+            foreach (object ro in rows)
+            {
+                var r = ro as Dictionary<string, object>;
+                if (r == null) continue;
+                var m = new Dictionary<string, object>();
+                m["id"] = SharedLocalDatabase.Str(r, "id", "");
+                m["username"] = SharedLocalDatabase.Str(r, "username", "");
+                m["nombre"] = SharedLocalDatabase.Str(r, "nombre", "");
+                m["rol"] = SharedLocalDatabase.Str(r, "rol", "CAJERO");
+                m["pin"] = SharedLocalDatabase.Str(r, "pin", "");
+                m["llaveroCodigo"] = SharedLocalDatabase.Str(r, "llavero_codigo", "");
+                m["cambiarPreciosSucursal"] = SharedLocalDatabase.Bool(r, "cambiar_precios_sucursal", false);
+                m["sucursalAsignada"] = SharedLocalDatabase.Str(r, "sucursal_asignada", "");
+                m["activo"] = SharedLocalDatabase.Bool(r, "activo", true);
+                outList.Add(m);
+            }
+            return outList;
+        }
+
+        private static List<object> MapHistorialPreciosFromDb(List<object> rows)
+        {
+            var outList = new List<object>();
+            if (rows == null) return outList;
+            foreach (object ro in rows)
+            {
+                var r = ro as Dictionary<string, object>;
+                if (r == null) continue;
+                var m = new Dictionary<string, object>();
+                m["id"] = SharedLocalDatabase.Str(r, "id", "");
+                m["codigoInterno"] = SharedLocalDatabase.Str(r, "codigo_interno", "");
+                m["nombre"] = SharedLocalDatabase.Str(r, "nombre", "");
+                m["sucursalId"] = SharedLocalDatabase.Str(r, "sucursal_id", "");
+                m["sucursalNombre"] = SharedLocalDatabase.Str(r, "sucursal_nombre", "");
+                m["precioAnterior"] = SharedLocalDatabase.Num(r, "precio_anterior");
+                m["precioNuevo"] = SharedLocalDatabase.Num(r, "precio_nuevo");
+                m["usuario"] = SharedLocalDatabase.Str(r, "usuario", "");
+                m["origen"] = SharedLocalDatabase.Str(r, "origen", "");
+                m["fechaHora"] = SharedLocalDatabase.Str(r, "fecha_hora", "");
+                outList.Add(m);
+            }
+            return outList;
+        }
+
+        private static void ApplyRelationalCatalogToLocal(Dictionary<string, object> local, List<object> artRows, List<object> priceRows)
+        {
+            var arts = SharedLocalDatabase.GetObjList(local, "articulos");
+            var byCode = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            foreach (object ao in arts)
+            {
+                var ad = ao as Dictionary<string, object>;
+                if (ad == null) continue;
+                string ci = SharedLocalDatabase.Str(ad, "codigoInterno", "");
+                if (!string.IsNullOrEmpty(ci) && !byCode.ContainsKey(ci)) byCode[ci] = ad;
+            }
+
+            if (artRows != null)
+            {
+                foreach (object ro in artRows)
+                {
+                    var r = ro as Dictionary<string, object>;
+                    if (r == null) continue;
+                    string ci = SharedLocalDatabase.Str(r, "codigo_interno", "").Trim();
+                    if (string.IsNullOrEmpty(ci)) continue;
+                    Dictionary<string, object> target;
+                    if (!byCode.ContainsKey(ci))
+                    {
+                        target = new Dictionary<string, object>();
+                        target["codigoInterno"] = ci;
+                        target["preciosSucursal"] = new Dictionary<string, object>();
+                        target["preciosUpdatedAt"] = new Dictionary<string, object>();
+                        target["creadoEnPos"] = SharedLocalDatabase.Bool(r, "creado_en_pos", false);
+                        arts.Insert(0, target);
+                        byCode[ci] = target;
+                    }
+                    else
+                    {
+                        target = byCode[ci];
+                    }
+                    string cb = SharedLocalDatabase.Str(r, "codigo_barras", "");
+                    if (!string.IsNullOrEmpty(cb) || !target.ContainsKey("codigoBarras")) target["codigoBarras"] = cb;
+                    string nm = SharedLocalDatabase.Str(r, "nombre", "");
+                    if (!string.IsNullOrEmpty(nm)) target["nombre"] = nm;
+                    string rub = SharedLocalDatabase.Str(r, "rubro", "");
+                    if (!string.IsNullOrEmpty(rub)) target["rubro"] = rub;
+                    string sec = SharedLocalDatabase.Str(r, "sector", "");
+                    if (!string.IsNullOrEmpty(sec)) target["sector"] = sec;
+                    target["esPesable"] = SharedLocalDatabase.Bool(r, "es_pesable", false);
+                    target["iva"] = SharedLocalDatabase.Num(r, "iva");
+                    target["precioBase"] = SharedLocalDatabase.Num(r, "precio_base");
+                    target["activo"] = SharedLocalDatabase.Bool(r, "activo", true);
+                    if (SharedLocalDatabase.Bool(r, "creado_en_pos", false)) target["creadoEnPos"] = true;
+                }
+            }
+
+            if (priceRows != null)
+            {
+                foreach (object po in priceRows)
+                {
+                    var pr = po as Dictionary<string, object>;
+                    if (pr == null) continue;
+                    string ci = SharedLocalDatabase.Str(pr, "codigo_interno", "").Trim();
+                    string sid = SharedLocalDatabase.Str(pr, "sucursal_id", "").Trim();
+                    if (string.IsNullOrEmpty(ci) || string.IsNullOrEmpty(sid) || !byCode.ContainsKey(ci)) continue;
+                    var target = byCode[ci];
+                    var tgtPrices = SharedLocalDatabase.GetDict(target, "preciosSucursal");
+                    var tgtTs = SharedLocalDatabase.GetDict(target, "preciosUpdatedAt");
+                    string remoteStamp = SharedLocalDatabase.Str(pr, "updated_at", "");
+                    string localStamp = SharedLocalDatabase.Str(tgtTs, sid, "");
+                    bool takeRemote = !tgtPrices.ContainsKey(sid)
+                        || string.IsNullOrEmpty(localStamp)
+                        || (!string.IsNullOrEmpty(remoteStamp) && string.CompareOrdinal(remoteStamp, localStamp) >= 0);
+                    if (takeRemote)
+                    {
+                        tgtPrices[sid] = SharedLocalDatabase.Num(pr, "precio");
+                        if (!string.IsNullOrEmpty(remoteStamp)) tgtTs[sid] = remoteStamp;
+                        if (SharedLocalDatabase.Bool(pr, "pendiente_etiqueta", false)) target["pendienteEtiqueta"] = true;
+                    }
+                }
+            }
+        }
+
+        // ==================== ESCRITURA RELACIONAL Y COLA OFFLINE NO DESTRUCTIVA ====================
         public void PushPosStateAsync(bool pushEstadoVivo, bool pushCierres, bool pushOperaciones, bool pushCatalogo, bool pushOperadores)
         {
             ThreadPool.QueueUserWorkItem(_ =>
@@ -996,38 +1309,8 @@ namespace SistemaVentasPos
                 try
                 {
                     var snap = _db.ReadDbSnapshot();
-                    if (pushEstadoVivo)
-                    {
-                        var ev = new Dictionary<string, object>();
-                        ev["cajasAbiertas"] = SharedLocalDatabase.GetDict(snap, "cajasAbiertas");
-                        ev["arcaConfig"] = SharedLocalDatabase.GetDict(snap, "arcaConfig");
-                        ev["secuencias"] = SharedLocalDatabase.GetDict(snap, "secuencias");
-                        ev["updatedAt"] = DateTime.UtcNow.ToString("o");
-                        if (!UpsertSistemaConfigJson(KeyEstadoVivo, ev)) EnqueueOffline("PUSH_SNAPSHOT", null);
-                    }
-                    if (pushCierres)
-                    {
-                        var cierres = SharedLocalDatabase.GetObjList(snap, "cierresCaja");
-                        if (!UpsertSistemaConfigRaw(KeyCierres, _json.Serialize(cierres))) EnqueueOffline("PUSH_SNAPSHOT", null);
-                    }
-                    if (pushOperaciones)
-                    {
-                        var op = new Dictionary<string, object>();
-                        op["ventas"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "ventas"), 250);
-                        op["movimientosCajaSucursal"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "movimientosCajaSucursal"), 250);
-                        op["cobrosCtaCte"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "cobrosCtaCte"), 150);
-                        op["auditoria"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "auditoria"), 200);
-                        if (!UpsertSistemaConfigJson(KeyOperaciones, op)) EnqueueOffline("PUSH_SNAPSHOT", null);
-                    }
-                    if (pushCatalogo)
-                    {
-                        if (!PushCatalogDeltaMerged(snap)) EnqueueOffline("PUSH_SNAPSHOT", null);
-                    }
-                    if (pushOperadores)
-                    {
-                        var users = SharedLocalDatabase.GetObjList(snap, "usuarios");
-                        if (!UpsertSistemaConfigRaw(KeyOperadores, _json.Serialize(users))) EnqueueOffline("PUSH_SNAPSHOT", null);
-                    }
+                    if (!PushPosSnapshotRelational(snap, pushEstadoVivo, pushCierres, pushOperaciones, pushCatalogo, pushOperadores))
+                        EnqueueOffline("PUSH_SNAPSHOT", null);
                 }
                 catch
                 {
@@ -1036,130 +1319,443 @@ namespace SistemaVentasPos
             });
         }
 
-        private bool PushCatalogDeltaMerged(Dictionary<string, object> snap)
+        private bool PushPosSnapshotRelational(Dictionary<string, object> snap, bool pushEstadoVivo, bool pushCierres, bool pushOperaciones, bool pushCatalogo, bool pushOperadores)
         {
-            var localDelta = BuildCatalogDeltaFromSnapshot(snap);
-            var remoteDelta = ReadSistemaConfigJson(KeyCatalogoDelta);
-            if (remoteDelta != null)
+            bool ok = true;
+            if (pushEstadoVivo)
             {
-                // Merge nuevosArticulos por codigoInterno preservando los precios más recientes por sucursal
-                var mergedNuevos = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
-                if (remoteDelta.ContainsKey("nuevosArticulos") && remoteDelta["nuevosArticulos"] is IEnumerable)
+                var abiertas = SharedLocalDatabase.GetDict(snap, "cajasAbiertas");
+                var turnoRows = new List<object>();
+                foreach (var kv in abiertas)
                 {
-                    foreach (object ro in (IEnumerable)remoteDelta["nuevosArticulos"])
-                    {
-                        var rd = ro as Dictionary<string, object>;
-                        if (rd == null) continue;
-                        string ci = SharedLocalDatabase.Str(rd, "codigoInterno", "");
-                        if (!string.IsNullOrEmpty(ci)) mergedNuevos[ci] = rd;
-                    }
+                    var ca = kv.Value as Dictionary<string, object>;
+                    if (ca == null) continue;
+                    var row = new Dictionary<string, object>();
+                    row["puesto_key"] = kv.Key;
+                    row["turno_id"] = SharedLocalDatabase.Str(ca, "turnoId", kv.Key);
+                    row["sucursal_id"] = SharedLocalDatabase.Str(ca, "sucursalId", "");
+                    row["sucursal_nombre"] = SharedLocalDatabase.Str(ca, "sucursalNombre", "");
+                    row["caja_numero"] = SharedLocalDatabase.Str(ca, "cajaNumero", "Caja 01");
+                    row["cajero_id"] = SharedLocalDatabase.Str(ca, "cajeroId", "");
+                    row["cajero_nombre"] = SharedLocalDatabase.Str(ca, "cajeroNombre", "");
+                    row["fecha_apertura"] = SharedLocalDatabase.Str(ca, "fechaApertura", "");
+                    row["hora_apertura"] = SharedLocalDatabase.Str(ca, "horaApertura", "");
+                    row["fondo_inicial"] = SharedLocalDatabase.Num(ca, "fondoInicial");
+                    row["estado"] = "ABIERTA";
+                    row["data"] = ca;
+                    row["updated_at"] = DateTime.UtcNow.ToString("o");
+                    turnoRows.Add(row);
                 }
-                if (localDelta.ContainsKey("nuevosArticulos") && localDelta["nuevosArticulos"] is IEnumerable)
-                {
-                    foreach (object lo in (IEnumerable)localDelta["nuevosArticulos"])
-                    {
-                        var ld = lo as Dictionary<string, object>;
-                        if (ld == null) continue;
-                        string ci = SharedLocalDatabase.Str(ld, "codigoInterno", "");
-                        if (string.IsNullOrEmpty(ci)) continue;
-                        if (mergedNuevos.ContainsKey(ci))
-                        {
-                            var tgt = mergedNuevos[ci];
-                            MergeBranchPricesByTimestamp(tgt, ld);
-                            foreach (var kv in ld)
-                            {
-                                if (kv.Key == "preciosSucursal" || kv.Key == "preciosUpdatedAt") continue;
-                                tgt[kv.Key] = kv.Value;
-                            }
-                        }
-                        else
-                        {
-                            mergedNuevos[ci] = ld;
-                        }
-                    }
-                }
-                var outNuevos = new List<object>();
-                foreach (var kv in mergedNuevos) outNuevos.Add(kv.Value);
-                localDelta["nuevosArticulos"] = outNuevos;
+                if (turnoRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_cajas_turnos", "puesto_key", turnoRows, PosSupabaseKey, 100) && ok;
 
-                // Merge overrides por codigoInterno y sucursal (evita pisar cambios simultáneos de otras sucursales)
-                var mergedOv = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                if (remoteDelta.ContainsKey("overrides") && remoteDelta["overrides"] is Dictionary<string, object>)
+                // Marcar como CERRADA los puestos de cierres recientes que ya no figuren en cajasAbiertas (sin DELETE)
+                var cierresList = TakeFirst(SharedLocalDatabase.GetObjList(snap, "cierresCaja"), 20);
+                var closedPks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (object co in cierresList)
                 {
-                    foreach (var kv in (Dictionary<string, object>)remoteDelta["overrides"])
+                    var cd = co as Dictionary<string, object>;
+                    if (cd == null) continue;
+                    string pk = SharedLocalDatabase.Str(cd, "puestoKey", "");
+                    if (!string.IsNullOrEmpty(pk) && !abiertas.ContainsKey(pk) && closedPks.Add(pk))
                     {
-                        var rd = kv.Value as Dictionary<string, object>;
-                        if (rd != null) mergedOv[kv.Key] = rd;
+                        try
+                        {
+                            var patchObj = new Dictionary<string, object>();
+                            patchObj["estado"] = "CERRADA";
+                            patchObj["updated_at"] = DateTime.UtcNow.ToString("o");
+                            HttpJson(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?puesto_key=eq." + Uri.EscapeDataString(pk) + "&estado=eq.ABIERTA", "PATCH", PosSupabaseKey, PosSupabaseKey, _json.Serialize(patchObj), "return=minimal", 7000);
+                        }
+                        catch { }
                     }
                 }
-                if (localDelta.ContainsKey("overrides") && localDelta["overrides"] is Dictionary<string, object>)
+
+                var arca = SharedLocalDatabase.GetDict(snap, "arcaConfig");
+                var cfgGenRows = new List<object>();
+                cfgGenRows.Add(new Dictionary<string, object> { { "clave", "arca_meta" }, { "valor", arca }, { "updated_at", DateTime.UtcNow.ToString("o") } });
+                cfgGenRows.Add(new Dictionary<string, object> { { "clave", "secuencias" }, { "valor", SharedLocalDatabase.GetDict(snap, "secuencias") }, { "updated_at", DateTime.UtcNow.ToString("o") } });
+                ok = UpsertRowsBatched(PosSupabaseUrl, "pos_config_general", "clave", cfgGenRows, PosSupabaseKey, 20) && ok;
+
+                var razones = SharedLocalDatabase.GetObjList(arca, "razonesSociales");
+                if (razones.Count > 0)
                 {
-                    foreach (var kv in (Dictionary<string, object>)localDelta["overrides"])
+                    var rsRows = new List<object>();
+                    foreach (object ro in razones)
                     {
-                        var ld = kv.Value as Dictionary<string, object>;
-                        if (ld == null) continue;
-                        if (mergedOv.ContainsKey(kv.Key) && mergedOv[kv.Key] is Dictionary<string, object>)
-                        {
-                            var tgt = (Dictionary<string, object>)mergedOv[kv.Key];
-                            MergeBranchPricesByTimestamp(tgt, ld);
-                            foreach (var pkv in ld)
-                            {
-                                if (pkv.Key == "preciosSucursal" || pkv.Key == "preciosUpdatedAt") continue;
-                                tgt[pkv.Key] = pkv.Value;
-                            }
-                        }
-                        else
-                        {
-                            mergedOv[kv.Key] = ld;
-                        }
+                        var rs = ro as Dictionary<string, object>;
+                        if (rs == null) continue;
+                        string rid = SharedLocalDatabase.Str(rs, "id", "");
+                        if (string.IsNullOrEmpty(rid)) continue;
+                        var rr = new Dictionary<string, object>();
+                        rr["id"] = rid;
+                        rr["razon_social"] = SharedLocalDatabase.Str(rs, "razonSocial", "Razón Social");
+                        rr["nombre_fantasia"] = SharedLocalDatabase.Str(rs, "nombreFantasia", "");
+                        rr["cuit"] = SharedLocalDatabase.Str(rs, "cuit", "");
+                        rr["condicion_iva"] = SharedLocalDatabase.Str(rs, "condicionIva", "IVA Responsable Inscripto");
+                        rr["ingresos_brutos"] = SharedLocalDatabase.Str(rs, "ingresosBrutos", "");
+                        rr["inicio_actividades"] = SharedLocalDatabase.Str(rs, "inicioActividades", "");
+                        rr["domicilio_fiscal"] = SharedLocalDatabase.Str(rs, "domicilioFiscal", "");
+                        rr["modo"] = SharedLocalDatabase.Str(rs, "modo", "SIN_CONFIGURAR");
+                        rr["habilitado_fiscal"] = SharedLocalDatabase.Bool(rs, "habilitadoFiscal", false);
+                        rr["certificado_ruta"] = SharedLocalDatabase.Str(rs, "certificadoRuta", "");
+                        rr["certificado_cargado"] = SharedLocalDatabase.Bool(rs, "certificadoCargado", false);
+                        rr["clave_privada_ruta"] = SharedLocalDatabase.Str(rs, "clavePrivadaRuta", "");
+                        rr["clave_privada_cargada"] = SharedLocalDatabase.Bool(rs, "clavePrivadaCargada", false);
+                        rr["simular_sin_conexion"] = SharedLocalDatabase.Bool(rs, "simularSinConexion", false);
+                        rr["sucursales_asignadas"] = rs.ContainsKey("sucursalesAsignadas") && rs["sucursalesAsignadas"] is IEnumerable ? rs["sucursalesAsignadas"] : new List<object>();
+                        rr["puntos_venta_por_sucursal"] = SharedLocalDatabase.GetDict(rs, "puntosVentaPorSucursal");
+                        rr["updated_at"] = DateTime.UtcNow.ToString("o");
+                        rsRows.Add(rr);
                     }
+                    if (rsRows.Count > 0)
+                        ok = UpsertRowsBatched(PosSupabaseUrl, "pos_razones_sociales", "id", rsRows, PosSupabaseKey, 50) && ok;
                 }
-                localDelta["overrides"] = mergedOv;
             }
-            return UpsertSistemaConfigJson(KeyCatalogoDelta, localDelta);
+
+            if (pushCierres)
+            {
+                var cierres = TakeFirst(SharedLocalDatabase.GetObjList(snap, "cierresCaja"), 150);
+                var cRows = new List<object>();
+                foreach (object co in cierres)
+                {
+                    var c = co as Dictionary<string, object>;
+                    if (c == null) continue;
+                    string cid = SharedLocalDatabase.Str(c, "id", "");
+                    if (string.IsNullOrEmpty(cid)) continue;
+                    var row = new Dictionary<string, object>();
+                    row["id"] = cid;
+                    row["numero"] = SharedLocalDatabase.IntVal(c, "numero");
+                    row["turno_id"] = SharedLocalDatabase.Str(c, "turnoId", "");
+                    row["puesto_key"] = SharedLocalDatabase.Str(c, "puestoKey", "");
+                    row["sucursal_id"] = SharedLocalDatabase.Str(c, "sucursalId", "");
+                    row["sucursal_nombre"] = SharedLocalDatabase.Str(c, "sucursalNombre", "");
+                    row["caja_numero"] = SharedLocalDatabase.Str(c, "cajaNumero", "");
+                    row["cajero"] = SharedLocalDatabase.Str(c, "cajero", "");
+                    row["fecha_apertura"] = SharedLocalDatabase.Str(c, "fechaApertura", "");
+                    row["fecha_cierre"] = SafeDateIso(SharedLocalDatabase.Str(c, "fechaCierre", ""));
+                    row["hora_cierre"] = SharedLocalDatabase.Str(c, "horaCierre", "");
+                    row["fondo_inicial"] = SharedLocalDatabase.Num(c, "fondoInicial");
+                    row["total_ventas_bruto"] = SharedLocalDatabase.Num(c, "totalVentasBruto");
+                    row["total_ventas_mostrador"] = SharedLocalDatabase.Num(c, "totalVentasMostrador");
+                    row["monto_neto_caja"] = SharedLocalDatabase.Num(c, "montoNetoCaja");
+                    row["total_anulados_count"] = SharedLocalDatabase.IntVal(c, "totalAnuladosCount");
+                    row["total_anulados_monto"] = SharedLocalDatabase.Num(c, "totalAnuladosMonto");
+                    row["efectivo_esperado"] = SharedLocalDatabase.Num(c, "efectivoEsperado");
+                    row["efectivo_contado"] = SharedLocalDatabase.Num(c, "efectivoContado");
+                    row["diferencia"] = SharedLocalDatabase.Num(c, "diferencia");
+                    row["estado_arqueo"] = SharedLocalDatabase.Str(c, "estadoArqueo", "PENDIENTE");
+                    row["resultado_arqueo"] = SharedLocalDatabase.Str(c, "resultadoArqueo", "");
+                    row["arqueado_por"] = SharedLocalDatabase.Str(c, "arqueadoPor", "");
+                    row["retiros_pendientes_tesoreria"] = SharedLocalDatabase.IntVal(c, "retirosPendientesTesoreria");
+                    row["retiros_modificados_tesoreria"] = SharedLocalDatabase.Bool(c, "retirosModificadosTesoreria", false);
+                    row["data"] = c;
+                    row["updated_at"] = DateTime.UtcNow.ToString("o");
+                    cRows.Add(row);
+                }
+                if (cRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_cierres_caja", "id", cRows, PosSupabaseKey, 50) && ok;
+            }
+
+            if (pushOperaciones)
+            {
+                var ventas = TakeFirst(SharedLocalDatabase.GetObjList(snap, "ventas"), 250);
+                var vRows = new List<object>();
+                foreach (object vo in ventas)
+                {
+                    var v = vo as Dictionary<string, object>;
+                    if (v == null) continue;
+                    string vid = SharedLocalDatabase.Str(v, "id", "");
+                    if (string.IsNullOrEmpty(vid)) continue;
+                    var row = new Dictionary<string, object>();
+                    row["id"] = vid;
+                    row["numero"] = SharedLocalDatabase.Str(v, "numero", "");
+                    row["nro_corto"] = SharedLocalDatabase.IntVal(v, "nroCorto");
+                    row["turno_id"] = SharedLocalDatabase.Str(v, "turnoId", "");
+                    row["sucursal_id"] = SharedLocalDatabase.Str(v, "sucursalId", "");
+                    row["sucursal_nombre"] = SharedLocalDatabase.Str(v, "sucursalNombre", "");
+                    row["caja_numero"] = SharedLocalDatabase.Str(v, "cajaNumero", "");
+                    row["fecha"] = SafeDateIso(SharedLocalDatabase.Str(v, "fecha", ""));
+                    row["hora"] = SharedLocalDatabase.Str(v, "hora", "");
+                    row["cajero"] = SharedLocalDatabase.Str(v, "cajero", "");
+                    row["tipo_comprobante"] = SharedLocalDatabase.Str(v, "tipoComprobante", "PRESUPUESTO");
+                    row["es_delivery"] = SharedLocalDatabase.Bool(v, "esDelivery", false);
+                    row["cliente_id"] = SharedLocalDatabase.Str(v, "clienteId", "");
+                    row["cliente_nombre"] = SharedLocalDatabase.Str(v, "clienteNombre", "");
+                    row["subtotal"] = SharedLocalDatabase.Num(v, "subtotal");
+                    row["descuento_monto"] = SharedLocalDatabase.Num(v, "descuentoMonto");
+                    row["total"] = SharedLocalDatabase.Num(v, "total");
+                    row["metodo_pago_resumen"] = SharedLocalDatabase.Str(v, "metodoPagoResumen", "");
+                    row["estado"] = SharedLocalDatabase.Str(v, "estado", "ACTIVA").ToUpperInvariant();
+                    row["arca_estado"] = SharedLocalDatabase.Str(v, "arcaEstado", "");
+                    row["data"] = v;
+                    row["updated_at"] = DateTime.UtcNow.ToString("o");
+                    vRows.Add(row);
+                }
+                if (vRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_ventas", "id", vRows, PosSupabaseKey, 50) && ok;
+
+                var movs = TakeFirst(SharedLocalDatabase.GetObjList(snap, "movimientosCajaSucursal"), 250);
+                var mRows = new List<object>();
+                foreach (object mo in movs)
+                {
+                    var m = mo as Dictionary<string, object>;
+                    if (m == null) continue;
+                    string mid = SharedLocalDatabase.Str(m, "id", "");
+                    if (string.IsNullOrEmpty(mid)) continue;
+                    var row = new Dictionary<string, object>();
+                    row["id"] = mid;
+                    row["numero"] = SharedLocalDatabase.IntVal(m, "numero");
+                    row["turno_id"] = SharedLocalDatabase.Str(m, "turnoId", "");
+                    row["sucursal_id"] = SharedLocalDatabase.Str(m, "sucursalId", "");
+                    row["sucursal_nombre"] = SharedLocalDatabase.Str(m, "sucursalNombre", "");
+                    row["caja_numero"] = SharedLocalDatabase.Str(m, "cajaNumero", "");
+                    row["fecha"] = SafeDateIso(SharedLocalDatabase.Str(m, "fecha", ""));
+                    row["hora"] = SharedLocalDatabase.Str(m, "hora", "");
+                    row["grupo"] = SharedLocalDatabase.Str(m, "grupo", "");
+                    row["tipo"] = SharedLocalDatabase.Str(m, "tipo", "");
+                    row["categoria"] = SharedLocalDatabase.Str(m, "categoria", "");
+                    row["concepto"] = SharedLocalDatabase.Str(m, "concepto", "");
+                    row["cajero"] = SharedLocalDatabase.Str(m, "cajero", "");
+                    row["responsable"] = SharedLocalDatabase.Str(m, "responsable", "");
+                    double mAmt = SharedLocalDatabase.Num(m, "monto");
+                    row["monto"] = mAmt;
+                    row["monto_original"] = m.ContainsKey("montoOriginal") ? SharedLocalDatabase.Num(m, "montoOriginal") : mAmt;
+                    row["monto_confirmado"] = (m.ContainsKey("montoConfirmado") && m["montoConfirmado"] != null) ? (object)SharedLocalDatabase.Num(m, "montoConfirmado") : null;
+                    row["afecta_efectivo"] = SharedLocalDatabase.Bool(m, "afectaEfectivo", true);
+                    row["estado_tesoreria"] = SharedLocalDatabase.Str(m, "estadoTesoreria", "");
+                    row["modificado_por_tesoreria"] = SharedLocalDatabase.Bool(m, "modificadoPorTesoreria", false);
+                    row["tesoreria_confirmado_por"] = SharedLocalDatabase.Str(m, "tesoreriaConfirmadoPor", "");
+                    row["tesoreria_confirmado_fecha"] = SharedLocalDatabase.Str(m, "tesoreriaConfirmadoFecha", "");
+                    row["tesoreria_observacion"] = SharedLocalDatabase.Str(m, "tesoreriaObservacion", "");
+                    row["data"] = m;
+                    row["updated_at"] = DateTime.UtcNow.ToString("o");
+                    mRows.Add(row);
+                }
+                if (mRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_movimientos_caja", "id", mRows, PosSupabaseKey, 100) && ok;
+
+                var cobros = TakeFirst(SharedLocalDatabase.GetObjList(snap, "cobrosCtaCte"), 150);
+                var ccRows = new List<object>();
+                foreach (object cco in cobros)
+                {
+                    var cc = cco as Dictionary<string, object>;
+                    if (cc == null) continue;
+                    string ccid = SharedLocalDatabase.Str(cc, "id", "");
+                    if (string.IsNullOrEmpty(ccid)) continue;
+                    var row = new Dictionary<string, object>();
+                    row["id"] = ccid;
+                    row["fecha"] = SafeDateIso(SharedLocalDatabase.Str(cc, "fecha", ""));
+                    row["sucursal_id"] = SharedLocalDatabase.Str(cc, "sucursalId", "");
+                    row["cliente_id"] = SharedLocalDatabase.Str(cc, "clienteId", "");
+                    row["monto"] = SharedLocalDatabase.Num(cc, "monto");
+                    row["data"] = cc;
+                    ccRows.Add(row);
+                }
+                if (ccRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_cobros_ctacte", "id", ccRows, PosSupabaseKey, 100) && ok;
+
+                var auds = TakeFirst(SharedLocalDatabase.GetObjList(snap, "auditoria"), 200);
+                var aRows = new List<object>();
+                int aIdx = 0;
+                foreach (object ao in auds)
+                {
+                    var au = ao as Dictionary<string, object>;
+                    if (au == null) continue;
+                    aIdx++;
+                    string aid = SharedLocalDatabase.Str(au, "id", "AUD-" + DateTime.Now.ToString("yyyyMMddHHmmss") + "-" + aIdx);
+                    var row = new Dictionary<string, object>();
+                    row["id"] = aid;
+                    row["fecha_hora"] = SharedLocalDatabase.Str(au, "fechaHora", "");
+                    row["usuario"] = SharedLocalDatabase.Str(au, "usuario", "");
+                    row["modulo"] = SharedLocalDatabase.Str(au, "modulo", "");
+                    row["accion"] = SharedLocalDatabase.Str(au, "accion", "");
+                    row["detalle"] = SharedLocalDatabase.Str(au, "detalle", "");
+                    row["data"] = au;
+                    aRows.Add(row);
+                }
+                if (aRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_auditoria", "id", aRows, PosSupabaseKey, 100) && ok;
+            }
+
+            if (pushCatalogo)
+            {
+                var arts = SharedLocalDatabase.GetObjList(snap, "articulos");
+                var artRows = new List<object>();
+                var priceRows = new List<object>();
+                var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (object ao in arts)
+                {
+                    var a = ao as Dictionary<string, object>;
+                    if (a == null) continue;
+                    string ci = SharedLocalDatabase.Str(a, "codigoInterno", "").Trim();
+                    if (string.IsNullOrEmpty(ci)) continue;
+                    bool esNuevo = SharedLocalDatabase.Bool(a, "creadoEnPos", false);
+                    bool modificado = SharedLocalDatabase.Bool(a, "precioModificado", false) || SharedLocalDatabase.Bool(a, "pendienteEtiqueta", false);
+                    if (!esNuevo && !modificado) continue;
+                    if (!seenCodes.Add(ci)) continue;
+
+                    var ar = new Dictionary<string, object>();
+                    ar["codigo_interno"] = ci;
+                    ar["codigo_barras"] = SharedLocalDatabase.Str(a, "codigoBarras", "").Trim();
+                    ar["nombre"] = SharedLocalDatabase.Str(a, "nombre", "").Trim();
+                    ar["rubro"] = SharedLocalDatabase.Str(a, "rubro", "ALMACEN").Trim().ToUpperInvariant();
+                    ar["sector"] = SharedLocalDatabase.NormalizeSectorLabel(SharedLocalDatabase.Str(a, "sector", SharedLocalDatabase.Str(a, "rubro", "Almacén")));
+                    ar["es_pesable"] = SharedLocalDatabase.Bool(a, "esPesable", false);
+                    ar["iva"] = SharedLocalDatabase.Num(a, "iva") > 0 ? SharedLocalDatabase.Num(a, "iva") : 21.0;
+                    ar["precio_base"] = SharedLocalDatabase.Num(a, "precioBase");
+                    ar["creado_en_pos"] = esNuevo;
+                    ar["activo"] = SharedLocalDatabase.Bool(a, "activo", true);
+                    ar["updated_at"] = DateTime.UtcNow.ToString("o");
+                    artRows.Add(ar);
+
+                    var psMap = SharedLocalDatabase.GetDict(a, "preciosSucursal");
+                    var tsMap = SharedLocalDatabase.GetDict(a, "preciosUpdatedAt");
+                    foreach (var pkv in psMap)
+                    {
+                        string sid = pkv.Key;
+                        if (string.IsNullOrWhiteSpace(sid)) continue;
+                        var pr = new Dictionary<string, object>();
+                        pr["codigo_interno"] = ci;
+                        pr["sucursal_id"] = sid;
+                        pr["precio"] = SharedLocalDatabase.Num(psMap, sid);
+                        pr["pendiente_etiqueta"] = SharedLocalDatabase.Bool(a, "pendienteEtiqueta", false);
+                        pr["updated_by"] = SharedLocalDatabase.Str(a, "ultimoCambioSucursal", "");
+                        string ts = SharedLocalDatabase.Str(tsMap, sid, "");
+                        pr["updated_at"] = !string.IsNullOrEmpty(ts) ? ts : DateTime.UtcNow.ToString("o");
+                        priceRows.Add(pr);
+                    }
+                }
+                if (artRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_articulos", "codigo_interno", artRows, PosSupabaseKey, 150) && ok;
+                if (priceRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_articulos_precios", "codigo_interno,sucursal_id", priceRows, PosSupabaseKey, 200) && ok;
+
+                var promos = SharedLocalDatabase.GetObjList(snap, "promociones");
+                if (promos.Count > 0)
+                {
+                    var prRows = new List<object>();
+                    foreach (object po in promos)
+                    {
+                        var pr = po as Dictionary<string, object>;
+                        if (pr == null) continue;
+                        string pid = SharedLocalDatabase.Str(pr, "id", "");
+                        if (string.IsNullOrEmpty(pid)) continue;
+                        var row = new Dictionary<string, object>();
+                        row["id"] = pid;
+                        row["codigo_interno"] = SharedLocalDatabase.Str(pr, "codigoInterno", "");
+                        row["articulo_nombre"] = SharedLocalDatabase.Str(pr, "articuloNombre", "");
+                        row["nombre"] = SharedLocalDatabase.Str(pr, "nombre", "Promoción");
+                        row["tipo_promo"] = SharedLocalDatabase.Str(pr, "tipoPromo", "CANTIDAD_PRECIO");
+                        row["sucursal_id"] = SharedLocalDatabase.Str(pr, "sucursalId", "TODAS");
+                        row["unidad"] = SharedLocalDatabase.Str(pr, "unidad", "KG");
+                        row["cantidad_minima"] = SharedLocalDatabase.Num3(pr, "cantidadMinima");
+                        row["nuevo_precio_unitario"] = SharedLocalDatabase.Num(pr, "nuevoPrecioUnitario");
+                        row["activa"] = SharedLocalDatabase.Bool(pr, "activa", true);
+                        row["data"] = pr;
+                        row["updated_at"] = DateTime.UtcNow.ToString("o");
+                        prRows.Add(row);
+                    }
+                    if (prRows.Count > 0)
+                        ok = UpsertRowsBatched(PosSupabaseUrl, "pos_promociones", "id", prRows, PosSupabaseKey, 100) && ok;
+                }
+
+                var hist = TakeFirst(SharedLocalDatabase.GetObjList(snap, "historialPrecios"), 200);
+                if (hist.Count > 0)
+                {
+                    var hRows = new List<object>();
+                    int hIdx = 0;
+                    foreach (object ho in hist)
+                    {
+                        var h = ho as Dictionary<string, object>;
+                        if (h == null) continue;
+                        hIdx++;
+                        string hid = SharedLocalDatabase.Str(h, "id", "HP-" + hIdx + "-" + SharedLocalDatabase.Str(h, "codigoInterno", ""));
+                        var row = new Dictionary<string, object>();
+                        row["id"] = hid;
+                        row["codigo_interno"] = SharedLocalDatabase.Str(h, "codigoInterno", "");
+                        row["nombre"] = SharedLocalDatabase.Str(h, "nombre", "");
+                        row["sucursal_id"] = SharedLocalDatabase.Str(h, "sucursalId", "");
+                        row["sucursal_nombre"] = SharedLocalDatabase.Str(h, "sucursalNombre", "");
+                        row["precio_anterior"] = SharedLocalDatabase.Num(h, "precioAnterior");
+                        row["precio_nuevo"] = SharedLocalDatabase.Num(h, "precioNuevo");
+                        row["usuario"] = SharedLocalDatabase.Str(h, "usuario", "");
+                        row["origen"] = SharedLocalDatabase.Str(h, "origen", "");
+                        row["fecha_hora"] = SharedLocalDatabase.Str(h, "fechaHora", "");
+                        hRows.Add(row);
+                    }
+                    if (hRows.Count > 0)
+                        ok = UpsertRowsBatched(PosSupabaseUrl, "pos_historial_precios", "id", hRows, PosSupabaseKey, 100) && ok;
+                }
+            }
+
+            if (pushOperadores)
+            {
+                var users = SharedLocalDatabase.GetObjList(snap, "usuarios");
+                var uRows = new List<object>();
+                foreach (object uo in users)
+                {
+                    var u = uo as Dictionary<string, object>;
+                    if (u == null) continue;
+                    string uid = SharedLocalDatabase.Str(u, "id", "");
+                    string uname = SharedLocalDatabase.Str(u, "username", "");
+                    if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(uname)) continue;
+                    var row = new Dictionary<string, object>();
+                    row["id"] = uid;
+                    row["username"] = uname;
+                    row["nombre"] = SharedLocalDatabase.Str(u, "nombre", uname);
+                    row["rol"] = SharedLocalDatabase.Str(u, "rol", "CAJERO");
+                    row["pin"] = SharedLocalDatabase.Str(u, "pin", "");
+                    row["llavero_codigo"] = SharedLocalDatabase.Str(u, "llaveroCodigo", "");
+                    row["cambiar_precios_sucursal"] = SharedLocalDatabase.Bool(u, "cambiarPreciosSucursal", false);
+                    row["sucursal_asignada"] = SharedLocalDatabase.Str(u, "sucursalAsignada", "");
+                    row["activo"] = SharedLocalDatabase.Bool(u, "activo", true);
+                    row["updated_at"] = DateTime.UtcNow.ToString("o");
+                    uRows.Add(row);
+                }
+                if (uRows.Count > 0)
+                    ok = UpsertRowsBatched(PosSupabaseUrl, "pos_operadores", "id", uRows, PosSupabaseKey, 100) && ok;
+            }
+            return ok;
         }
 
-        private Dictionary<string, object> BuildCatalogDeltaFromSnapshot(Dictionary<string, object> snap)
+        private bool UpsertRowsBatched(string baseUrl, string table, string onConflict, List<object> rows, string apiKey, int batchSize)
         {
-            var arts = SharedLocalDatabase.GetObjList(snap, "articulos");
-            var nuevos = new List<object>();
-            var overrides = new Dictionary<string, object>();
-
-            foreach (object ao in arts)
+            if (rows == null || rows.Count == 0) return true;
+            try
             {
-                var a = ao as Dictionary<string, object>;
-                if (a == null) continue;
-                string ci = SharedLocalDatabase.Str(a, "codigoInterno", "");
-                if (string.IsNullOrEmpty(ci)) continue;
-                bool esNuevo = SharedLocalDatabase.Bool(a, "creadoEnPos", false);
-                bool modificado = SharedLocalDatabase.Bool(a, "precioModificado", false) || SharedLocalDatabase.Bool(a, "pendienteEtiqueta", false);
-                if (esNuevo)
+                for (int i = 0; i < rows.Count; i += batchSize)
                 {
-                    nuevos.Add(a);
+                    int len = Math.Min(batchSize, rows.Count - i);
+                    var slice = new List<object>(len);
+                    for (int j = 0; j < len; j++) slice.Add(rows[i + j]);
+                    string url = baseUrl + "/rest/v1/" + table + "?on_conflict=" + Uri.EscapeDataString(onConflict);
+                    HttpJson(url, "POST", apiKey, apiKey, _json.Serialize(slice), "resolution=merge-duplicates,return=minimal", 10000);
                 }
-                else if (modificado)
-                {
-                    var ov = new Dictionary<string, object>();
-                    ov["precioBase"] = SharedLocalDatabase.Num(a, "precioBase");
-                    ov["preciosSucursal"] = SharedLocalDatabase.GetDict(a, "preciosSucursal");
-                    ov["preciosUpdatedAt"] = SharedLocalDatabase.GetDict(a, "preciosUpdatedAt");
-                    ov["pendienteEtiqueta"] = SharedLocalDatabase.Bool(a, "pendienteEtiqueta", false);
-                    ov["ultimoCambioSucursal"] = SharedLocalDatabase.Str(a, "ultimoCambioSucursal", "");
-                    ov["activo"] = SharedLocalDatabase.Bool(a, "activo", true);
-                    ov["nombre"] = SharedLocalDatabase.Str(a, "nombre", "");
-                    ov["codigoBarras"] = SharedLocalDatabase.Str(a, "codigoBarras", "");
-                    ov["sector"] = SharedLocalDatabase.Str(a, "sector", "");
-                    ov["esPesable"] = SharedLocalDatabase.Bool(a, "esPesable", false);
-                    overrides[ci] = ov;
-                }
+                return true;
             }
+            catch
+            {
+                return false;
+            }
+        }
 
-            var d = new Dictionary<string, object>();
-            d["nuevosArticulos"] = nuevos;
-            d["overrides"] = overrides;
-            d["promociones"] = SharedLocalDatabase.GetObjList(snap, "promociones");
-            d["historialPrecios"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "historialPrecios"), 200);
-            return d;
+        private List<object> SafeGetListPaginated(string baseUrlWithSelect, string apiKey, string bearer, int pageSize)
+        {
+            var all = new List<object>();
+            int offset = 0;
+            while (true)
+            {
+                string sep = baseUrlWithSelect.Contains("?") ? "&" : "?";
+                string url = baseUrlWithSelect + sep + "limit=" + pageSize + "&offset=" + offset;
+                List<object> page = SafeGetList(url, apiKey, bearer);
+                if (page == null) return offset == 0 ? null : all;
+                all.AddRange(page);
+                if (page.Count < pageSize) break;
+                offset += pageSize;
+                if (offset > 50000) break;
+            }
+            return all;
         }
 
         public void EnqueueOrExecuteCloudAction(string actionType, Dictionary<string, object> payload)
@@ -1239,64 +1835,40 @@ namespace SistemaVentasPos
                 if (actionType == "PUSH_SNAPSHOT")
                 {
                     var snap = _db.ReadDbSnapshot();
-                    var ev = new Dictionary<string, object>();
-                    ev["cajasAbiertas"] = SharedLocalDatabase.GetDict(snap, "cajasAbiertas");
-                    ev["arcaConfig"] = SharedLocalDatabase.GetDict(snap, "arcaConfig");
-                    ev["secuencias"] = SharedLocalDatabase.GetDict(snap, "secuencias");
-                    ev["updatedAt"] = DateTime.UtcNow.ToString("o");
-                    bool ok1 = UpsertSistemaConfigJson(KeyEstadoVivo, ev);
-                    bool ok2 = UpsertSistemaConfigRaw(KeyCierres, _json.Serialize(SharedLocalDatabase.GetObjList(snap, "cierresCaja")));
-                    var op = new Dictionary<string, object>();
-                    op["ventas"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "ventas"), 250);
-                    op["movimientosCajaSucursal"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "movimientosCajaSucursal"), 250);
-                    op["cobrosCtaCte"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "cobrosCtaCte"), 150);
-                    op["auditoria"] = TakeFirst(SharedLocalDatabase.GetObjList(snap, "auditoria"), 200);
-                    bool ok3 = UpsertSistemaConfigJson(KeyOperaciones, op);
-                    bool ok4 = PushCatalogDeltaMerged(snap);
-                    bool ok5 = UpsertSistemaConfigRaw(KeyOperadores, _json.Serialize(SharedLocalDatabase.GetObjList(snap, "usuarios")));
-                    return ok1 && ok2 && ok3 && ok4 && ok5;
+                    return PushPosSnapshotRelational(snap, true, true, true, true, true);
+                }
+
+                if (actionType == "RAZON_SOCIAL_ELIMINAR")
+                {
+                    string rsId = SharedLocalDatabase.Str(p, "id", "").Trim();
+                    if (string.IsNullOrEmpty(rsId)) return true;
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_razones_sociales?id=eq." + Uri.EscapeDataString(rsId), "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
+                    return true;
                 }
 
                 if (actionType == "RETIRO_TESORERIA")
                 {
-                    // NO sumar directamente en tesoreria_movimientos: dejar en bandeja pendiente hasta que Tesorería confirme recepción con monto real
-                    var list = ReadSistemaConfigList(KeyRetirosPendientes);
+                    // NO sumar directamente en tesoreria_movimientos: upsert en pos_retiros_pendientes hasta que Tesorería confirme recepción con monto real
                     string retId = SharedLocalDatabase.Str(p, "retiroSucursalId", "RET-" + DateTime.Now.Ticks);
-                    bool found = false;
-                    foreach (object o in list)
-                    {
-                        var d = o as Dictionary<string, object>;
-                        if (d != null && SharedLocalDatabase.Str(d, "retiroSucursalId", "") == retId)
-                        {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found)
-                    {
-                        var item = new Dictionary<string, object>();
-                        item["id"] = "TP-" + SharedLocalDatabase.IntVal(p, "numero");
-                        item["retiroSucursalId"] = retId;
-                        item["turnoId"] = SharedLocalDatabase.Str(p, "turnoId", "");
-                        item["numero"] = SharedLocalDatabase.IntVal(p, "numero");
-                        item["fecha"] = SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd"));
-                        item["hora"] = SharedLocalDatabase.Str(p, "hora", DateTime.Now.ToString("HH:mm"));
-                        item["sucursalId"] = SharedLocalDatabase.Str(p, "sucursalId", "");
-                        item["sucursalNombre"] = SharedLocalDatabase.Str(p, "sucursalNombre", "Sucursal");
-                        item["cajaNumero"] = SharedLocalDatabase.Str(p, "cajaNumero", "Caja 01");
-                        item["cajero"] = SharedLocalDatabase.Str(p, "cajero", "");
-                        item["responsable"] = SharedLocalDatabase.Str(p, "responsable", "");
-                        item["concepto"] = SharedLocalDatabase.Str(p, "motivo", "Retiro de Caja");
-                        item["montoDeclarado"] = SharedLocalDatabase.Num(p, "monto");
-                        item["monto"] = SharedLocalDatabase.Num(p, "monto");
-                        item["montoConfirmado"] = null;
-                        item["modificadoPorTesoreria"] = false;
-                        item["estado"] = "PENDIENTE";
-                        item["createdAt"] = DateTime.UtcNow.ToString("o");
-                        list.Insert(0, item);
-                        if (list.Count > 250) list.RemoveRange(250, list.Count - 250);
-                    }
-                    return UpsertSistemaConfigRaw(KeyRetirosPendientes, _json.Serialize(list));
+                    var row = new Dictionary<string, object>();
+                    row["id"] = "TP-" + SharedLocalDatabase.IntVal(p, "numero");
+                    row["retiro_sucursal_id"] = retId;
+                    row["turno_id"] = SharedLocalDatabase.Str(p, "turnoId", "");
+                    row["numero"] = SharedLocalDatabase.IntVal(p, "numero");
+                    row["fecha"] = SafeDateIso(SharedLocalDatabase.Str(p, "fecha", ""));
+                    row["hora"] = SharedLocalDatabase.Str(p, "hora", DateTime.Now.ToString("HH:mm"));
+                    row["sucursal_id"] = SharedLocalDatabase.Str(p, "sucursalId", "");
+                    row["sucursal_nombre"] = SharedLocalDatabase.Str(p, "sucursalNombre", "Sucursal");
+                    row["caja_numero"] = SharedLocalDatabase.Str(p, "cajaNumero", "Caja 01");
+                    row["cajero"] = SharedLocalDatabase.Str(p, "cajero", "");
+                    row["responsable"] = SharedLocalDatabase.Str(p, "responsable", "");
+                    row["motivo"] = SharedLocalDatabase.Str(p, "motivo", "Retiro de Caja");
+                    row["monto_declarado"] = SharedLocalDatabase.Num(p, "monto");
+                    row["modificado_por_tesoreria"] = false;
+                    row["estado"] = "PENDIENTE";
+                    row["updated_at"] = DateTime.UtcNow.ToString("o");
+                    HttpJson(MainSupabaseUrl + "/rest/v1/pos_retiros_pendientes?on_conflict=retiro_sucursal_id", "POST", MainSupabaseKey, MainSupabaseKey, _json.Serialize(row), "resolution=merge-duplicates,return=minimal", 8000);
+                    return true;
                 }
 
                 if (actionType == "RRHH_NOVEDAD")
@@ -1439,6 +2011,9 @@ namespace SistemaVentasPos
                     row["condicion_pago"] = SharedLocalDatabase.Str(p, "condicionPago", "contado");
                     row["estado"] = "activa";
                     row["creado_por"] = SharedLocalDatabase.Str(p, "creadoPor", "Sucursal");
+                    row["origen_carga"] = "pos";
+                    string posCompId = SharedLocalDatabase.Str(p, "posCompraId", SharedLocalDatabase.Str(p, "id", ""));
+                    if (!string.IsNullOrEmpty(posCompId)) row["pos_compra_id"] = posCompId;
                     HttpJson(MainSupabaseUrl + "/rest/v1/compras_comprobantes", "POST", MainSupabaseKey, MainSupabaseKey, _json.Serialize(row), "return=minimal", 8000);
                     return true;
                 }

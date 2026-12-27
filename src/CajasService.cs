@@ -6,8 +6,8 @@ namespace PanelAdministrativoUnificado
 {
     /// <summary>
     /// Servicio embebido del Módulo "Cajas y Punto de Venta" dentro del Panel Administrativo Unificado.
-    /// Comparte base de datos en tiempo real con las terminales PosSucursal.exe vía Supabase Principal
-    /// (poapdyxqowccorwlenkn), Cuentas Corrientes (gdkaavwxjemjcrwgjnaf) y respaldo local sin borrar datos existentes.
+    /// Comparte base de datos en tiempo real con las terminales PosSucursal.exe vía tablas relacionales pos_*
+    /// en Supabase Principal (poapdyxqowccorwlenkn), Cuentas Corrientes (gdkaavwxjemjcrwgjnaf) y respaldo local.
     /// </summary>
     public class CajasService
     {
@@ -29,14 +29,15 @@ namespace PanelAdministrativoUnificado
             if (_server != null) return;
             string appDataDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "SistemaVentasPosPruebas");
+                "PanelAdministrativoUnificado",
+                "cajas_cache");
             try
             {
                 Directory.CreateDirectory(appDataDir);
             }
             catch
             {
-                appDataDir = Path.Combine(Path.GetTempPath(), "SistemaVentasPosPruebas");
+                appDataDir = Path.Combine(Path.GetTempPath(), "PanelAdminCajasCache");
                 try { Directory.CreateDirectory(appDataDir); } catch { }
             }
 

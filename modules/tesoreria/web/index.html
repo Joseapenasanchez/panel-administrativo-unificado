@@ -823,17 +823,32 @@
         sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('clients').select('id,name').eq('is_active', true).order('name'),
         sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre'),
-        sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_retiros_pendientes').maybeSingle(),
+        sb.from('pos_retiros_pendientes').select('*').order('created_at', { ascending: false }).limit(250),
         window.SuiteAttachments ? window.SuiteAttachments.listIds('tesoreria') : Promise.resolve([])
       ]);
       tesoreriaAdjuntosSet = new Set(Array.isArray(attIds) ? attIds : []);
-      posRetirosPendientes = [];
-      if (posRetR && posRetR.data && posRetR.data.valor) {
-        try {
-          const parsed = JSON.parse(posRetR.data.valor);
-          if (Array.isArray(parsed)) posRetirosPendientes = parsed;
-        } catch {}
-      }
+      posRetirosPendientes = (posRetR && Array.isArray(posRetR.data)) ? posRetR.data.map(r => ({
+        id: r.id,
+        retiroSucursalId: r.retiro_sucursal_id || r.id,
+        turnoId: r.turno_id || '',
+        numero: r.numero || 0,
+        fecha: r.fecha || '',
+        hora: r.hora || '',
+        sucursalId: r.sucursal_id || '',
+        sucursalNombre: r.sucursal_nombre || '',
+        cajaNumero: r.caja_numero || 'Caja 01',
+        cajero: r.cajero || '',
+        responsable: r.responsable || '',
+        motivo: r.motivo || 'Retiro de Caja',
+        montoDeclarado: Number(r.monto_declarado != null ? r.monto_declarado : 0),
+        montoConfirmado: r.monto_confirmado != null ? Number(r.monto_confirmado) : null,
+        monto: r.monto_confirmado != null ? Number(r.monto_confirmado) : Number(r.monto_declarado != null ? r.monto_declarado : 0),
+        modificadoPorTesoreria: !!r.modificado_por_tesoreria,
+        estado: String(r.estado || 'PENDIENTE').toUpperCase(),
+        confirmadoPor: r.confirmado_por || '',
+        confirmadoFecha: r.confirmado_fecha || '',
+        observacionTesoreria: r.observacion_tesoreria || ''
+      })) : [];
       if (window.SuiteMaster) {
         sucursales = await window.SuiteMaster.getBranches(sb);
         sharedExpenseTypes = await window.SuiteMaster.getExpenseTypes(sb);
@@ -1776,7 +1791,7 @@
         obs
       ].filter(Boolean);
 
-      // 1. Recién ahora se registra el ingreso en Tesorería
+      // 1. Recién ahora se registra el ingreso en Tesorería (con metadatos POS aditivos)
       const { data: mov, error } = await sb.from('tesoreria_movimientos').insert({
         fecha: fechaHoy,
         tipo: 'ingreso',
@@ -1786,58 +1801,63 @@
         motivo: item.motivo || (`Retiro de Caja Sobre #${item.numero || ''}`),
         comprobante_ref: item.sucursalNombre || item.sucursalId || 'Sucursal',
         responsable: item.cajero || item.responsable || recibidoPor,
-        observaciones: obsParts.join(' · ')
+        observaciones: obsParts.join(' · '),
+        origen_pos_retiro_id: item.retiroSucursalId || item.id,
+        sucursal_id: item.sucursalId || null,
+        caja_numero: item.cajaNumero || null,
+        turno_id: item.turnoId || null,
+        monto_declarado_pos: decl,
+        modificado_por_tesoreria: modificado
       }).select().single();
 
       if (error) { alert('Error al registrar el ingreso en Tesorería: ' + error.message); return; }
 
-      // 2. Actualizar registro en sistema_config (pos_cajas_retiros_pendientes) para que la caja del cajero se actualice sola
+      const fechaConfStr = new Date().toLocaleString('es-AR');
+      const nowIso = new Date().toISOString();
+
+      // 2. Actualizar tabla relacional pos_retiros_pendientes
       try {
-        const { data: freshRow } = await sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_retiros_pendientes').maybeSingle();
-        let list = [];
-        if (freshRow && freshRow.valor) {
-          const parsed = JSON.parse(freshRow.valor);
-          if (Array.isArray(parsed)) list = parsed;
-        }
-        const keyId = String(item.id || item.retiroSucursalId);
-        let updated = false;
-        list = list.map(r => {
-          if (String(r.id || r.retiroSucursalId) === keyId) {
-            updated = true;
-            return Object.assign({}, r, {
-              estado: 'RECIBIDO',
-              montoDeclarado: decl,
-              montoConfirmado: montoReal,
-              monto: montoReal,
-              modificadoPorTesoreria: modificado,
-              confirmadoPor: recibidoPor,
-              confirmadoFecha: new Date().toLocaleString('es-AR'),
-              observacionTesoreria: obs,
-              tesoreriaMovId: mov ? mov.id : null
-            });
-          }
-          return r;
-        });
-        if (!updated) {
-          list.unshift(Object.assign({}, item, {
-            estado: 'RECIBIDO',
-            montoDeclarado: decl,
-            montoConfirmado: montoReal,
+        const retKey = String(item.retiroSucursalId || item.id);
+        await sb.from('pos_retiros_pendientes').update({
+          estado: 'RECIBIDO',
+          monto_declarado: decl,
+          monto_confirmado: montoReal,
+          modificado_por_tesoreria: modificado,
+          confirmado_por: recibidoPor,
+          confirmado_fecha: fechaConfStr,
+          observacion_tesoreria: obs,
+          tesoreria_mov_id: mov ? mov.id : null,
+          updated_at: nowIso
+        }).eq('retiro_sucursal_id', retKey);
+
+        // 3. Actualizar directamente pos_movimientos_caja para que la caja del cajero se sincronice al instante
+        const { data: mRow } = await sb.from('pos_movimientos_caja').select('id,data').eq('id', retKey).maybeSingle();
+        if (mRow && mRow.id) {
+          const updatedData = Object.assign({}, (mRow.data && typeof mRow.data === 'object') ? mRow.data : {}, {
             monto: montoReal,
+            montoOriginal: decl,
+            montoConfirmado: montoReal,
+            estadoTesoreria: 'RECIBIDO',
             modificadoPorTesoreria: modificado,
-            confirmadoPor: recibidoPor,
-            confirmadoFecha: new Date().toLocaleString('es-AR'),
-            observacionTesoreria: obs,
-            tesoreriaMovId: mov ? mov.id : null
-          }));
+            tesoreriaConfirmadoPor: recibidoPor,
+            tesoreriaConfirmadoFecha: fechaConfStr,
+            tesoreriaObservacion: obs
+          });
+          await sb.from('pos_movimientos_caja').update({
+            monto: montoReal,
+            monto_original: decl,
+            monto_confirmado: montoReal,
+            estado_tesoreria: 'RECIBIDO',
+            modificado_por_tesoreria: modificado,
+            tesoreria_confirmado_por: recibidoPor,
+            tesoreria_confirmado_fecha: fechaConfStr,
+            tesoreria_observacion: obs,
+            data: updatedData,
+            updated_at: nowIso
+          }).eq('id', retKey);
         }
-        await sb.from('sistema_config').upsert({
-          clave: 'pos_cajas_retiros_pendientes',
-          valor: JSON.stringify(list.slice(0, 400)),
-          updated_at: new Date().toISOString()
-        });
       } catch (err) {
-        console.error('Error actualizando pos_cajas_retiros_pendientes:', err);
+        console.error('Error actualizando pos_retiros_pendientes / pos_movimientos_caja:', err);
       }
 
       if (window.SuiteAudit) {

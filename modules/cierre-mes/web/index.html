@@ -497,7 +497,7 @@
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posOpR] = await Promise.all([
+        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posVentasR] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
@@ -510,7 +510,7 @@
           sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
           window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(start, end, SECTORES) : Promise.resolve([]),
           window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(ym) : Promise.resolve({}),
-          sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_operaciones').maybeSingle()
+          sb.from('pos_ventas').select('id,fecha,sucursal_id,sucursal_nombre,total,estado,data').eq('estado', 'ACTIVA').gte('fecha', start).lte('fecha', end).limit(5000)
         ]);
 
         if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -518,13 +518,11 @@
         rawCompras = cR.data || [];
         rawCtaCteTiques = Array.isArray(ctaTiques) ? ctaTiques : [];
         rawVentasOverrides = vOvMap || {};
-        window._rawPosVentasRange = [];
-        try {
-          const po = (posOpR && posOpR.data && posOpR.data.valor) ? JSON.parse(posOpR.data.valor) : null;
-          if (po && Array.isArray(po.ventas)) {
-            window._rawPosVentasRange = po.ventas.filter(v => v && String(v.estado || 'ACTIVA').toUpperCase() === 'ACTIVA' && parseDateYmd(v.fecha) >= start && parseDateYmd(v.fecha) <= end);
-          }
-        } catch {}
+        window._rawPosVentasRange = (posVentasR && Array.isArray(posVentasR.data))
+          ? posVentasR.data.map(r => (r.data && typeof r.data === 'object') ? r.data : {
+              id: r.id, fecha: r.fecha, sucursalId: r.sucursal_id, sucursalNombre: r.sucursal_nombre, total: r.total, estado: r.estado, items: []
+            })
+          : [];
 
         try {
           const arr = (vdR && vdR.data && vdR.data.valor) ? JSON.parse(vdR.data.valor) : [];

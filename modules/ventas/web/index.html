@@ -443,13 +443,13 @@
       }
 
       const mRange = getMonthFullRange(currentYm);
-      const [branchesList, sectorsList, vR, tiquesList, ovMap, posOpR] = await Promise.all([
+      const [branchesList, sectorsList, vR, tiquesList, ovMap, posVentasR] = await Promise.all([
         window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
         window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
         sb.from('sistema_config').select('valor').eq('clave', 'ventas_diarias_' + currentYm).maybeSingle(),
         window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(mRange.start, mRange.end, SECTORES) : Promise.resolve([]),
         window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(currentYm) : Promise.resolve({}),
-        sb.from('sistema_config').select('valor').eq('clave', 'pos_cajas_operaciones').maybeSingle()
+        sb.from('pos_ventas').select('id,fecha,sucursal_id,sucursal_nombre,total,estado,data').eq('estado', 'ACTIVA').gte('fecha', mRange.start).lte('fecha', mRange.end).limit(5000)
       ]);
 
       if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -457,11 +457,12 @@
       ctaCteTiques = Array.isArray(tiquesList) ? tiquesList : [];
       dailyOverrides = ovMap || {};
 
-      // Agregar ventas reales desde pos_cajas_operaciones (estado === 'ACTIVA') por fecha, sucursal y sector
+      // Agregar ventas reales desde tabla relacional pos_ventas (estado === 'ACTIVA') por fecha, sucursal y sector
       posAggregatedRows = {};
       try {
-        const posObj = (posOpR && posOpR.data && posOpR.data.valor) ? JSON.parse(posOpR.data.valor) : null;
-        const posVentas = (posObj && Array.isArray(posObj.ventas)) ? posObj.ventas : [];
+        const posVentas = (posVentasR && Array.isArray(posVentasR.data)) ? posVentasR.data.map(r => (r.data && typeof r.data === 'object') ? r.data : {
+          id: r.id, fecha: r.fecha, sucursalId: r.sucursal_id, sucursalNombre: r.sucursal_nombre, total: r.total, estado: r.estado, items: []
+        }) : [];
         posVentas.forEach(v => {
           if (!v || String(v.estado || 'ACTIVA').toUpperCase() !== 'ACTIVA') return;
           const f = String(v.fecha || '').slice(0, 10);
