@@ -266,7 +266,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "3.3.0";
+            return "3.4.0";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
@@ -1424,12 +1424,43 @@ namespace SistemaVentasPos
                 if (montoCtaCte > 0 && cliObj != null && cliId != "CLI-CF")
                 {
                     cliObj["saldoActual"] = Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") + montoCtaCte, 2);
+                    string dominantSector = "Carne";
+                    try
+                    {
+                        var secTotals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                        IEnumerable rawItems = body.ContainsKey("items") ? body["items"] as IEnumerable : null;
+                        if (rawItems != null)
+                        {
+                            foreach (object io in rawItems)
+                            {
+                                var id = io as Dictionary<string, object>;
+                                if (id == null) continue;
+                                string sRaw = SharedLocalDatabase.Str(id, "sector", SharedLocalDatabase.Str(id, "rubro", "Carne"));
+                                string sNorm = SharedLocalDatabase.NormalizeSectorLabel(sRaw);
+                                if (string.IsNullOrWhiteSpace(sNorm)) sNorm = "Carne";
+                                double sub = SharedLocalDatabase.Num(id, "subtotal");
+                                if (sub <= 0) sub = SharedLocalDatabase.Num(id, "cantidad") * SharedLocalDatabase.Num(id, "precioUnitario");
+                                if (sub <= 0) continue;
+                                secTotals[sNorm] = (secTotals.ContainsKey(sNorm) ? secTotals[sNorm] : 0.0) + sub;
+                            }
+                        }
+                        double bestAmt = -1;
+                        foreach (var kv in secTotals)
+                        {
+                            if (kv.Value > bestAmt)
+                            {
+                                bestAmt = kv.Value;
+                                dominantSector = kv.Key;
+                            }
+                        }
+                    }
+                    catch { dominantSector = "Carne"; }
                     ctaCteCloudPayload = new Dictionary<string, object>
                     {
                         { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
                         { "clienteNombre", cliNom },
                         { "sucursalNombre", sucNom },
-                        { "sector", "Carne" },
+                        { "sector", dominantSector },
                         { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
                         { "monto", montoCtaCte },
                         { "numero", numeroFormateado },

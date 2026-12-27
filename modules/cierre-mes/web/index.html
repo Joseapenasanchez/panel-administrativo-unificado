@@ -497,7 +497,7 @@
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posVentasR] = await Promise.all([
+        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posVentasList, posGastosList] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
@@ -510,7 +510,12 @@
           sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
           window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(start, end, SECTORES) : Promise.resolve([]),
           window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(ym) : Promise.resolve({}),
-          sb.from('pos_ventas').select('id,fecha,sucursal_id,sucursal_nombre,total,estado,data').eq('estado', 'ACTIVA').gte('fecha', start).lte('fecha', end).limit(5000)
+          window.SuitePosSales
+            ? window.SuitePosSales.fetchPosVentasForRange(sb, start, end)
+            : sb.from('pos_ventas').select('id,fecha,sucursal_id,sucursal_nombre,es_delivery,total,estado,data').eq('estado', 'ACTIVA').gte('fecha', start).lte('fecha', end).limit(5000).then(r => (r && r.data) || []),
+          window.SuitePosSales
+            ? window.SuitePosSales.fetchPosGastosSucursalForRange(sb, start, end)
+            : Promise.resolve([])
         ]);
 
         if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -518,11 +523,8 @@
         rawCompras = cR.data || [];
         rawCtaCteTiques = Array.isArray(ctaTiques) ? ctaTiques : [];
         rawVentasOverrides = vOvMap || {};
-        window._rawPosVentasRange = (posVentasR && Array.isArray(posVentasR.data))
-          ? posVentasR.data.map(r => (r.data && typeof r.data === 'object') ? r.data : {
-              id: r.id, fecha: r.fecha, sucursalId: r.sucursal_id, sucursalNombre: r.sucursal_nombre, total: r.total, estado: r.estado, items: []
-            })
-          : [];
+        window._rawPosVentasRange = Array.isArray(posVentasList) ? posVentasList : [];
+        window._rawPosGastosRange = Array.isArray(posGastosList) ? posGastosList : [];
 
         try {
           const arr = (vdR && vdR.data && vdR.data.valor) ? JSON.parse(vdR.data.valor) : [];
@@ -630,10 +632,16 @@
         return bObj.sectores[s];
       };
 
-      // 1. Ventas Netas (Venta Bruta manual + ventas POS no duplicadas, menos Cta. Cte.)
+      // 1. Ventas Netas (POS automático con prorrateo + ajustes manuales, menos Delivery POS y Cta. Cte. manual no duplicada)
       const normSecName = (s) => (window.SuiteMaster ? window.SuiteMaster.normalizeSector(s, SECTORES) : String(s || 'General').trim());
       const posVentasList = Array.isArray(window._rawPosVentasRange) ? window._rawPosVentasRange : [];
-      if (rawVentasDiarias.length > 0 || posVentasList.length > 0) {
+      const posAgg = window.SuitePosSales
+        ? window.SuitePosSales.aggregatePosVentas(posVentasList, activeBranches, SECTORES)
+        : { cells: {}, deliveryTicketNums: new Set() };
+      const posCells = posAgg.cells || {};
+      const deliveryNums = posAgg.deliveryTicketNums || new Set();
+
+      if (rawVentasDiarias.length > 0 || Object.keys(posCells).length > 0) {
         const dailyCells = {};
         rawVentasDiarias.forEach(v => {
           const bKey = normKey(v.sucursal_key || v.sucursal_nombre);
@@ -643,35 +651,24 @@
           const f = parseDateYmd(v.fecha);
           const sec = normSecName(v.sector || 'General');
           const ck = `${f}|${bKey}|${sec}`;
-          if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0, manual: true };
+          if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0, delivery: 0, manual: true };
           dailyCells[ck].bruto += num;
         });
 
-        posVentasList.forEach(v => {
-          const bKeyRaw = normKey(v.sucursalNombre || v.sucursalId || '');
-          const bObj = activeBranches.find(b => b.key === bKeyRaw || b.id === v.sucursalId);
-          const bKey = bObj ? bObj.key : bKeyRaw;
-          if (!branchMap[bKey]) return;
-          const f = parseDateYmd(v.fecha);
-          const items = Array.isArray(v.items) ? v.items : [];
-          if (items.length > 0) {
-            items.forEach(it => {
-              const sec = normSecName(it.sector || it.rubro || 'Carne');
-              const sub = parseNum(it.subtotal) || (parseNum(it.cantidad) * parseNum(it.precioUnitario));
-              if (sub <= 0) return;
-              const ck = `${f}|${bKey}|${sec}`;
-              if (dailyCells[ck] && dailyCells[ck].manual) return;
-              if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec, bruto: 0, manual: false };
-              dailyCells[ck].bruto += sub;
-            });
-          } else {
-            const tot = parseNum(v.total);
-            if (tot <= 0) return;
-            const ck = `${f}|${bKey}|Carne`;
-            if (dailyCells[ck] && dailyCells[ck].manual) return;
-            if (!dailyCells[ck]) dailyCells[ck] = { fecha: f, bKey, sec: 'Carne', bruto: 0, manual: false };
-            dailyCells[ck].bruto += tot;
+        Object.entries(posCells).forEach(([ck, pc]) => {
+          if (!pc || !branchMap[pc.sucursal_key]) return;
+          if (dailyCells[ck] && dailyCells[ck].manual) {
+            dailyCells[ck].delivery = parseNum(pc.delivery);
+            return;
           }
+          dailyCells[ck] = {
+            fecha: pc.fecha,
+            bKey: pc.sucursal_key,
+            sec: pc.sector,
+            bruto: parseNum(pc.bruto),
+            delivery: parseNum(pc.delivery),
+            manual: false
+          };
         });
 
         Object.entries(dailyCells).forEach(([ck, cell]) => {
@@ -682,9 +679,10 @@
           if (ov && ov.monto_clientes_override !== undefined && ov.monto_clientes_override !== null && ov.monto_clientes_override !== '') {
             cliMonto = parseNum(ov.monto_clientes_override);
           } else {
-            cliMonto = rawCtaCteTiques
-              .filter(t => !t.anulado && parseDateYmd(t.fecha) === cell.fecha && normKey(t.sucursal_key || t.sucursal_nombre) === cell.bKey && normSecName(t.sector || 'Carne') === cell.sec)
+            const manualCtaCte = rawCtaCteTiques
+              .filter(t => !t.anulado && !(window.SuitePosSales && window.SuitePosSales.isDuplicatePosCtaCteTique(t, deliveryNums)) && parseDateYmd(t.fecha) === cell.fecha && normKey(t.sucursal_key || t.sucursal_nombre) === cell.bKey && normSecName(t.sector || 'Carne') === cell.sec)
               .reduce((a, t) => a + parseNum(t.monto), 0);
+            cliMonto = parseNum(cell.delivery) + manualCtaCte;
           }
           const neto = cell.bruto - cliMonto;
           const st = ensureSec(b, cell.sec);
@@ -707,7 +705,7 @@
         });
       }
 
-      // 2. Compras
+      // 2. Compras y Gastos de Caja POS (sin duplicar PAGO_COMPRA_LOCAL que ya entra por compras_comprobantes)
       rawCompras.forEach(c => {
         const bKey = normKey(c.sucursal_nombre);
         const b = branchMap[bKey];
@@ -716,6 +714,29 @@
         const val = c.tipo_comprobante === 'Nota de Crédito' ? -parseNum(c.monto_total) : parseNum(c.monto_total);
         ensureSec(b, parsed.sector).compras += val;
         b.comprasList.push({ ...c, _sector: parsed.sector, _cleanDetalle: parsed.cleanDetalle, _val: val });
+      });
+
+      const posGastosList = Array.isArray(window._rawPosGastosRange) ? window._rawPosGastosRange : [];
+      posGastosList.forEach(g => {
+        const rawKey = normKey(g.sucursal_nombre || g.sucursal_id || '');
+        const bObj = activeBranches.find(x => x.key === rawKey || x.id === g.sucursal_id);
+        const bKey = bObj ? bObj.key : rawKey;
+        const b = branchMap[bKey];
+        if (!b) return;
+        const parsed = window.SuiteMaster ? window.SuiteMaster.parseSectorDetalle(g.concepto, g.categoria, SECTORES) : { sector: 'General', detalle: g.concepto || '' };
+        const val = parseNum(g.monto);
+        if (!(val > 0)) return;
+        ensureSec(b, parsed.sector).compras += val;
+        b.comprasList.push({
+          fecha: g.fecha,
+          tipo_comprobante: 'Gasto Caja POS',
+          numero_comprobante: g.hora || '',
+          sucursal_nombre: b.nombre,
+          _sector: parsed.sector,
+          _cleanDetalle: `${g.categoria || 'Gasto'}: ${parsed.detalle || g.concepto || ''}`,
+          _val: val,
+          _fromPosCaja: true
+        });
       });
 
       // 3. Interpases
@@ -896,7 +917,7 @@
       const kpiVSub = document.getElementById('kpi-ventas-sub');
       if (kpiVSub) {
         kpiVSub.textContent = sumVCli > 0
-          ? `Bruto ${fmtMoney(sumVBruto)} − Cta. Cte. ${fmtMoney(sumVCli)}`
+          ? `Bruto ${fmtMoney(sumVBruto)} − Delivery/Clientes ${fmtMoney(sumVCli)}`
           : 'Ventas Netas (Módulo Ventas)';
       }
       document.getElementById('kpi-compras').textContent = fmtMoney(sumC);
@@ -1081,7 +1102,7 @@
           <tr>
             <td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(c.fecha)}</td>
             <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">${esc(c._sector)}</span></td>
-            <td class="px-3 py-2">${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')} · ${esc(c._cleanDetalle)}</td>
+            <td class="px-3 py-2">${c._fromPosCaja ? '<span class="mr-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Caja POS</span>' : ''}${esc(c.tipo_comprobante)} ${esc(c.numero_comprobante || '')} · ${esc(c._cleanDetalle)}</td>
             <td class="px-3 py-2 text-right font-bold tabular-nums whitespace-nowrap">${fmtMoney(c._val)}</td>
           </tr>`).join('')
         : '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Sin compras en este período.</td></tr>';

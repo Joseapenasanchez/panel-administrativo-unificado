@@ -28,9 +28,10 @@
     <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
       <div class="min-w-0">
         <h1 class="text-lg sm:text-xl font-bold text-slate-900">Ventas por Sucursal y Sector</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Sincronizado con los puntos de venta; descuenta automáticamente cuentas corrientes.</p>
+        <p class="text-xs text-slate-500 mt-0.5">Sincronizado automáticamente con el Sistema de Ventas por categoría y sucursal; resta ventas de clientes Delivery para obtener el neto.</p>
       </div>
       <div class="no-print flex flex-wrap items-center gap-2">
+        <button type="button" data-edit-only="true" onclick="toggleManualEntry()" id="btn-toggle-manual" class="px-3 py-2 text-xs font-semibold rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800">+ Carga / Ajuste Manual</button>
         <input type="month" id="f-mes" onchange="loadMonth()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white" />
         <select id="f-periodo" onchange="renderAll()" class="px-2.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">
           <option value="mes">Mes Completo</option>
@@ -42,14 +43,17 @@
       </div>
     </header>
 
-    <!-- 1. PRIMERO DE TODO: FORMULARIO DE CARGA DIRECTA DE VENTA POR SUCURSAL Y SECTOR -->
-    <section class="no-print bg-white border-2 border-blue-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3.5">
+    <!-- 1. FORMULARIO OPCIONAL: CARGA / AJUSTE MANUAL (colapsable cuando ya hay datos automáticos POS) -->
+    <section id="manual-entry-section" class="hidden no-print bg-white border border-blue-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-extrabold text-slate-900">Cargar Venta por Sucursal y Sector</h2>
-          <p class="text-[11px] text-slate-500">Seleccioná fecha, sucursal y sector e ingresá el monto total vendido. Los tiques de clientes en Cuenta Corriente de esa fecha se restan automáticamente.</p>
+          <h2 class="text-sm font-extrabold text-slate-900">Carga / Ajuste Manual de Venta</h2>
+          <p class="text-[11px] text-slate-500">Las ventas del Sistema de Ventas se cargan solas por categoría. Usá este formulario únicamente para cargar un día sin POS o corregir un total.</p>
         </div>
-        <span id="periodo-pill" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200"></span>
+        <div class="flex items-center gap-2">
+          <span id="periodo-pill" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200"></span>
+          <button type="button" onclick="toggleManualEntry(false)" class="px-2 py-1 text-xs font-semibold text-slate-500 hover:text-slate-800">Cerrar ✕</button>
+        </div>
       </div>
 
       <form onsubmit="saveSingleEntry(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end text-xs">
@@ -82,11 +86,11 @@
       <div id="s-live-preview" class="rounded-xl bg-slate-50 border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div class="flex flex-wrap items-center gap-4">
           <span>Venta Bruta día: <strong id="prev-bruto" class="text-slate-900 tabular-nums">$ 0,00</strong></span>
-          <span>− Clientes Cta. Cte. (misma fecha): <strong id="prev-cli" class="text-amber-700 tabular-nums">$ 0,00</strong></span>
+          <span>− Clientes (Delivery): <strong id="prev-cli" class="text-amber-700 tabular-nums">$ 0,00</strong></span>
           <span>= Venta Neta Sucursal: <strong id="prev-neto" class="text-emerald-700 text-sm tabular-nums">$ 0,00</strong></span>
         </div>
         <button type="button" id="prev-btn-tiques" onclick="openFormDayClientsModal()" class="hidden px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold hover:bg-amber-100">
-          Ver / Modificar tiques de clientes
+          Ver / Modificar detalle Delivery
         </button>
       </div>
     </section>
@@ -107,23 +111,32 @@
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Venta Bruta Período</div>
         <div id="kpi-bruto" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums truncate">$ 0,00</div>
-        <div id="kpi-bruto-sub" class="text-[11px] text-slate-400 mt-0.5">0 registros cargados</div>
+        <div id="kpi-bruto-sub" class="text-[11px] text-slate-400 mt-0.5">0 tickets POS</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
-        <div class="text-[11px] font-semibold uppercase text-slate-500">(−) Clientes Cta. Cte.</div>
+        <div class="text-[11px] font-semibold uppercase text-amber-700">(−) Ventas Clientes (Delivery)</div>
         <div id="kpi-clientes" class="text-2xl font-bold text-amber-700 mt-1 tabular-nums truncate">$ 0,00</div>
-        <div id="kpi-clientes-sub" class="text-[11px] text-slate-400 mt-0.5">Descontado de ventas</div>
+        <div id="kpi-clientes-sub" class="text-[11px] text-slate-400 mt-0.5">0 pedidos delivery</div>
       </div>
       <div class="bg-white border-2 border-emerald-200 rounded-xl p-4 shadow-sm min-w-0">
         <div class="text-[11px] font-bold uppercase text-emerald-800">(=) Venta Neta Sucursales</div>
         <div id="kpi-neto" class="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums truncate">$ 0,00</div>
-        <div id="kpi-neto-sub" class="text-[11px] text-emerald-700/80 mt-0.5">Impacta en Balance General</div>
+        <div id="kpi-neto-sub" class="text-[11px] text-emerald-700/80 mt-0.5">Bruta − Delivery · Impacta en Cierre de Mes</div>
       </div>
       <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm min-w-0">
         <div class="text-[11px] font-semibold uppercase text-slate-500">Sucursal Líder (Neta)</div>
         <div id="kpi-top-suc" class="text-lg font-bold text-blue-700 mt-1 truncate">—</div>
         <div id="kpi-top-suc-val" class="text-[11px] text-slate-400 mt-0.5 tabular-nums">$ 0,00</div>
       </div>
+    </section>
+
+    <!-- Desglose automático por Categoría / Sector -->
+    <section class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Ventas por Categoría / Sector (clic para filtrar)</h2>
+        <span id="periodo-badge-inline" class="text-[11px] font-semibold text-slate-500"></span>
+      </div>
+      <div id="sector-cards-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
     </section>
 
     <!-- Tabs de Vistas -->
@@ -170,9 +183,9 @@
                 <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
                 <th class="px-4 py-3 text-left font-semibold">Sector</th>
                 <th class="px-4 py-3 text-left font-semibold">Observaciones</th>
-                <th class="px-4 py-3 text-right font-semibold">Monto Venta Bruto</th>
-                <th class="px-4 py-3 text-right font-semibold text-amber-700">Monto Clientes (Cta. Cte.)</th>
-                <th class="px-4 py-3 text-right font-semibold text-emerald-700">Monto Venta Neto</th>
+                <th class="px-4 py-3 text-right font-semibold">Venta Bruta</th>
+                <th class="px-4 py-3 text-right font-semibold text-amber-700">Ventas Clientes (Delivery)</th>
+                <th class="px-4 py-3 text-right font-semibold text-emerald-700">Venta Neta</th>
                 <th class="px-4 py-3 text-right font-semibold no-print">Acciones</th>
               </tr>
             </thead>
@@ -220,7 +233,7 @@
           </table>
         </div>
         <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>En esta planilla se cargan los montos brutos por sector; las columnas finales muestran automáticamente el descuento de Clientes Cta. Cte. y el Neto del día.</span>
+          <span>Se completan automáticamente desde el Sistema de Ventas (marcados con borde verde); las columnas finales muestran Delivery y Neto del día.</span>
           <span id="carga-dia-badge" class="font-bold text-slate-700 tabular-nums"></span>
         </div>
       </div>
@@ -231,8 +244,12 @@
       <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-bold text-slate-900">Consolidado de Ventas Netas por Sucursal y Sector</h2>
-            <p class="text-[11px] text-slate-500">Cada sector muestra el neto del período (Venta Bruta menos Clientes en Cuenta Corriente), tal como impacta en el Balance.</p>
+            <h2 class="text-sm font-bold text-slate-900">Consolidado por Sucursal y Categoría / Sector</h2>
+            <p class="text-[11px] text-slate-500">Automático desde el Sistema de Ventas: muestra cada categoría, el total bruto, las ventas a clientes Delivery y el neto.</p>
+          </div>
+          <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            <button type="button" id="res-mode-neto" onclick="setResumenMode('neto')" class="px-2.5 py-1 rounded-md font-semibold bg-slate-900 text-white">Netas</button>
+            <button type="button" id="res-mode-bruto" onclick="setResumenMode('bruto')" class="px-2.5 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900">Brutas</button>
           </div>
         </div>
         <div class="overflow-x-auto">
@@ -297,15 +314,19 @@
       </div>
       <div class="p-5 overflow-y-auto space-y-4 text-xs">
         <input type="hidden" id="mc-cell-key" />
-        <div>
-          <div class="font-bold uppercase text-slate-500 mb-2">Comprobantes de Cuentas Corrientes imputados a este día / sucursal</div>
+        <div id="mc-delivery-wrap">
+          <div class="font-bold uppercase text-amber-800 mb-2">Pedidos Delivery del Sistema de Ventas (POS)</div>
+          <div id="mc-delivery-list" class="divide-y divide-slate-100 border border-amber-200 rounded-xl overflow-hidden bg-amber-50/40"></div>
+        </div>
+        <div id="mc-ctacte-wrap">
+          <div class="font-bold uppercase text-slate-500 mb-2">Comprobantes manuales de Cuentas Corrientes (no POS)</div>
           <div id="mc-tiques-list" class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-slate-50"></div>
           <p class="text-[11px] text-slate-400 mt-1.5">Si un tique corresponde a otra sucursal o sector, cambialo en el selector de su fila y se recalculará al instante.</p>
         </div>
 
         <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
-          <div class="font-bold text-amber-950">Ajuste Manual de Monto Clientes (Opcional)</div>
-          <p class="text-[11px] text-amber-800">Por defecto se toma la suma automática de los tiques de arriba (<strong id="mc-auto-sum">$ 0,00</strong>). Si necesitás fijar o corregir manualmente el monto de clientes a restar en este día, ingresalo acá (dejá vacío para usar el cálculo automático):</p>
+          <div class="font-bold text-amber-950">Ajuste Manual de Ventas Clientes / Delivery (Opcional)</div>
+          <p class="text-[11px] text-amber-800">Por defecto se toma la suma automática de Delivery POS + Cta. Cte. manual (<strong id="mc-auto-sum">$ 0,00</strong>). Si necesitás corregir manualmente el monto a restar en este día, ingresalo acá:</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="block font-semibold text-slate-700 mb-1">Monto Clientes Manual ($)</label>
@@ -365,12 +386,40 @@
     let SECTORES = ['Carne', 'Fiambre', 'Verduras', 'Panadería', 'Almacén'];
     let activeBranches = [];
     let entries = [];
-    let posAggregatedRows = {}; // { "fecha|bKey|sec": { fecha, sucursal_key, sucursal_nombre, sector, bruto, tickets } }
-    let ctaCteTiques = []; // [{ id, fecha, cliente_nombre, monto, sucursal_key, sucursal_nombre, sector, numero_comprobante }]
-    let dailyOverrides = {}; // { "fecha|bKey|sec": { monto_clientes_override, nota } }
+    let posAggregatedRows = {}; // { "fecha|bKey|sec": { fecha, sucursal_key, sucursal_nombre, sector, bruto, delivery, tickets, deliveryTicketsCount, deliveryList } }
+    let posDeliveryTicketNums = new Set();
+    let posStats = { totalTickets: 0, deliveryTickets: 0 };
+    let ctaCteTiques = [];
+    let dailyOverrides = {};
     let currentYm = todayISO().slice(0, 7);
     let activeTab = 'historial';
+    let resumenMode = 'neto';
+    let manualEntryTouched = false;
     let saveTimer = null;
+
+    function toggleManualEntry(forceState) {
+      const sec = document.getElementById('manual-entry-section');
+      if (!sec) return;
+      manualEntryTouched = true;
+      const show = typeof forceState === 'boolean' ? forceState : sec.classList.contains('hidden');
+      sec.classList.toggle('hidden', !show);
+      if (show) updateQuickFormPreview();
+    }
+
+    function setResumenMode(m) {
+      resumenMode = m === 'bruto' ? 'bruto' : 'neto';
+      document.getElementById('res-mode-neto').className = resumenMode === 'neto' ? 'px-2.5 py-1 rounded-md font-semibold bg-slate-900 text-white' : 'px-2.5 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900';
+      document.getElementById('res-mode-bruto').className = resumenMode === 'bruto' ? 'px-2.5 py-1 rounded-md font-semibold bg-slate-900 text-white' : 'px-2.5 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900';
+      renderResumen();
+    }
+
+    function toggleSectorCardFilter(sec) {
+      const sel = document.getElementById('h-sec');
+      sel.value = (sel.value === sec) ? '' : sec;
+      if (activeTab !== 'historial') switchTab('historial');
+      renderSectorCards();
+      renderHistorial();
+    }
 
     document.getElementById('f-mes').value = currentYm;
     document.getElementById('carga-fecha').value = todayISO();
@@ -443,13 +492,15 @@
       }
 
       const mRange = getMonthFullRange(currentYm);
-      const [branchesList, sectorsList, vR, tiquesList, ovMap, posVentasR] = await Promise.all([
+      const [branchesList, sectorsList, vR, tiquesList, ovMap, posVentasList] = await Promise.all([
         window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
         window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
         sb.from('sistema_config').select('valor').eq('clave', 'ventas_diarias_' + currentYm).maybeSingle(),
         window.SuiteCtaCteSales ? window.SuiteCtaCteSales.fetchActiveTiquesForRange(mRange.start, mRange.end, SECTORES) : Promise.resolve([]),
         window.SuiteCtaCteSales ? window.SuiteCtaCteSales.getDailyOverrides(currentYm) : Promise.resolve({}),
-        sb.from('pos_ventas').select('id,fecha,sucursal_id,sucursal_nombre,total,estado,data').eq('estado', 'ACTIVA').gte('fecha', mRange.start).lte('fecha', mRange.end).limit(5000)
+        window.SuitePosSales
+          ? window.SuitePosSales.fetchPosVentasForRange(sb, mRange.start, mRange.end)
+          : sb.from('pos_ventas').select('id,fecha,sucursal_id,sucursal_nombre,es_delivery,total,estado,data').eq('estado', 'ACTIVA').gte('fecha', mRange.start).lte('fecha', mRange.end).limit(5000).then(r => (r && r.data) || [])
       ]);
 
       if (sectorsList && sectorsList.length) SECTORES = sectorsList;
@@ -457,44 +508,21 @@
       ctaCteTiques = Array.isArray(tiquesList) ? tiquesList : [];
       dailyOverrides = ovMap || {};
 
-      // Agregar ventas reales desde tabla relacional pos_ventas (estado === 'ACTIVA') por fecha, sucursal y sector
-      posAggregatedRows = {};
-      try {
-        const posVentas = (posVentasR && Array.isArray(posVentasR.data)) ? posVentasR.data.map(r => (r.data && typeof r.data === 'object') ? r.data : {
-          id: r.id, fecha: r.fecha, sucursalId: r.sucursal_id, sucursalNombre: r.sucursal_nombre, total: r.total, estado: r.estado, items: []
-        }) : [];
-        posVentas.forEach(v => {
-          if (!v || String(v.estado || 'ACTIVA').toUpperCase() !== 'ACTIVA') return;
-          const f = String(v.fecha || '').slice(0, 10);
-          if (f < mRange.start || f > mRange.end) return;
-          const bKey = normKey(v.sucursalNombre || v.sucursalId || '');
-          const bObj = activeBranches.find(b => b.key === bKey || b.id === v.sucursalId);
-          const finalBk = bObj ? bObj.key : bKey;
-          const finalBn = bObj ? bObj.nombre : (v.sucursalNombre || v.sucursalId || 'Sucursal');
-          const items = Array.isArray(v.items) ? v.items : [];
-          if (items.length > 0) {
-            const seenInTicket = new Set();
-            items.forEach(it => {
-              const sec = normSec(it.sector || it.rubro || 'Carne');
-              const sub = Number(it.subtotal) || ((Number(it.cantidad) || 0) * (Number(it.precioUnitario) || 0));
-              if (!(sub > 0)) return;
-              const ck = makeCellKey(f, finalBk, sec);
-              if (!posAggregatedRows[ck]) {
-                posAggregatedRows[ck] = { fecha: f, sucursal_key: finalBk, sucursal_nombre: finalBn, sector: sec, bruto: 0, tickets: 0 };
-              }
-              posAggregatedRows[ck].bruto += sub;
-              if (!seenInTicket.has(ck)) { seenInTicket.add(ck); posAggregatedRows[ck].tickets += 1; }
-            });
-          } else if (Number(v.total) > 0) {
-            const ck = makeCellKey(f, finalBk, 'Carne');
-            if (!posAggregatedRows[ck]) {
-              posAggregatedRows[ck] = { fecha: f, sucursal_key: finalBk, sucursal_nombre: finalBn, sector: 'Carne', bruto: 0, tickets: 0 };
-            }
-            posAggregatedRows[ck].bruto += Number(v.total);
-            posAggregatedRows[ck].tickets += 1;
-          }
-        });
-      } catch {}
+      if (window.SuitePosSales) {
+        const agg = window.SuitePosSales.aggregatePosVentas(posVentasList, activeBranches, SECTORES);
+        posAggregatedRows = agg.cells || {};
+        posDeliveryTicketNums = agg.deliveryTicketNums || new Set();
+        posStats = { totalTickets: agg.totalTickets || 0, deliveryTickets: agg.deliveryTickets || 0 };
+      } else {
+        posAggregatedRows = {};
+        posDeliveryTicketNums = new Set();
+        posStats = { totalTickets: 0, deliveryTickets: 0 };
+      }
+
+      if (!manualEntryTouched) {
+        const secEl = document.getElementById('manual-entry-section');
+        if (secEl) secEl.classList.toggle('hidden', Object.keys(posAggregatedRows).length > 0);
+      }
 
       try {
         const parsed = (vR && vR.data && vR.data.valor) ? JSON.parse(vR.data.valor) : [];
@@ -526,28 +554,37 @@
       }
     }
 
-    // Devuelve los tiques de Cta. Cte. imputados a (fecha, bKey, sector)
+    // Devuelve los tiques manuales de Cta. Cte. imputados a (fecha, bKey, sector) excluyendo duplicados ya contados como Delivery POS
     function getMatchingTiques(fecha, bKey, sec) {
       const targetBk = normKey(bKey);
       const targetSec = normSec(sec);
       return ctaCteTiques.filter(t => {
         if (!t || t.anulado || t.fecha !== fecha) return false;
+        if (window.SuitePosSales && window.SuitePosSales.isDuplicatePosCtaCteTique(t, posDeliveryTicketNums)) return false;
         if (normKey(t.sucursal_key || t.sucursal_nombre) !== targetBk) return false;
         const tSec = normSec(t.sector || 'Carne');
         return tSec === targetSec;
       });
     }
 
-    // Calcula el monto de clientes a restar para (fecha, bKey, sector), respetando override manual si existe
+    // Calcula el monto de Ventas Clientes / Delivery a restar para (fecha, bKey, sector)
     function getClientesInfo(fecha, bKey, sec) {
-      const tiques = getMatchingTiques(fecha, bKey, sec);
-      const autoSum = tiques.reduce((a, t) => a + Number(t.monto || 0), 0);
       const ck = makeCellKey(fecha, bKey, sec);
+      const posCell = posAggregatedRows[ck];
+      const deliveryPos = posCell ? Number(posCell.delivery || 0) : 0;
+      const deliveryList = posCell && Array.isArray(posCell.deliveryList) ? posCell.deliveryList : [];
+      const tiques = getMatchingTiques(fecha, bKey, sec);
+      const manualCtaCteSum = tiques.reduce((a, t) => a + Number(t.monto || 0), 0);
+      const autoSum = Number((deliveryPos + manualCtaCteSum).toFixed(2));
       const ov = dailyOverrides[ck];
       const hasOverride = ov && ov.monto_clientes_override !== undefined && ov.monto_clientes_override !== null && ov.monto_clientes_override !== '';
       const effective = hasOverride ? Number(ov.monto_clientes_override || 0) : autoSum;
       return {
+        deliveryPos,
+        deliveryList,
+        deliveryCount: deliveryList.length,
         tiques,
+        manualCtaCteSum,
         autoSum,
         effective,
         hasOverride,
@@ -555,7 +592,7 @@
       };
     }
 
-    // Consolida las ventas cargadas en el período por (fecha, sucursal, sector)
+    // Consolida las ventas del período por (fecha, sucursal, sector): automáticas POS + ajustes manuales
     function getConsolidatedPeriodRows() {
       const { start, end } = getPeriodRange();
       const map = {};
@@ -576,7 +613,9 @@
             sector: sec,
             bruto: 0,
             obsList: [],
-            usuarios: new Set()
+            usuarios: new Set(),
+            hasManual: true,
+            hasPosBehind: Boolean(posAggregatedRows && posAggregatedRows[ck] && posAggregatedRows[ck].bruto > 0)
           };
         }
         map[ck].bruto += Number(e.monto || 0);
@@ -584,10 +623,9 @@
         if (e.usuario) map[ck].usuarios.add(e.usuario);
       });
 
-      // Incluir automáticamente ventas POS en los días/sucursales/sectores sin carga manual
       Object.entries(posAggregatedRows || {}).forEach(([ck, pr]) => {
-        if (!pr || pr.fecha < start || pr.fecha > end || !(pr.bruto > 0)) return;
-        if (map[ck]) return; // Si ya se cargó/ajustó manualmente, respetar el valor manual
+        if (!pr || pr.fecha < start || pr.fecha > end || (!(pr.bruto > 0) && !(pr.delivery > 0))) return;
+        if (map[ck]) return;
         map[ck] = {
           cellKey: ck,
           fecha: pr.fecha,
@@ -595,9 +633,11 @@
           sucursal_nombre: pr.sucursal_nombre,
           sector: pr.sector,
           bruto: Number(pr.bruto.toFixed(2)),
-          obsList: [`${pr.tickets} ticket(s) desde punto de venta`],
+          obsList: [`${pr.tickets} ticket(s) POS${pr.deliveryTicketsCount ? ` · ${pr.deliveryTicketsCount} delivery` : ''}`],
           usuarios: new Set(['POS']),
-          fromPos: true
+          fromPos: true,
+          hasManual: false,
+          hasPosBehind: false
         };
       });
 
@@ -610,6 +650,8 @@
           usuario: Array.from(r.usuarios).join(', '),
           clientes: cli.effective,
           clientesAuto: cli.autoSum,
+          deliveryPos: cli.deliveryPos,
+          deliveryCount: cli.deliveryCount,
           tiquesCount: cli.tiques.length,
           hasOverride: cli.hasOverride,
           notaOverride: cli.notaOverride,
@@ -625,22 +667,24 @@
       const typed = Number(document.getElementById('s-monto').value || 0);
       if (!fecha || !bKey || !sec) return;
 
-      const existingBruto = entries
+      const manualExisting = entries
         .filter(e => e.fecha === fecha && normKey(e.sucursal_key || e.sucursal_nombre) === normKey(bKey) && normSec(e.sector) === normSec(sec))
         .reduce((a, x) => a + Number(x.monto || 0), 0);
+      const posCell = posAggregatedRows[makeCellKey(fecha, bKey, sec)];
+      const existingBruto = manualExisting > 0 ? manualExisting : (posCell ? Number(posCell.bruto || 0) : 0);
 
-      const totalBrutoDia = existingBruto + typed;
+      const totalBrutoDia = manualExisting > 0 ? (manualExisting + typed) : (typed > 0 ? typed : existingBruto);
       const cli = getClientesInfo(fecha, bKey, sec);
       const neto = totalBrutoDia - cli.effective;
 
-      document.getElementById('prev-bruto').textContent = fmtMoney(totalBrutoDia) + (existingBruto > 0 && typed > 0 ? ` (ya cargado ${fmtMoney(existingBruto)} + ${fmtMoney(typed)})` : '');
-      document.getElementById('prev-cli').textContent = fmtMoney(cli.effective) + (cli.tiques.length ? ` (${cli.tiques.length} tique${cli.tiques.length > 1 ? 's' : ''})` : '');
+      document.getElementById('prev-bruto').textContent = fmtMoney(totalBrutoDia) + (manualExisting === 0 && posCell && posCell.bruto > 0 ? ' (POS)' : '');
+      document.getElementById('prev-cli').textContent = fmtMoney(cli.effective) + (cli.deliveryCount ? ` (${cli.deliveryCount} delivery)` : (cli.tiques.length ? ` (${cli.tiques.length} Cta. Cte.)` : ''));
       const netoEl = document.getElementById('prev-neto');
       netoEl.textContent = fmtMoney(neto);
       netoEl.className = 'text-sm font-extrabold tabular-nums ' + (neto >= 0 ? 'text-emerald-700' : 'text-rose-700');
 
       const btnT = document.getElementById('prev-btn-tiques');
-      btnT.classList.toggle('hidden', cli.tiques.length === 0 && !cli.hasOverride);
+      btnT.classList.toggle('hidden', cli.deliveryCount === 0 && cli.tiques.length === 0 && !cli.hasOverride);
     }
 
     function openFormDayClientsModal() {
@@ -655,7 +699,12 @@
 
     function renderUnassignedBanner() {
       const { start, end } = getPeriodRange();
-      const unassigned = ctaCteTiques.filter(t => !t.anulado && t.fecha >= start && t.fecha <= end && !normKey(t.sucursal_key || t.sucursal_nombre));
+      const unassigned = ctaCteTiques.filter(t =>
+        !t.anulado &&
+        t.fecha >= start && t.fecha <= end &&
+        !(window.SuitePosSales && window.SuitePosSales.isDuplicatePosCtaCteTique(t, posDeliveryTicketNums)) &&
+        !normKey(t.sucursal_key || t.sucursal_nombre)
+      );
       const banner = document.getElementById('unassigned-banner');
       if (!unassigned.length) {
         banner.classList.add('hidden');
@@ -732,15 +781,51 @@
       }
     }
 
+    function renderSectorCards() {
+      const grid = document.getElementById('sector-cards-grid');
+      if (!grid) return;
+      const fSuc = document.getElementById('h-suc')?.value || '';
+      const fSec = document.getElementById('h-sec')?.value || '';
+      const rows = getConsolidatedPeriodRows().filter(r => !fSuc || r.sucursal_key === fSuc);
+      const map = {};
+      SECTORES.forEach(s => { map[s] = { sec: s, bruto: 0, delivery: 0, neto: 0 }; });
+      rows.forEach(r => {
+        if (!map[r.sector]) map[r.sector] = { sec: r.sector, bruto: 0, delivery: 0, neto: 0 };
+        map[r.sector].bruto += r.bruto;
+        map[r.sector].delivery += r.clientes;
+        map[r.sector].neto += r.neto;
+      });
+      const totalBruto = Object.values(map).reduce((a, x) => a + x.bruto, 0);
+      grid.innerHTML = Object.values(map).map(item => {
+        const active = fSec === item.sec;
+        const pct = totalBruto > 0 ? Math.round((item.bruto / totalBruto) * 100) : 0;
+        return `
+          <button type="button" onclick="toggleSectorCardFilter('${esc(item.sec)}')"
+            class="text-left rounded-xl p-3 border transition ${active ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white border-slate-200 hover:border-blue-400 text-slate-900'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-bold uppercase ${active ? 'text-blue-100' : 'text-slate-500'}">${esc(item.sec)}</span>
+              <span class="text-[10px] font-semibold ${active ? 'text-blue-100' : 'text-slate-400'}">${pct}%</span>
+            </div>
+            <div class="text-base font-extrabold tabular-nums mt-0.5 truncate">${fmtMoney(item.neto)}</div>
+            <div class="text-[10px] mt-0.5 tabular-nums ${active ? 'text-blue-100' : 'text-slate-500'}">Bruto: ${fmtMoney(item.bruto)}${item.delivery > 0 ? ` · Deliv: -${fmtMoney(item.delivery)}` : ''}</div>
+          </button>`;
+      }).join('');
+    }
+
     function renderAll() {
       const range = getPeriodRange();
-      document.getElementById('periodo-pill').textContent = range.label;
+      const pp = document.getElementById('periodo-pill');
+      if (pp) pp.textContent = range.label;
+      const pbi = document.getElementById('periodo-badge-inline');
+      if (pbi) pbi.textContent = range.label;
 
       const rows = getConsolidatedPeriodRows();
       const totBruto = rows.reduce((a, r) => a + r.bruto, 0);
       const totClientes = rows.reduce((a, r) => a + r.clientes, 0);
       const totNeto = rows.reduce((a, r) => a + r.neto, 0);
-      const totTiques = rows.reduce((a, r) => a + r.tiquesCount, 0);
+      const totDeliveryCount = rows.reduce((a, r) => a + (r.deliveryCount || 0), 0);
+      const totTiquesManual = rows.reduce((a, r) => a + (r.tiquesCount || 0), 0);
+      const manualRows = rows.filter(r => !r.fromPos).length;
 
       const bySuc = {};
       rows.forEach(r => {
@@ -749,14 +834,15 @@
       const topSuc = Object.entries(bySuc).sort((a, b) => b[1] - a[1])[0];
 
       document.getElementById('kpi-bruto').textContent = fmtMoney(totBruto);
-      document.getElementById('kpi-bruto-sub').textContent = `${rows.length} venta(s) diaria(s) cargada(s)`;
+      document.getElementById('kpi-bruto-sub').textContent = `${posStats.totalTickets} ticket(s) POS${manualRows ? ` · ${manualRows} ajuste(s) manual(es)` : ''}`;
       document.getElementById('kpi-clientes').textContent = fmtMoney(totClientes);
-      document.getElementById('kpi-clientes-sub').textContent = `${totTiques} comprobante(s) Cta. Cte. restado(s)`;
+      document.getElementById('kpi-clientes-sub').textContent = `${totDeliveryCount} pedido(s) delivery${totTiquesManual ? ` + ${totTiquesManual} Cta. Cte.` : ''}`;
       document.getElementById('kpi-neto').textContent = fmtMoney(totNeto);
       document.getElementById('kpi-top-suc').textContent = topSuc ? topSuc[0] : '—';
       document.getElementById('kpi-top-suc-val').textContent = topSuc ? fmtMoney(topSuc[1]) : '$ 0,00';
 
       renderUnassignedBanner();
+      renderSectorCards();
       updateQuickFormPreview();
       renderHistorial();
       renderCargaGrid();
@@ -829,6 +915,7 @@
     }
 
     function renderHistorial() {
+      renderSectorCards();
       const fSuc = document.getElementById('h-suc').value;
       const fSec = document.getElementById('h-sec').value;
       const fFecha = document.getElementById('h-fecha').value;
@@ -853,36 +940,37 @@
 
       const tb = document.getElementById('hist-tbody');
       tb.innerHTML = !list.length
-        ? '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay ventas cargadas con estos filtros. Usá el formulario superior para cargar una venta.</td></tr>'
+        ? '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay ventas registradas para estos filtros. Las ventas de caja se sincronizan automáticamente.</td></tr>'
         : list.map(x => {
             const cliBtnLabel = x.clientes > 0
               ? `- ${fmtMoney(x.clientes)}`
               : '$ 0,00';
             const cliSub = x.hasOverride
               ? 'Ajustado manual'
-              : x.tiquesCount > 0
-              ? `${x.tiquesCount} tique${x.tiquesCount > 1 ? 's' : ''} Cta. Cte.`
-              : 'Modificar';
+              : (x.deliveryCount > 0
+                ? `${x.deliveryCount} delivery POS${x.tiquesCount > 0 ? ` + ${x.tiquesCount} Cta.` : ''}`
+                : (x.tiquesCount > 0 ? `${x.tiquesCount} tique${x.tiquesCount > 1 ? 's' : ''} Cta. Cte.` : 'Ver / Ajustar'));
+            const actionsHtml = x.fromPos
+              ? `<button data-edit-only="true" onclick="openEditModal('${esc(x.cellKey)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Ajustar</button>`
+              : `<button data-edit-only="true" onclick="openEditModal('${esc(x.cellKey)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+                 <button data-edit-only="true" onclick="deleteConsolidatedRow('${esc(x.cellKey)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-rose-200 text-rose-700 hover:bg-rose-50">${x.hasPosBehind ? 'Restaurar POS' : 'Eliminar'}</button>`;
             return `
             <tr class="hover:bg-slate-50">
               <td class="px-4 py-3 font-semibold whitespace-nowrap text-slate-700">${esc(x.fecha)}</td>
-              <td class="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">${esc(x.sucursal_nombre)} ${x.fromPos ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">POS</span>' : ''}</td>
+              <td class="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">${esc(x.sucursal_nombre)} ${x.fromPos ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">POS</span>' : (x.hasPosBehind ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">MANUAL</span>' : '')}</td>
               <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold text-xs">${esc(x.sector)}</span></td>
               <td class="px-4 py-3 text-xs text-slate-500">${esc(x.obs || '—')}</td>
               <td class="px-4 py-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">${fmtMoney(x.bruto)}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap">
                 <button type="button" onclick="openClientesDiaModal('${esc(x.fecha)}', '${esc(x.sucursal_key)}', '${esc(x.sucursal_nombre)}', '${esc(x.sector)}')"
                   class="inline-flex flex-col items-end px-2.5 py-1 rounded-lg border ${x.clientes > 0 ? 'border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800' : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500'} transition"
-                  title="Ver tiques de clientes o modificar monto clientes">
+                  title="Ver ventas Delivery o modificar ajuste">
                   <span class="font-bold tabular-nums">${cliBtnLabel}</span>
                   <span class="text-[10px] underline">${esc(cliSub)}</span>
                 </button>
               </td>
               <td class="px-4 py-3 text-right font-extrabold ${x.neto >= 0 ? 'text-emerald-700' : 'text-rose-700'} tabular-nums whitespace-nowrap text-sm">${fmtMoney(x.neto)}</td>
-              <td class="px-4 py-3 text-right whitespace-nowrap space-x-1 no-print">
-                <button data-edit-only="true" onclick="openEditModal('${esc(x.cellKey)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
-                <button data-edit-only="true" onclick="deleteConsolidatedRow('${esc(x.cellKey)}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-rose-200 text-rose-700 hover:bg-rose-50">Eliminar</button>
-              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap space-x-1 no-print">${actionsHtml}</td>
             </tr>`;
           }).join('');
 
@@ -958,24 +1046,38 @@
       }
     }
 
-    // === MODAL DETALLE / AJUSTE DE CLIENTES CTA. CTE. ===
+    // === MODAL DETALLE / AJUSTE DE VENTAS CLIENTES (DELIVERY) ===
     function openClientesDiaModal(fecha, bKey, bName, sec) {
       const ck = makeCellKey(fecha, bKey, sec);
       document.getElementById('mc-cell-key').value = ck;
-      document.getElementById('mc-title').textContent = `Clientes Cuenta Corriente — ${bName} (${sec})`;
-      document.getElementById('mc-sub').textContent = `Fecha: ${fecha} · Estos importes se restan del monto bruto de ${bName}`;
+      document.getElementById('mc-title').textContent = `Ventas Clientes (Delivery) — ${bName} (${sec})`;
+      document.getElementById('mc-sub').textContent = `Fecha: ${fecha} · Estos importes se restan de la venta bruta de ${bName} para obtener la venta neta`;
 
       const cli = getClientesInfo(fecha, bKey, sec);
       document.getElementById('mc-auto-sum').textContent = fmtMoney(cli.autoSum);
       document.getElementById('mc-override-val').value = cli.hasOverride ? cli.effective : '';
       document.getElementById('mc-override-nota').value = cli.notaOverride || '';
 
-      const bOpts = '<option value="">-- Sin sucursal --</option>' +
-        activeBranches.map(b => `<option value="${esc(b.key)}" data-name="${esc(b.nombre)}">${esc(b.nombre)}</option>`).join('');
+      const delivEl = document.getElementById('mc-delivery-list');
+      if (delivEl) {
+        delivEl.innerHTML = !cli.deliveryList.length
+          ? '<div class="p-4 text-center text-slate-400">No hay pedidos Delivery del Sistema de Ventas para esta fecha, sucursal y categoría.</div>'
+          : cli.deliveryList.map(d => `
+            <div class="p-3 bg-white flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-slate-900">Ticket ${esc(d.numero)} · ${esc(d.clienteNombre || 'Consumidor Final')}</div>
+                <div class="text-[11px] text-slate-500">${esc(d.hora || '')}${d.metodoPagoResumen ? ' · ' + esc(d.metodoPagoResumen) : ''}${d.totalTicket && Math.abs(d.totalTicket - d.montoSector) > 0.01 ? ' · Total ticket: ' + fmtMoney(d.totalTicket) : ''}</div>
+              </div>
+              <div class="font-extrabold text-amber-700 tabular-nums">${fmtMoney(d.montoSector)}</div>
+            </div>`).join('');
+      }
+
+      const ctaWrap = document.getElementById('mc-ctacte-wrap');
+      if (ctaWrap) ctaWrap.classList.toggle('hidden', cli.tiques.length === 0);
 
       const listEl = document.getElementById('mc-tiques-list');
       if (!cli.tiques.length) {
-        listEl.innerHTML = '<div class="p-4 text-center text-slate-400">No hay tiques de Cuentas Corrientes imputados a esta fecha, sucursal y sector.</div>';
+        listEl.innerHTML = '<div class="p-4 text-center text-slate-400">No hay tiques manuales de Cuentas Corrientes (no POS) imputados a esta fecha, sucursal y sector.</div>';
       } else {
         listEl.innerHTML = cli.tiques.map(t => `
           <div class="p-3 bg-white flex flex-wrap items-center justify-between gap-2">
@@ -1057,10 +1159,18 @@
       onCargaDateChange();
     }
 
-    function getDayCellTotal(fecha, bKey, sec) {
-      return entries
+    function getDayCellInfo(fecha, bKey, sec) {
+      const manualVal = entries
         .filter(e => e.fecha === fecha && normKey(e.sucursal_key || e.sucursal_nombre) === bKey && normSec(e.sector) === normSec(sec))
         .reduce((a, x) => a + Number(x.monto || 0), 0);
+      if (manualVal > 0) return { val: manualVal, isPos: false, hasManual: true };
+      const posCell = posAggregatedRows[makeCellKey(fecha, bKey, sec)];
+      if (posCell && posCell.bruto > 0) return { val: Number(posCell.bruto), isPos: true, hasManual: false };
+      return { val: 0, isPos: false, hasManual: false };
+    }
+
+    function getDayCellTotal(fecha, bKey, sec) {
+      return getDayCellInfo(fecha, bKey, sec).val;
     }
 
     function renderCargaGrid() {
@@ -1072,14 +1182,15 @@
       document.getElementById('carga-thead').innerHTML = `
         <tr>
           <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
-          ${SECTORES.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)} (Bruto)</th>`).join('')}
-          <th class="px-3 py-3 text-right font-semibold text-amber-700">(−) Clientes</th>
+          ${SECTORES.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)}</th>`).join('')}
+          <th class="px-3 py-3 text-right font-semibold text-slate-700">Total Bruto</th>
+          <th class="px-3 py-3 text-right font-semibold text-amber-700">(−) Delivery</th>
           <th class="px-4 py-3 text-right font-semibold text-emerald-700">(=) Neto Día</th>
         </tr>`;
 
       const tb = document.getElementById('carga-tbody');
       if (!branches.length) {
-        tb.innerHTML = `<tr><td colspan="${SECTORES.length + 3}" class="px-4 py-8 text-center text-slate-400">No hay sucursales activas.</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="${SECTORES.length + 4}" class="px-4 py-8 text-center text-slate-400">No hay sucursales activas.</td></tr>`;
         return;
       }
 
@@ -1087,8 +1198,9 @@
         let rowBruto = 0;
         let rowCli = 0;
         const cells = SECTORES.map(s => {
-          const val = getDayCellTotal(fecha, b.key, s);
-          const cli = val > 0 ? getClientesInfo(fecha, b.key, s).effective : getClientesInfo(fecha, b.key, s).effective;
+          const info = getDayCellInfo(fecha, b.key, s);
+          const val = info.val;
+          const cli = getClientesInfo(fecha, b.key, s).effective;
           rowBruto += val;
           rowCli += cli;
           return `
@@ -1097,11 +1209,12 @@
                 value="${val > 0 ? val : ''}"
                 placeholder="0"
                 ${readOnly ? 'readonly' : ''}
+                title="${info.isPos ? 'Automático desde Sistema de Ventas (editá solo para ajustar manualmente)' : (info.hasManual ? 'Valor ajustado manualmente' : '')}"
                 data-bkey="${esc(b.key)}"
                 data-bname="${esc(b.nombre)}"
                 data-sec="${esc(s)}"
                 oninput="onGridCellInput(this)"
-                class="w-28 px-2.5 py-1.5 text-right tabular-nums text-xs font-semibold rounded-lg border border-slate-300 bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" />
+                class="w-28 px-2.5 py-1.5 text-right tabular-nums text-xs font-semibold rounded-lg border ${info.isPos ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-300 bg-white'} focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" />
             </td>`;
         }).join('');
         const rowNeto = rowBruto - rowCli;
@@ -1109,6 +1222,7 @@
           <tr class="hover:bg-slate-50">
             <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">${esc(b.nombre)}</td>
             ${cells}
+            <td id="dbruto-${esc(b.key)}" class="px-3 py-2.5 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">${fmtMoney(rowBruto)}</td>
             <td id="dcli-${esc(b.key)}" class="px-3 py-2.5 text-right font-semibold text-amber-700 tabular-nums whitespace-nowrap">${rowCli > 0 ? '- ' + fmtMoney(rowCli) : '$ 0,00'}</td>
             <td id="drow-${esc(b.key)}" class="px-4 py-2.5 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">${fmtMoney(rowNeto)}</td>
           </tr>`;
@@ -1142,6 +1256,10 @@
 
       const rowBruto = SECTORES.reduce((a, s) => a + getDayCellTotal(fecha, bKey, s), 0);
       const rowCli = SECTORES.reduce((a, s) => a + getClientesInfo(fecha, bKey, s).effective, 0);
+      const bCell = document.getElementById('dbruto-' + bKey);
+      if (bCell) bCell.textContent = fmtMoney(rowBruto);
+      const cCell = document.getElementById('dcli-' + bKey);
+      if (cCell) cCell.textContent = rowCli > 0 ? '- ' + fmtMoney(rowCli) : '$ 0,00';
       const cell = document.getElementById('drow-' + bKey);
       if (cell) cell.textContent = fmtMoney(rowBruto - rowCli);
       updateCargaFoot();
@@ -1165,10 +1283,11 @@
         <tr>
           <td class="px-4 py-3 uppercase text-xs">Totales (${esc(fecha)})</td>
           ${colSums.map(v => `<td class="px-3 py-3 text-right tabular-nums">${fmtMoney(v)}</td>`).join('')}
+          <td class="px-3 py-3 text-right tabular-nums text-slate-900">${fmtMoney(grandBruto)}</td>
           <td class="px-3 py-3 text-right tabular-nums text-amber-800">- ${fmtMoney(grandCli)}</td>
           <td class="px-4 py-3 text-right tabular-nums text-emerald-800 text-sm">${fmtMoney(grandNeto)}</td>
         </tr>`;
-      document.getElementById('carga-dia-badge').textContent = `Bruto: ${fmtMoney(grandBruto)} − Clientes: ${fmtMoney(grandCli)} = Neto ${fecha}: ${fmtMoney(grandNeto)}`;
+      document.getElementById('carga-dia-badge').textContent = `Bruto: ${fmtMoney(grandBruto)} − Delivery: ${fmtMoney(grandCli)} = Neto ${fecha}: ${fmtMoney(grandNeto)}`;
     }
 
     async function saveDayGrid(silent) {
@@ -1184,34 +1303,36 @@
     // === VISTA 3: RESUMEN SUCURSAL × SECTOR ===
     function renderResumen() {
       const rows = getConsolidatedPeriodRows();
-      const matNeto = {};
+      const mat = {};
       const byBranchTotals = {};
       activeBranches.forEach(b => {
-        matNeto[b.key] = {};
+        mat[b.key] = {};
         byBranchTotals[b.key] = { bruto: 0, cli: 0, neto: 0 };
       });
 
       rows.forEach(r => {
-        if (!matNeto[r.sucursal_key]) matNeto[r.sucursal_key] = {};
+        if (!mat[r.sucursal_key]) mat[r.sucursal_key] = {};
         if (!byBranchTotals[r.sucursal_key]) byBranchTotals[r.sucursal_key] = { bruto: 0, cli: 0, neto: 0 };
-        matNeto[r.sucursal_key][r.sector] = (matNeto[r.sucursal_key][r.sector] || 0) + r.neto;
+        const val = resumenMode === 'bruto' ? r.bruto : r.neto;
+        mat[r.sucursal_key][r.sector] = (mat[r.sucursal_key][r.sector] || 0) + val;
         byBranchTotals[r.sucursal_key].bruto += r.bruto;
         byBranchTotals[r.sucursal_key].cli += r.clientes;
         byBranchTotals[r.sucursal_key].neto += r.neto;
       });
 
       const allSecs = Array.from(new Set([...SECTORES, ...rows.map(x => x.sector)]));
+      const modeLbl = resumenMode === 'bruto' ? 'Bruto' : 'Neto';
       document.getElementById('res-thead').innerHTML = `
         <tr>
           <th class="px-4 py-3 text-left font-semibold">Sucursal</th>
-          ${allSecs.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)} (Neto)</th>`).join('')}
+          ${allSecs.map(s => `<th class="px-3 py-3 text-right font-semibold">${esc(s)} (${modeLbl})</th>`).join('')}
           <th class="px-3 py-3 text-right font-semibold">Total Bruto</th>
-          <th class="px-3 py-3 text-right font-semibold text-amber-700">(−) Clientes</th>
+          <th class="px-3 py-3 text-right font-semibold text-amber-700">(−) Clientes (Delivery)</th>
           <th class="px-4 py-3 text-right font-semibold text-emerald-700">(=) Total Neto</th>
         </tr>`;
 
       document.getElementById('res-tbody').innerHTML = activeBranches.map(b => {
-        const row = matNeto[b.key] || {};
+        const row = mat[b.key] || {};
         const bt = byBranchTotals[b.key] || { bruto: 0, cli: 0, neto: 0 };
         return `
           <tr class="hover:bg-slate-50">
@@ -1223,7 +1344,7 @@
           </tr>`;
       }).join('');
 
-      const colSums = allSecs.map(s => activeBranches.reduce((a, b) => a + Number((matNeto[b.key] || {})[s] || 0), 0));
+      const colSums = allSecs.map(s => activeBranches.reduce((a, b) => a + Number((mat[b.key] || {})[s] || 0), 0));
       const gBruto = activeBranches.reduce((a, b) => a + (byBranchTotals[b.key]?.bruto || 0), 0);
       const gCli = activeBranches.reduce((a, b) => a + (byBranchTotals[b.key]?.cli || 0), 0);
       const gNeto = activeBranches.reduce((a, b) => a + (byBranchTotals[b.key]?.neto || 0), 0);
@@ -1246,12 +1367,24 @@
         Fecha: x.fecha,
         Sucursal: x.sucursal_nombre,
         Sector: x.sector,
-        Monto_Venta_Bruto: x.bruto,
-        Monto_Clientes_CtaCte: x.clientes,
-        Monto_Venta_Neto: x.neto,
-        Tiques_Clientes: x.tiquesCount,
+        Origen: x.fromPos ? 'POS' : 'Manual',
+        Venta_Bruta: x.bruto,
+        Ventas_Clientes_Delivery: x.clientes,
+        Venta_Neta: x.neto,
+        Pedidos_Delivery: x.deliveryCount || 0,
+        Tiques_CtaCte_Manual: x.tiquesCount || 0,
         Observaciones: x.obs || ''
       }))), 'Ventas_Diarias_Netas');
+
+      const catMap = {};
+      rows.forEach(x => {
+        const key = `${x.sucursal_nombre}|${x.sector}`;
+        if (!catMap[key]) catMap[key] = { Sucursal: x.sucursal_nombre, Sector: x.sector, Venta_Bruta: 0, Ventas_Clientes_Delivery: 0, Venta_Neta: 0 };
+        catMap[key].Venta_Bruta += x.bruto;
+        catMap[key].Ventas_Clientes_Delivery += x.clientes;
+        catMap[key].Venta_Neta += x.neto;
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(catMap)), 'Resumen_Por_Categoria');
       XLSX.writeFile(wb, `Ventas_${range.ym}_${document.getElementById('f-periodo').value}.xlsx`);
     }
 
@@ -1261,11 +1394,11 @@
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ orientation: 'landscape' });
       doc.setFontSize(14);
-      doc.text('Reporte de Ventas Diarias (Bruto / Clientes Cta. Cte. / Neto)', 14, 15);
+      doc.text('Reporte de Ventas por Sucursal y Categoría (Bruta / Delivery / Neta)', 14, 15);
       doc.setFontSize(9);
       doc.text(`Período: ${range.label}`, 14, 21);
 
-      const head = [['Fecha', 'Sucursal', 'Sector', 'Venta Bruta', 'Clientes Cta. Cte.', 'Venta Neta', 'Observaciones']];
+      const head = [['Fecha', 'Sucursal', 'Categoría', 'Venta Bruta', 'Clientes (Delivery)', 'Venta Neta', 'Observaciones']];
       const body = rows.map(r => [
         r.fecha,
         r.sucursal_nombre,

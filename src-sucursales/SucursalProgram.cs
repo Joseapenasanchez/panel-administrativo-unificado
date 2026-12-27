@@ -135,7 +135,7 @@ namespace PanelAdministrativoUnificado
         private static NotifyIcon _tray;
         private static AutoUpdater _updater;
         private static System.Threading.Timer _updateTimer;
-        private static string _appVersion = "3.3.0";
+        private static string _appVersion = "3.4.0";
         private static string _githubRepo = "Joseapenasanchez/panel-administrativo-unificado";
 
         [STAThread]

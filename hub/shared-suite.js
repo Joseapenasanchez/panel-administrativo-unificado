@@ -1180,7 +1180,7 @@
 
       const nowIso = new Date().toISOString();
       const snapshot = {
-        version: "3.1.0",
+        version: "3.4.0",
         clave,
         fecha: dateStr,
         created_at: nowIso,
@@ -1559,6 +1559,235 @@
         });
       }
       return result;
+    },
+  };
+
+  window.SuitePosSales = {
+    async fetchPosVentasForRange(sbClient, startDate, endDate) {
+      if (!sbClient) return [];
+      const all = [];
+      const pageSize = 1000;
+      let offset = 0;
+      while (offset < 20000) {
+        let q = sbClient
+          .from("pos_ventas")
+          .select("id,fecha,sucursal_id,sucursal_nombre,es_delivery,tipo_comprobante,total,estado,metodo_pago_resumen,data")
+          .eq("estado", "ACTIVA")
+          .order("fecha", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (startDate) q = q.gte("fecha", startDate);
+        if (endDate) q = q.lte("fecha", endDate);
+        const { data, error } = await q;
+        if (error || !Array.isArray(data) || data.length === 0) break;
+        for (const r of data) {
+          if (!r) continue;
+          const d = r.data && typeof r.data === "object" ? r.data : {};
+          const items = Array.isArray(d.items) ? d.items : [];
+          const totalNum = Number(r.total != null ? r.total : (d.total != null ? d.total : 0));
+          all.push({
+            id: r.id || d.id || "",
+            numero: String(d.numero || r.id || "").trim(),
+            fecha: String(r.fecha || d.fecha || "").slice(0, 10),
+            hora: String(d.hora || ""),
+            sucursalId: r.sucursal_id || d.sucursalId || "",
+            sucursalNombre: r.sucursal_nombre || d.sucursalNombre || "",
+            tipoComprobante: r.tipo_comprobante || d.tipoComprobante || "",
+            esDelivery: Boolean(r.es_delivery === true || d.esDelivery === true),
+            clienteNombre: String(d.clienteNombre || "Consumidor Final"),
+            metodoPagoResumen: String(r.metodo_pago_resumen || d.metodoPagoResumen || ""),
+            total: Number.isFinite(totalNum) ? totalNum : 0,
+            estado: String(r.estado || d.estado || "ACTIVA").toUpperCase(),
+            items,
+          });
+        }
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return all;
+    },
+
+    aggregatePosVentas(posVentas, activeBranches, sectors) {
+      const cells = {};
+      const deliveryTicketNums = new Set();
+      const allTicketNums = new Set();
+      const branches = Array.isArray(activeBranches) ? activeBranches : [];
+      const secList = Array.isArray(sectors) && sectors.length ? sectors : DEFAULT_SECTORS;
+      const list = Array.isArray(posVentas) ? posVentas : [];
+      let totalTickets = 0;
+      let deliveryTickets = 0;
+
+      const ensureCell = (fecha, bKey, bName, sec) => {
+        const ck = fecha + "|" + bKey + "|" + sec;
+        if (!cells[ck]) {
+          cells[ck] = {
+            fecha,
+            sucursal_key: bKey,
+            sucursal_nombre: bName,
+            sector: sec,
+            bruto: 0,
+            delivery: 0,
+            tickets: 0,
+            deliveryTicketsCount: 0,
+            deliveryList: [],
+          };
+        }
+        return cells[ck];
+      };
+
+      for (const v of list) {
+        if (!v || String(v.estado || "ACTIVA").toUpperCase() !== "ACTIVA") continue;
+        const f = String(v.fecha || "").slice(0, 10);
+        if (!f) continue;
+
+        const rawKey = normalizeBranchKey(v.sucursalNombre || v.sucursalId || "");
+        const bObj = branches.find((b) => b.key === rawKey || b.id === v.sucursalId);
+        const finalBk = bObj ? bObj.key : rawKey;
+        const finalBn = bObj ? bObj.nombre : (v.sucursalNombre || v.sucursalId || "Sucursal");
+        const isDeliv = v.esDelivery === true;
+        const numTrim = String(v.numero || "").trim();
+
+        totalTickets += 1;
+        if (numTrim) allTicketNums.add(numTrim);
+        if (isDeliv) {
+          deliveryTickets += 1;
+          if (numTrim) deliveryTicketNums.add(numTrim);
+        }
+
+        const items = Array.isArray(v.items) ? v.items : [];
+        if (items.length > 0) {
+          const itemSubs = [];
+          let rawSum = 0;
+          for (const it of items) {
+            if (!it) continue;
+            const sub = Number(it.subtotal) || (Number(it.cantidad || 0) * Number(it.precioUnitario || 0));
+            if (!(sub > 0)) continue;
+            const sec = normalizeSector(it.sector || it.rubro || "Carne", secList);
+            itemSubs.push({ sec, sub });
+            rawSum += sub;
+          }
+          if (itemSubs.length > 0) {
+            const scale = (rawSum > 0 && v.total > 0 && Math.abs(v.total - rawSum) > 0.01) ? (v.total / rawSum) : 1;
+            const bySec = {};
+            for (const x of itemSubs) {
+              bySec[x.sec] = (bySec[x.sec] || 0) + (x.sub * scale);
+            }
+            for (const [sec, amt] of Object.entries(bySec)) {
+              const cell = ensureCell(f, finalBk, finalBn, sec);
+              cell.bruto += amt;
+              cell.tickets += 1;
+              if (isDeliv) {
+                cell.delivery += amt;
+                cell.deliveryTicketsCount += 1;
+                cell.deliveryList.push({
+                  id: v.id,
+                  numero: numTrim || v.id,
+                  fecha: f,
+                  hora: v.hora || "",
+                  clienteNombre: v.clienteNombre || "Consumidor Final",
+                  metodoPagoResumen: v.metodoPagoResumen || "",
+                  montoSector: Number(amt.toFixed(2)),
+                  totalTicket: Number(v.total.toFixed(2)),
+                });
+              }
+            }
+          } else if (v.total > 0) {
+            const cell = ensureCell(f, finalBk, finalBn, "Carne");
+            cell.bruto += v.total;
+            cell.tickets += 1;
+            if (isDeliv) {
+              cell.delivery += v.total;
+              cell.deliveryTicketsCount += 1;
+              cell.deliveryList.push({
+                id: v.id,
+                numero: numTrim || v.id,
+                fecha: f,
+                hora: v.hora || "",
+                clienteNombre: v.clienteNombre || "Consumidor Final",
+                metodoPagoResumen: v.metodoPagoResumen || "",
+                montoSector: Number(v.total.toFixed(2)),
+                totalTicket: Number(v.total.toFixed(2)),
+              });
+            }
+          }
+        } else if (v.total > 0) {
+          const cell = ensureCell(f, finalBk, finalBn, "Carne");
+          cell.bruto += v.total;
+          cell.tickets += 1;
+          if (isDeliv) {
+            cell.delivery += v.total;
+            cell.deliveryTicketsCount += 1;
+            cell.deliveryList.push({
+              id: v.id,
+              numero: numTrim || v.id,
+              fecha: f,
+              hora: v.hora || "",
+              clienteNombre: v.clienteNombre || "Consumidor Final",
+              metodoPagoResumen: v.metodoPagoResumen || "",
+              montoSector: Number(v.total.toFixed(2)),
+              totalTicket: Number(v.total.toFixed(2)),
+            });
+          }
+        }
+      }
+
+      Object.values(cells).forEach((c) => {
+        c.bruto = Number(c.bruto.toFixed(2));
+        c.delivery = Number(c.delivery.toFixed(2));
+      });
+
+      return { cells, deliveryTicketNums, allTicketNums, totalTickets, deliveryTickets };
+    },
+
+    isDuplicatePosCtaCteTique(tique, deliveryTicketNums) {
+      if (!tique) return false;
+      const num = String(tique.numero_comprobante || "").trim();
+      const desc = String(tique.descripcion || "").trim();
+      if (num && deliveryTicketNums && typeof deliveryTicketNums.has === "function" && deliveryTicketNums.has(num)) {
+        return true;
+      }
+      if (/^Venta POS\b/i.test(desc) && deliveryTicketNums && num && deliveryTicketNums.has(num)) {
+        return true;
+      }
+      return false;
+    },
+
+    async fetchPosGastosSucursalForRange(sbClient, startDate, endDate) {
+      if (!sbClient) return [];
+      const all = [];
+      const pageSize = 1000;
+      let offset = 0;
+      while (offset < 20000) {
+        let q = sbClient
+          .from("pos_movimientos_caja")
+          .select("id,fecha,hora,sucursal_id,sucursal_nombre,tipo,categoria,concepto,responsable,cajero,monto,data")
+          .eq("tipo", "GASTO_SUCURSAL")
+          .order("fecha", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (startDate) q = q.gte("fecha", startDate);
+        if (endDate) q = q.lte("fecha", endDate);
+        const { data, error } = await q;
+        if (error || !Array.isArray(data) || data.length === 0) break;
+        for (const r of data) {
+          if (!r) continue;
+          const d = r.data && typeof r.data === "object" ? r.data : {};
+          const montoNum = Number(r.monto != null ? r.monto : (d.monto != null ? d.monto : 0));
+          if (!(montoNum > 0)) continue;
+          all.push({
+            id: r.id || d.id || "",
+            fecha: String(r.fecha || d.fecha || "").slice(0, 10),
+            hora: String(r.hora || d.hora || ""),
+            sucursal_id: r.sucursal_id || d.sucursalId || "",
+            sucursal_nombre: r.sucursal_nombre || d.sucursalNombre || "",
+            categoria: r.categoria || d.categoria || "Gasto Operativo",
+            concepto: r.concepto || d.concepto || "Gasto de caja",
+            responsable: r.responsable || d.responsable || r.cajero || d.cajero || "",
+            monto: Number.isFinite(montoNum) ? montoNum : 0,
+          });
+        }
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return all;
     },
   };
 

@@ -506,10 +506,48 @@
           <p class="text-[11px] text-amber-800">El pago quedará registrado en Caja y aparecerá como pendiente en el módulo correspondiente hasta que sea aprobado.</p>
         </div>
 
+        <div id="m-empleado-wrap" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block font-bold text-indigo-950 mb-1">Empleado (Personal y RRHH) *</label>
+              <select id="m-empleado-id" onchange="onEmpleadoSelectChange()" class="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white font-semibold"></select>
+            </div>
+            <div>
+              <label class="block font-bold text-indigo-950 mb-1">Tipo de Registro en RRHH *</label>
+              <select id="m-emp-modo" onchange="onEmpleadoModoChange()" class="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white font-semibold">
+                <option value="adelanto">Adelanto de Sueldo (descuento)</option>
+                <option value="pago_sueldo">Pago de Sueldo / Liquidación</option>
+                <option value="prestamo">Préstamo en Cuotas</option>
+              </select>
+            </div>
+          </div>
+          <div id="m-emp-cuotas-wrap" class="hidden grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block font-semibold text-indigo-900 mb-1">Cantidad de cuotas</label>
+              <input type="number" min="1" max="60" id="m-emp-cuotas" value="3" oninput="updateEmpleadoSummary()" class="w-full px-3 py-1.5 rounded-lg border border-indigo-300 bg-white font-bold" />
+            </div>
+            <div class="flex items-end">
+              <div id="m-emp-cuota-est" class="text-[11px] font-semibold text-indigo-900 pb-1.5">Valor estimado por cuota: $ 0,00</div>
+            </div>
+          </div>
+          <div id="m-emp-summary" class="text-[11px] text-indigo-900 bg-white/80 border border-indigo-200 rounded-lg p-2.5 space-y-1"></div>
+          <div id="m-emp-prest-wrap" class="hidden space-y-1.5">
+            <div class="text-[11px] font-bold text-amber-950">Cobrar cuotas de préstamos activos (opcional):</div>
+            <div id="m-emp-prest-list" class="space-y-1"></div>
+          </div>
+          <p class="text-[11px] text-indigo-800">Este pago se reflejará automáticamente en el módulo Personal y RRHH.</p>
+        </div>
+
+        <div id="m-proveedor-wrap" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-1.5">
+          <label class="block font-bold text-emerald-950">Vincular a Proveedor en Compras (opcional)</label>
+          <select id="m-proveedor-id" onchange="onProveedorSelectChange()" class="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-semibold"></select>
+          <p class="text-[11px] text-emerald-800">Al elegir un proveedor, el pago se descuenta automáticamente de su cuenta en Compras y Proveedores.</p>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-600 mb-1">Importe ($)</label>
-            <input type="number" step="0.01" min="0.01" id="m-monto" required placeholder="0.00" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
+            <input type="number" step="0.01" min="0.01" id="m-monto" required placeholder="0.00" oninput="updateEmpleadoSummary()" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-sm" />
           </div>
           <div>
             <label id="m-resp-lbl" class="block font-semibold text-slate-600 mb-1">Responsable</label>
@@ -518,7 +556,7 @@
         </div>
         <div>
           <label class="block font-semibold text-slate-600 mb-1">Motivo / Detalle *</label>
-          <input type="text" id="m-motivo" required placeholder="Descripción clara del movimiento" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          <input type="text" id="m-motivo" required oninput="this.dataset.autofill=''" placeholder="Descripción clara del movimiento" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
         </div>
         <div>
           <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
@@ -605,6 +643,12 @@
         <div id="chq-emisor-wrap">
           <label class="block font-semibold text-slate-600 mb-1">Cliente / Librador Original</label>
           <input type="text" id="chq-emisor" placeholder="Nombre del cliente o librador del cheque" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+        </div>
+
+        <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-1">
+          <label class="block font-semibold text-emerald-950">Vincular a Proveedor en Compras (opcional)</label>
+          <select id="chq-prov-id" onchange="onChequeProvChange()" class="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-medium"></select>
+          <p class="text-[10.5px] text-emerald-800">Si elegís un proveedor, el cheque también se registra como pago en Compras y Proveedores.</p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -760,7 +804,6 @@
       { id: 'retiro_caja', label: 'Retiro de Caja — Sucursal' },
       { id: 'pago_cliente_frigorifico', label: 'Pago de Cliente — Frigorífico' },
       { id: 'pago_cliente_mayoristas', label: 'Pago de Cliente — Cuentas Corrientes' },
-      { id: 'venta_contado', label: 'Venta Contado / Mostrador' },
       { id: 'aporte_caja', label: 'Ingreso / Aporte a Caja' },
       { id: 'otro', label: 'Otros Ingresos' }
     ];
@@ -785,6 +828,11 @@
     let posRetiroActive = null;
     let frigoClients = [];
     let mayClients = [];
+    let rrhhEmpleados = [];
+    let rrhhNovedadesPend = [];
+    let rrhhPrestamosAct = [];
+    let comprasProveedores = [];
+    let tesoreriaLinksMap = {};
     let carteraChecks = [];
     let tesoreriaAdjuntosSet = new Set();
     let pendingChequeFile = null;
@@ -793,6 +841,7 @@
     let cajaAbierta = true;
     let tesSesion = null;
     const TES_SESION_KEY = 'tesoreria_caja_sesion';
+    const TES_LINKS_KEY = 'tesoreria_mov_links';
 
     const todayISO = () => new Date().toISOString().slice(0, 10);
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
@@ -802,6 +851,7 @@
     function getCatLabel(tipo, catId) {
       if (catId === 'salida_cheque_propio') return 'Cheque Propio';
       if (catId === 'salida_cheque_tercero') return 'Cheque de Terceros';
+      if (catId === 'venta_contado') return 'Venta Contado (Hist.)';
       const list = tipo === 'ingreso' ? CATS_ING : sharedExpenseTypes;
       const found = list.find(c => c.id === catId || c.label === catId);
       if (found) return found.label;
@@ -868,7 +918,7 @@
     }
 
     async function loadAll() {
-      const [movR, cieR, pendR, fcR, mcR, posRetR, sessR, attIds] = await Promise.all([
+      const [movR, cieR, pendR, fcR, mcR, posRetR, sessR, attIds, empR, novR, prestR, provR, linksR] = await Promise.all([
         sb.from('tesoreria_movimientos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
         sb.from('tesoreria_cierres').select('*').order('created_at', { ascending: false }).limit(200),
         sb.from('tesoreria_pagos_pendientes').select('*').order('created_at', { ascending: false }).limit(200),
@@ -876,9 +926,25 @@
         sb.from('mayoristas_clientes_sync').select('client_id,nombre').eq('activo', true).order('nombre'),
         sb.from('pos_retiros_pendientes').select('*').order('created_at', { ascending: false }).limit(250),
         sb.from('sistema_config').select('valor').eq('clave', TES_SESION_KEY).maybeSingle(),
-        window.SuiteAttachments ? window.SuiteAttachments.listIds('tesoreria') : Promise.resolve([])
+        window.SuiteAttachments ? window.SuiteAttachments.listIds('tesoreria') : Promise.resolve([]),
+        sb.from('rrhh_empleados').select('id,nombre,apellido,sector,sueldo_base,activo').eq('activo', true).order('apellido').order('nombre'),
+        sb.from('rrhh_novedades').select('id,empleado_id,fecha,tipo,monto,estado').eq('estado', 'pendiente').limit(2000),
+        sb.from('rrhh_prestamos').select('id,empleado_id,descripcion,monto_cuota,cuotas_pagadas,cuotas_totales,saldo_pendiente,estado').eq('estado', 'activo').limit(500),
+        sb.from('compras_proveedores_saldos').select('id,nombre,saldo_pendiente').order('nombre'),
+        sb.from('sistema_config').select('valor').eq('clave', TES_LINKS_KEY).maybeSingle()
       ]);
       tesoreriaAdjuntosSet = new Set(Array.isArray(attIds) ? attIds : []);
+      rrhhEmpleados = (empR && Array.isArray(empR.data)) ? empR.data : [];
+      rrhhNovedadesPend = (novR && Array.isArray(novR.data)) ? novR.data : [];
+      rrhhPrestamosAct = (prestR && Array.isArray(prestR.data)) ? prestR.data : [];
+      comprasProveedores = (provR && Array.isArray(provR.data)) ? provR.data : [];
+      tesoreriaLinksMap = {};
+      if (linksR && linksR.data && linksR.data.valor) {
+        try {
+          const parsed = JSON.parse(linksR.data.valor);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) tesoreriaLinksMap = parsed;
+        } catch {}
+      }
       posRetirosPendientes = (posRetR && Array.isArray(posRetR.data)) ? posRetR.data.map(r => ({
         id: r.id,
         retiroSucursalId: r.retiro_sucursal_id || r.id,
@@ -1113,6 +1179,7 @@
             <td class="px-4 py-2.5 text-xs text-slate-600">${m.comprobante_ref ? `<span class="px-2 py-0.5 rounded bg-slate-100 font-semibold text-slate-700">${esc(m.comprobante_ref)}</span>` : '<span class="text-slate-300">—</span>'}</td>
             <td class="px-4 py-2.5">
               <div class="font-semibold text-slate-900">${esc(m.motivo)}</div>
+              ${m.cliente_nombre ? `<div class="text-[11px] font-medium ${m.cliente_modulo === 'rrhh' ? 'text-indigo-700' : 'text-emerald-700'}">${m.cliente_modulo === 'rrhh' ? 'Personal (RRHH)' : (m.cliente_modulo === 'compras' ? 'Proveedor (Compras)' : 'Ref.')}: ${esc(m.cliente_nombre)}</div>` : ''}
               ${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}
             </td>
             <td class="px-4 py-2.5 uppercase text-[11px] font-semibold text-slate-500">${esc(m.medio_pago)}</td>
@@ -1406,7 +1473,7 @@
             <td class="px-3 py-2.5 text-xs font-semibold text-slate-700 whitespace-nowrap">${refTxt}</td>
             <td class="px-3 py-2.5">
               <div class="font-semibold ${m.anulado ? 'line-through text-slate-400' : 'text-slate-900'}">${esc(m.motivo)}</div>
-              ${m.cliente_nombre ? `<div class="text-[11px] text-blue-700 font-medium">${isChequeSalida(m) ? 'Librador' : 'Cliente'}: ${esc(m.cliente_nombre)}</div>` : ''}
+              ${m.cliente_nombre ? `<div class="text-[11px] font-medium ${m.cliente_modulo === 'rrhh' ? 'text-indigo-700' : (m.cliente_modulo === 'compras' ? 'text-emerald-700' : 'text-blue-700')}">${isChequeSalida(m) ? 'Librador' : (m.cliente_modulo === 'rrhh' ? 'Personal (RRHH)' : (m.cliente_modulo === 'compras' ? 'Proveedor (Compras)' : 'Cliente'))}: ${esc(m.cliente_nombre)}</div>` : ''}
               ${m.observaciones ? `<div class="text-[11px] text-slate-400">${esc(m.observaciones)}</div>` : ''}
             </td>
             <td class="px-3 py-2.5 uppercase text-[11px] font-semibold text-slate-500 whitespace-nowrap">${esc(m.medio_pago || '-')}</td>
@@ -1554,6 +1621,11 @@
       document.getElementById('chq-resp').value = window.SuiteContext ? window.SuiteContext.getUserName() : '';
       document.getElementById('chq-motivo').value = '';
       document.getElementById('chq-obs').value = '';
+      const chqProv = document.getElementById('chq-prov-id');
+      if (chqProv) {
+        chqProv.innerHTML = '<option value="">-- Sin vincular a proveedor --</option>' +
+          comprasProveedores.map(p => `<option value="${p.id}" data-name="${esc(p.nombre)}">${esc(p.nombre)} (Saldo: ${fmtMoney(p.saldo_pendiente)})</option>`).join('');
+      }
 
       await loadCarteraChecks();
       const sel = document.getElementById('chq-tercero-sel');
@@ -1659,6 +1731,19 @@
       }
     }
 
+    function onChequeProvChange() {
+      const sel = document.getElementById('chq-prov-id');
+      if (!sel || !sel.value) return;
+      const opt = sel.options[sel.selectedIndex];
+      const provName = opt && opt.dataset && opt.dataset.name ? opt.dataset.name : '';
+      if (provName) {
+        document.getElementById('chq-dest').value = provName;
+        if (!document.getElementById('chq-motivo').value.trim()) {
+          document.getElementById('chq-motivo').value = 'Pago a proveedor: ' + provName;
+        }
+      }
+    }
+
     async function saveChequeSalida(e) {
       e.preventDefault();
       const mode = document.getElementById('chq-mode').value;
@@ -1672,6 +1757,9 @@
       const vto = document.getElementById('chq-vto').value || '';
       const monto = Number(document.getElementById('chq-monto').value || 0);
       const emisor = isTerc ? document.getElementById('chq-emisor').value.trim() : '';
+      const provSel = document.getElementById('chq-prov-id');
+      const provId = provSel && provSel.value ? provSel.value : '';
+      const provName = provId && provSel.options[provSel.selectedIndex] ? (provSel.options[provSel.selectedIndex].dataset.name || '') : '';
       const dest = document.getElementById('chq-dest').value.trim();
       const resp = document.getElementById('chq-resp').value.trim() || (window.SuiteContext ? window.SuiteContext.getUserName() : null);
       const motivoTxt = document.getElementById('chq-motivo').value.trim();
@@ -1692,8 +1780,9 @@
         monto,
         motivo: `${dest} — ${motivoTxt}`,
         comprobante_ref: 'CHQ ' + numero,
-        cliente_nombre: isTerc ? (emisor || null) : null,
-        cliente_modulo: picked ? picked.source : null,
+        cliente_nombre: isTerc ? (emisor || null) : (provName || null),
+        cliente_id: provId || null,
+        cliente_modulo: provId ? 'compras' : (picked ? picked.source : null),
         responsable: resp,
         observaciones: obsParts.join(' · ')
       }).select('id').single();
@@ -1702,6 +1791,21 @@
         try { await window.SuiteAttachments.save('tesoreria', savedMov.id, pendingChequeFile); } catch (e) {}
       }
       pendingChequeFile = null;
+
+      if (provId && savedMov && savedMov.id) {
+        const { data: cpRow, error: cpErr } = await sb.from('compras_pagos').insert({
+          proveedor_id: provId,
+          fecha,
+          medio_pago: 'cheque',
+          monto,
+          referencia: `Cheque ${numero} (${banco})${motivoTxt ? ' · ' + motivoTxt : ''} (Tesorería)`,
+          creado_por: resp || 'Tesorería',
+          estado: 'aplicado'
+        }).select('id').single();
+        if (!cpErr && cpRow && cpRow.id) {
+          await saveTesLink(savedMov.id, { type: 'compras_pago', targetId: cpRow.id, label: provName });
+        }
+      }
 
       // Marcar cheque como endosado en su cartera de origen
       if (picked && picked.source === 'frigorifico') {
@@ -1739,7 +1843,9 @@
       document.getElementById('m-medio').value = 'efectivo';
       document.getElementById('m-monto').value = '';
       document.getElementById('m-resp').value = '';
-      document.getElementById('m-motivo').value = '';
+      const motEl = document.getElementById('m-motivo');
+      motEl.value = '';
+      motEl.dataset.autofill = '1';
       document.getElementById('m-obs').value = '';
       document.getElementById('mov-modal-title').textContent = isRetiro
         ? 'Registrar Retiro de Caja (Sucursal)'
@@ -1782,17 +1888,136 @@
       }
     }
 
+    async function saveTesLink(movId, info) {
+      if (!movId || !info) return;
+      tesoreriaLinksMap[String(movId)] = Object.assign({}, info, { updated_at: new Date().toISOString() });
+      await sb.from('sistema_config').upsert({
+        clave: TES_LINKS_KEY,
+        valor: JSON.stringify(tesoreriaLinksMap),
+        updated_at: new Date().toISOString()
+      });
+    }
+
+    function getEmpPendingDiscountTotal(empId) {
+      if (!empId) return { list: [], total: 0 };
+      const list = rrhhNovedadesPend.filter(n => n.empleado_id === empId && n.tipo !== 'bono' && n.tipo !== 'hora_extra');
+      return { list, total: list.reduce((a, b) => a + Number(b.monto || 0), 0) };
+    }
+
+    function onEmpleadoSelectChange() {
+      const empId = document.getElementById('m-empleado-id')?.value || '';
+      const emp = rrhhEmpleados.find(x => x.id === empId);
+      const sucSel = document.getElementById('m-sucursal');
+      if (emp && emp.sector && sucSel) {
+        const match = Array.from(sucSel.options).find(o => o.value && o.value.toLowerCase() === emp.sector.toLowerCase());
+        if (match) sucSel.value = match.value;
+      }
+      onEmpleadoModoChange();
+    }
+
+    function onEmpleadoModoChange() {
+      const modo = document.getElementById('m-emp-modo')?.value || 'adelanto';
+      const empId = document.getElementById('m-empleado-id')?.value || '';
+      const emp = rrhhEmpleados.find(x => x.id === empId);
+      document.getElementById('m-emp-cuotas-wrap')?.classList.toggle('hidden', modo !== 'prestamo');
+      const prestWrap = document.getElementById('m-emp-prest-wrap');
+      const prestListEl = document.getElementById('m-emp-prest-list');
+      if (modo === 'pago_sueldo' && emp) {
+        const actPrest = rrhhPrestamosAct.filter(p => p.empleado_id === emp.id);
+        prestWrap?.classList.toggle('hidden', actPrest.length === 0);
+        if (prestListEl) {
+          prestListEl.innerHTML = actPrest.map(p => `
+            <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 cursor-pointer text-[11px]">
+              <span class="flex items-center gap-2">
+                <input type="checkbox" class="m-emp-prest-chk w-3.5 h-3.5" data-id="${p.id}" data-cuota="${Number(p.monto_cuota)}" onchange="updateEmpleadoSuggestedMonto()" checked />
+                <span><b>${esc(p.descripcion)}</b> (cuota ${Number(p.cuotas_pagadas || 0) + 1}/${p.cuotas_totales})</span>
+              </span>
+              <strong class="tabular-nums text-amber-900">${fmtMoney(p.monto_cuota)}</strong>
+            </label>`).join('');
+        }
+        updateEmpleadoSuggestedMonto();
+      } else {
+        prestWrap?.classList.add('hidden');
+      }
+      if (emp) {
+        const nom = `${emp.apellido}, ${emp.nombre}`;
+        const motEl = document.getElementById('m-motivo');
+        if (motEl && (!motEl.value.trim() || motEl.dataset.autofill === '1')) {
+          motEl.value = modo === 'pago_sueldo'
+            ? `Pago de sueldo — ${nom}`
+            : (modo === 'prestamo' ? `Préstamo personal — ${nom}` : `Adelanto de sueldo — ${nom}`);
+          motEl.dataset.autofill = '1';
+        }
+      }
+      updateEmpleadoSummary();
+    }
+
+    function updateEmpleadoSuggestedMonto() {
+      const empId = document.getElementById('m-empleado-id')?.value || '';
+      const emp = rrhhEmpleados.find(x => x.id === empId);
+      if (!emp) return;
+      const pend = getEmpPendingDiscountTotal(emp.id);
+      let cuotasSum = 0;
+      document.querySelectorAll('.m-emp-prest-chk:checked').forEach(ch => { cuotasSum += Number(ch.dataset.cuota || 0); });
+      const neto = Math.max(0, Number(emp.sueldo_base || 0) - pend.total - cuotasSum);
+      const montoEl = document.getElementById('m-monto');
+      if (montoEl) montoEl.value = neto > 0 ? neto.toFixed(2) : '';
+      updateEmpleadoSummary();
+    }
+
+    function updateEmpleadoSummary() {
+      const box = document.getElementById('m-emp-summary');
+      const empId = document.getElementById('m-empleado-id')?.value || '';
+      const emp = rrhhEmpleados.find(x => x.id === empId);
+      const modo = document.getElementById('m-emp-modo')?.value || 'adelanto';
+      if (!box) return;
+      if (!emp) {
+        box.innerHTML = '<span class="text-slate-500">Seleccioná un empleado para ver su sueldo base y descuentos pendientes.</span>';
+        return;
+      }
+      const pend = getEmpPendingDiscountTotal(emp.id);
+      const actPrest = rrhhPrestamosAct.filter(p => p.empleado_id === emp.id);
+      const prestSaldo = actPrest.reduce((a, b) => a + Number(b.saldo_pendiente || 0), 0);
+      box.innerHTML = `
+        <div class="flex flex-wrap justify-between gap-2"><span>Sueldo base: <strong class="tabular-nums">${fmtMoney(emp.sueldo_base)}</strong></span><span>Descuentos pend.: <strong class="text-rose-700 tabular-nums">${fmtMoney(pend.total)}</strong> (${pend.list.length})</span></div>
+        ${prestSaldo > 0 ? `<div class="text-amber-800">Préstamos activos: <strong class="tabular-nums">${fmtMoney(prestSaldo)}</strong> (${actPrest.length} préstamo/s)</div>` : ''}
+      `;
+      if (modo === 'prestamo') {
+        const cuotas = Math.max(1, parseInt(document.getElementById('m-emp-cuotas')?.value || 3, 10));
+        const monto = Number(document.getElementById('m-monto')?.value || 0);
+        const estEl = document.getElementById('m-emp-cuota-est');
+        if (estEl) estEl.textContent = monto > 0 ? `Valor estimado por cuota: ${fmtMoney(monto / cuotas)}` : 'Ingresá el importe para calcular cuota.';
+      }
+    }
+
+    function onProveedorSelectChange() {
+      const sel = document.getElementById('m-proveedor-id');
+      const motEl = document.getElementById('m-motivo');
+      if (!sel || !sel.value) return;
+      const provName = sel.options[sel.selectedIndex]?.dataset?.name || '';
+      if (provName && motEl && (!motEl.value.trim() || motEl.dataset.autofill === '1')) {
+        motEl.value = 'Pago a proveedor: ' + provName;
+        motEl.dataset.autofill = '1';
+      }
+    }
+
     function onCategoriaChange() {
       const tipo = document.getElementById('m-tipo').value;
       const cat = document.getElementById('m-categoria').value;
       const cliWrap = document.getElementById('m-cliente-wrap');
       const cliSel = document.getElementById('m-cliente-id');
+      const empWrap = document.getElementById('m-empleado-wrap');
+      const empSel = document.getElementById('m-empleado-id');
+      const provWrap = document.getElementById('m-proveedor-wrap');
+      const provSel = document.getElementById('m-proveedor-id');
       const sucWrap = document.getElementById('m-sucursal-wrap');
       const sucLbl = document.getElementById('m-sucursal-lbl');
       const sucHint = document.getElementById('m-sucursal-hint');
       const respLbl = document.getElementById('m-resp-lbl');
 
       cliWrap.classList.add('hidden');
+      empWrap?.classList.add('hidden');
+      provWrap?.classList.add('hidden');
       sucWrap.classList.add('hidden');
       respLbl.textContent = 'Responsable';
 
@@ -1808,6 +2033,20 @@
         sucWrap.classList.remove('hidden');
         sucLbl.textContent = 'Sucursal Imputada (Opcional)';
         sucHint.textContent = 'Puede asociar este egreso a una sucursal para referencia interna.';
+        if (cat === 'adelanto_empleado') {
+          empWrap?.classList.remove('hidden');
+          if (empSel) {
+            empSel.innerHTML = '<option value="">Seleccionar empleado...</option>' +
+              rrhhEmpleados.map(em => `<option value="${em.id}">${esc(em.apellido)}, ${esc(em.nombre)}${em.sector ? ' · ' + esc(em.sector) : ''}</option>`).join('');
+          }
+          onEmpleadoModoChange();
+        } else if (cat === 'pago_proveedor') {
+          provWrap?.classList.remove('hidden');
+          if (provSel) {
+            provSel.innerHTML = '<option value="">-- Sin vincular (solo Tesorería) --</option>' +
+              comprasProveedores.map(p => `<option value="${p.id}" data-name="${esc(p.nombre)}">${esc(p.nombre)} (Saldo: ${fmtMoney(p.saldo_pendiente)})</option>`).join('');
+          }
+        }
       } else if (cat === 'pago_cliente_frigorifico') {
         cliWrap.classList.remove('hidden');
         cliSel.innerHTML = '<option value="">Seleccionar cliente de Frigorífico...</option>' +
@@ -1845,12 +2084,29 @@
       }
 
       let clienteModulo = null, clienteId = null, clienteNombre = null;
+      let empObj = null, empModo = 'adelanto', provIdSel = '';
       if (cat === 'pago_cliente_frigorifico' || cat === 'pago_cliente_mayoristas') {
         const cSel = document.getElementById('m-cliente-id');
         clienteId = cSel.value;
         if (!clienteId) { alert('Seleccione el cliente que realiza el pago.'); return; }
         clienteNombre = cSel.options[cSel.selectedIndex].dataset.name || cSel.options[cSel.selectedIndex].text;
         clienteModulo = cat === 'pago_cliente_frigorifico' ? 'frigorifico' : 'mayoristas';
+      } else if (tipo === 'egreso' && cat === 'adelanto_empleado') {
+        const empId = document.getElementById('m-empleado-id')?.value || '';
+        if (!empId) { alert('Seleccione el empleado al que corresponde este pago o adelanto.'); return; }
+        empObj = rrhhEmpleados.find(x => x.id === empId);
+        empModo = document.getElementById('m-emp-modo')?.value || 'adelanto';
+        clienteModulo = 'rrhh';
+        clienteId = empId;
+        clienteNombre = empObj ? `${empObj.apellido}, ${empObj.nombre}` : 'Empleado';
+      } else if (tipo === 'egreso' && cat === 'pago_proveedor') {
+        const pSel = document.getElementById('m-proveedor-id');
+        provIdSel = pSel && pSel.value ? pSel.value : '';
+        if (provIdSel) {
+          clienteModulo = 'compras';
+          clienteId = provIdSel;
+          clienteNombre = pSel.options[pSel.selectedIndex]?.dataset?.name || pSel.options[pSel.selectedIndex]?.text || 'Proveedor';
+        }
       }
 
       const { data: mov, error } = await sb.from('tesoreria_movimientos').insert({
@@ -1862,7 +2118,7 @@
 
       if (error) { alert('Error: ' + error.message); return; }
 
-      if (clienteModulo && clienteId && mov) {
+      if ((cat === 'pago_cliente_frigorifico' || cat === 'pago_cliente_mayoristas') && clienteId && mov) {
         await sb.from('tesoreria_pagos_pendientes').insert({
           tesoreria_movimiento_id: mov.id,
           target_module: clienteModulo,
@@ -1876,17 +2132,124 @@
         });
       }
 
+      // Enlace automático Tesorería -> Personal y RRHH
+      if (clienteModulo === 'rrhh' && empObj && mov) {
+        if (empModo === 'adelanto') {
+          const { data: novRow, error: nErr } = await sb.from('rrhh_novedades').insert({
+            empleado_id: empObj.id,
+            fecha,
+            periodo: fecha.slice(0, 7),
+            tipo: 'adelanto',
+            signo: 'resta',
+            cantidad: 1,
+            unidad: 'u',
+            monto,
+            descripcion: [motivo, obs, '(Tesorería)'].filter(Boolean).join(' · '),
+            estado: 'pendiente'
+          }).select('id').single();
+          if (nErr) alert('Aviso: se guardó en Tesorería pero falló el registro en RRHH: ' + nErr.message);
+          else if (novRow && novRow.id) await saveTesLink(mov.id, { type: 'rrhh_novedad', targetId: novRow.id, label: clienteNombre });
+        } else if (empModo === 'pago_sueldo') {
+          const pend = getEmpPendingDiscountTotal(empObj.id);
+          const pendIds = pend.list.map(n => n.id);
+          if (pendIds.length > 0) {
+            await sb.from('rrhh_novedades').update({ estado: 'liquidado' }).in('id', pendIds);
+          }
+          let cuotasCnt = 0, cuotasTot = 0;
+          const chks = Array.from(document.querySelectorAll('.m-emp-prest-chk:checked'));
+          for (const ch of chks) {
+            const pObj = rrhhPrestamosAct.find(p => p.id === ch.dataset.id);
+            if (!pObj) continue;
+            const nextPag = Number(pObj.cuotas_pagadas || 0) + 1;
+            const newSaldo = Math.max(0, Math.round((Number(pObj.saldo_pendiente) - Number(pObj.monto_cuota)) * 100) / 100);
+            const newEstado = (nextPag >= Number(pObj.cuotas_totales) || newSaldo <= 0.01) ? 'saldado' : 'activo';
+            await sb.from('rrhh_prestamos').update({
+              cuotas_pagadas: nextPag,
+              saldo_pendiente: newEstado === 'saldado' ? 0 : newSaldo,
+              estado: newEstado,
+              updated_at: new Date().toISOString()
+            }).eq('id', pObj.id);
+            cuotasCnt++;
+            cuotasTot += Number(pObj.monto_cuota);
+          }
+          const { data: pgRow, error: pgErr } = await sb.from('rrhh_pagos').insert({
+            empleado_id: empObj.id,
+            fecha,
+            periodo_desde: null,
+            periodo_hasta: fecha,
+            monto_descuentos_saldados: pend.total,
+            cuotas_prestamos_cobradas: cuotasCnt,
+            monto_prestamos_cobrados: cuotasTot,
+            monto_pagado_neto: monto,
+            observaciones: [motivo, obs, '(Pagado desde Tesorería)'].filter(Boolean).join(' · '),
+            creado_por: resp || 'Tesorería'
+          }).select('id').single();
+          if (pgErr) alert('Aviso: se guardó en Tesorería pero falló el registro de pago en RRHH: ' + pgErr.message);
+          else if (pgRow && pgRow.id) await saveTesLink(mov.id, { type: 'rrhh_pago', targetId: pgRow.id, label: clienteNombre });
+        } else if (empModo === 'prestamo') {
+          const cuotas = Math.max(1, parseInt(document.getElementById('m-emp-cuotas')?.value || 3, 10));
+          const valorCuota = Math.round((monto / cuotas) * 100) / 100;
+          const { data: prRow, error: prErr } = await sb.from('rrhh_prestamos').insert({
+            empleado_id: empObj.id,
+            fecha,
+            monto_total: monto,
+            cuotas_totales: cuotas,
+            cuotas_pagadas: 0,
+            monto_cuota: valorCuota,
+            saldo_pendiente: monto,
+            descripcion: [motivo, obs, '(Tesorería)'].filter(Boolean).join(' · '),
+            estado: 'activo',
+            creado_por: resp || 'Tesorería'
+          }).select('id').single();
+          if (prErr) alert('Aviso: se guardó en Tesorería pero falló el alta de préstamo en RRHH: ' + prErr.message);
+          else if (prRow && prRow.id) await saveTesLink(mov.id, { type: 'rrhh_prestamo', targetId: prRow.id, label: clienteNombre });
+        }
+      }
+
+      // Enlace automático Tesorería -> Compras y Proveedores
+      if (clienteModulo === 'compras' && provIdSel && mov) {
+        const { data: cpRow, error: cpErr } = await sb.from('compras_pagos').insert({
+          proveedor_id: provIdSel,
+          fecha,
+          medio_pago: medio,
+          monto,
+          referencia: [motivo, obs, '(Tesorería)'].filter(Boolean).join(' · '),
+          creado_por: resp || 'Tesorería',
+          estado: 'aplicado'
+        }).select('id').single();
+        if (cpErr) alert('Aviso: se guardó en Tesorería pero falló el registro en Compras: ' + cpErr.message);
+        else if (cpRow && cpRow.id) await saveTesLink(mov.id, { type: 'compras_pago', targetId: cpRow.id, label: clienteNombre });
+      }
+
       if (window.SuiteAudit) {
-        window.SuiteAudit.log('Tesorería', 'ALTA', `${cat === 'retiro_caja' ? 'RETIRO CAJA' : tipo.toUpperCase()} $${monto}`, `${motivo}${sucursalRef ? ' · Suc: ' + sucursalRef : ''}${clienteNombre ? ' · Cliente: ' + clienteNombre : ''} (${medio})`);
+        window.SuiteAudit.log('Tesorería', 'ALTA', `${cat === 'retiro_caja' ? 'RETIRO CAJA' : tipo.toUpperCase()} $${monto}`, `${motivo}${sucursalRef ? ' · Suc: ' + sucursalRef : ''}${clienteNombre ? ' · ' + clienteNombre : ''} (${medio})`);
       }
       closeMovModal();
       await loadAll();
     }
 
     async function anularMov(id) {
-      if (!confirm('¿Anular este movimiento de caja?')) return;
+      const link = tesoreriaLinksMap[String(id)];
+      const extraMsg = link && link.type === 'rrhh_pago'
+        ? '\n\nNota: Este movimiento está vinculado a una liquidación ya registrada en RRHH. Si corresponde, revisá también el estado en Personal y RRHH.'
+        : (link ? '\n\nTambién se anulará el registro vinculado en ' + (link.type === 'compras_pago' ? 'Compras y Proveedores.' : 'Personal y RRHH.') : '');
+      if (!confirm('¿Anular este movimiento de caja?' + extraMsg)) return;
       await sb.from('tesoreria_movimientos').update({ anulado: true }).eq('id', id);
-      if (window.SuiteAudit) window.SuiteAudit.log('Tesorería', 'ANULACIÓN', `Movimiento ${id.slice(0,8)}`, 'Anulación de movimiento en caja abierta');
+      if (link && link.targetId) {
+        try {
+          if (link.type === 'rrhh_novedad') {
+            await sb.from('rrhh_novedades').update({ estado: 'anulado' }).eq('id', link.targetId);
+          } else if (link.type === 'rrhh_prestamo') {
+            const pObj = rrhhPrestamosAct.find(x => x.id === link.targetId);
+            if (!pObj || Number(pObj.cuotas_pagadas || 0) === 0) {
+              await sb.from('rrhh_prestamos').update({ estado: 'anulado' }).eq('id', link.targetId);
+            }
+          } else if (link.type === 'compras_pago') {
+            await sb.from('compras_pagos').update({ estado: 'anulado' }).eq('id', link.targetId);
+          }
+        } catch {}
+      }
+      if (window.SuiteAudit) window.SuiteAudit.log('Tesorería', 'ANULACIÓN', `Movimiento ${id.slice(0,8)}`, 'Anulación de movimiento en caja abierta' + (link ? ` (vínculo: ${link.type})` : ''));
       await loadAll();
     }
 

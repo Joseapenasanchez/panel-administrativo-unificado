@@ -80,7 +80,7 @@
         <div>
           <div class="flex items-center gap-2.5">
             <h1 id="suite-name" class="text-2xl font-extrabold tracking-tight text-slate-900">Sistema Gestión</h1>
-            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v3.3.0</span>
+            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v3.4.0</span>
           </div>
           <p id="today-date" class="text-sm text-slate-500 mt-0.5"></p>
         </div>
@@ -117,10 +117,21 @@
     <!-- Indicadores Ejecutivos en Vivo -->
     <section>
       <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Resumen Ejecutivo</h2>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-500">Pagos por Aprobar</span>
+            <span class="text-xs font-medium text-slate-500">Ventas POS Hoy</span>
+            <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+            </span>
+          </div>
+          <div id="kpi-pos-hoy" class="text-2xl font-bold text-emerald-700 mt-2 tabular-nums">—</div>
+          <p id="kpi-pos-hoy-sub" class="text-xs text-slate-500 mt-1">Tickets activos de hoy</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-500">Pendientes Tesorería</span>
             <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </span>
@@ -312,7 +323,7 @@
         const r = await fetch('/api/suite/info');
         const info = await r.json();
         document.getElementById('suite-name').textContent = info.suiteName || 'Panel Administrativo';
-        document.getElementById('suite-version').textContent = 'v' + (info.version || '3.3.0');
+        document.getElementById('suite-version').textContent = 'v' + (info.version || '3.4.0');
         if (info.update && info.update.updateAvailable) {
           document.getElementById('update-banner').classList.remove('hidden');
           document.getElementById('update-banner-title').textContent = 'Actualizando automáticamente a v' + info.update.latestVersion + '...';
@@ -352,20 +363,37 @@
     async function loadKpis() {
       if (!sb || !currentUser) return;
       try {
-        const monthStart = new Date().toISOString().slice(0, 7) + '-01';
-        const [pendRes, compRes, balRes] = await Promise.all([
+        const now = new Date();
+        const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+        const monthStart = todayStr.slice(0, 7) + '-01';
+        const [pendRes, retPendRes, compRes, balRes, posHoyRes] = await Promise.all([
           sb.from('tesoreria_pagos_pendientes').select('id,amount').eq('status', 'pendiente'),
+          sb.from('pos_retiros_pendientes').select('id,monto_declarado').eq('estado', 'PENDIENTE'),
           sb.from('compras_comprobantes').select('monto_total,tipo_comprobante').eq('estado', 'activa').gte('fecha', monthStart),
-          sb.from('client_balances').select('balance').eq('is_active', true)
+          sb.from('client_balances').select('balance').eq('is_active', true),
+          sb.from('pos_ventas').select('total,es_delivery').eq('estado', 'ACTIVA').eq('fecha', todayStr).limit(5000)
         ]);
 
-        if (!pendRes.error && pendRes.data) {
-          const count = pendRes.data.length;
-          const total = pendRes.data.reduce((a, b) => a + Number(b.amount || 0), 0);
-          document.getElementById('kpi-pendientes').textContent = count;
-          document.getElementById('kpi-pendientes-sub').textContent = count > 0
-            ? (fmtMoney(total) + ' pendientes')
-            : 'Sin pagos pendientes';
+        if (!posHoyRes.error && posHoyRes.data) {
+          const totHoy = posHoyRes.data.reduce((a, b) => a + Number(b.total || 0), 0);
+          const delivHoy = posHoyRes.data.filter(b => b.es_delivery === true).length;
+          document.getElementById('kpi-pos-hoy').textContent = fmtMoney(totHoy);
+          document.getElementById('kpi-pos-hoy-sub').textContent = `${posHoyRes.data.length} ticket(s)${delivHoy ? ` · ${delivHoy} delivery` : ''}`;
+        }
+
+        const pendPagosCount = (!pendRes.error && pendRes.data) ? pendRes.data.length : 0;
+        const pendPagosTot = (!pendRes.error && pendRes.data) ? pendRes.data.reduce((a, b) => a + Number(b.amount || 0), 0) : 0;
+        const pendRetCount = (!retPendRes.error && retPendRes.data) ? retPendRes.data.length : 0;
+        const pendRetTot = (!retPendRes.error && retPendRes.data) ? retPendRes.data.reduce((a, b) => a + Number(b.monto_declarado || 0), 0) : 0;
+        const totalPendCount = pendPagosCount + pendRetCount;
+        document.getElementById('kpi-pendientes').textContent = totalPendCount;
+        if (totalPendCount === 0) {
+          document.getElementById('kpi-pendientes-sub').textContent = 'Sin pendientes en Tesorería';
+        } else {
+          const parts = [];
+          if (pendPagosCount > 0) parts.push(`${pendPagosCount} pago(s)`);
+          if (pendRetCount > 0) parts.push(`${pendRetCount} retiro(s) POS`);
+          document.getElementById('kpi-pendientes-sub').textContent = `${parts.join(' · ')} · ${fmtMoney(pendPagosTot + pendRetTot)}`;
         }
 
         if (!compRes.error && compRes.data) {

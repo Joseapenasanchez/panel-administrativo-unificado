@@ -336,6 +336,15 @@
           <div id="ec-bh-list" class="divide-y divide-indigo-100 max-h-40 overflow-y-auto"></div>
         </div>
 
+        <!-- Historial de Pagos y Liquidaciones Recibidos -->
+        <div id="ec-pagos-box" class="hidden border border-emerald-200 bg-emerald-50/30 rounded-xl overflow-hidden">
+          <div class="px-4 py-2 bg-emerald-100/70 border-b border-emerald-200 flex items-center justify-between">
+            <span class="font-bold text-emerald-950 uppercase text-[10.5px]">Pagos y Liquidaciones Recibidos</span>
+            <span id="ec-pagos-count" class="text-[11px] font-semibold text-emerald-800">0</span>
+          </div>
+          <div id="ec-pagos-list" class="divide-y divide-emerald-100 max-h-40 overflow-y-auto"></div>
+        </div>
+
         <!-- Historial de Novedades -->
         <div class="border border-slate-200 rounded-xl overflow-hidden">
           <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -387,6 +396,18 @@
           <div><label class="block font-semibold text-slate-600 mb-1">Monto pagado neto ($)</label><input type="number" step="0.01" min="0" id="pe-neto" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold" /></div>
         </div>
         <div><label class="block font-semibold text-slate-600 mb-1">Observaciones</label><input type="text" id="pe-obs" placeholder="Ej: Pago quincena / cierre cuenta" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="pe-tes-chk" onchange="document.getElementById('pe-tes-medio-wrap').classList.toggle('hidden', !this.checked)" class="w-4 h-4 rounded border-slate-300" />
+            <span>Registrar también egreso en Tesorería</span>
+          </label>
+          <div id="pe-tes-medio-wrap" class="hidden">
+            <select id="pe-tes-medio" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="efectivo">Efectivo</option>
+              <option value="transferencia">Transferencia</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
         <button type="button" onclick="document.getElementById('modal-pago-emp').classList.add('hidden')" class="px-4 py-2 rounded-lg border border-slate-300 bg-white font-semibold">Cancelar</button>
@@ -413,6 +434,18 @@
           <div><label class="block font-semibold text-slate-600 mb-1">Valor por Cuota ($)</label><input type="number" step="0.01" id="pr-valor-cuota" readonly class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 font-bold text-amber-900" /></div>
         </div>
         <div><label class="block font-semibold text-slate-600 mb-1">Motivo / Detalle *</label><input type="text" id="pr-desc" required placeholder="Ej: Préstamo personal / reparación" class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="pr-tes-chk" onchange="document.getElementById('pr-tes-medio-wrap').classList.toggle('hidden', !this.checked)" class="w-4 h-4 rounded border-slate-300" />
+            <span>Registrar también egreso en Tesorería</span>
+          </label>
+          <div id="pr-tes-medio-wrap" class="hidden">
+            <select id="pr-tes-medio" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="efectivo">Efectivo</option>
+              <option value="transferencia">Transferencia</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
         <button type="button" onclick="document.getElementById('modal-prestamo').classList.add('hidden')" class="px-4 py-2 rounded-lg border border-slate-300 bg-white font-semibold">Cancelar</button>
@@ -518,6 +551,18 @@
           <p id="n-monto-hint" class="text-[11px] text-slate-500 mt-1"></p>
         </div>
         <div><label class="block font-semibold text-slate-600 mb-1">Detalle / Motivo *</label><input type="text" id="n-desc" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
+        <div id="nf-tes-wrap" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" id="n-tes-chk" onchange="document.getElementById('n-tes-medio-wrap').classList.toggle('hidden', !this.checked)" class="w-4 h-4 rounded border-slate-300" />
+            <span>Registrar también egreso en Tesorería</span>
+          </label>
+          <div id="n-tes-medio-wrap" class="hidden">
+            <select id="n-tes-medio" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="efectivo">Efectivo</option>
+              <option value="transferencia">Transferencia</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
         <button type="button" onclick="closeNovModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
@@ -822,6 +867,18 @@
           <span class="font-bold tabular-nums ${h.signo === 'suma' ? 'text-emerald-700' : 'text-rose-700'}">${h.signo === 'suma' ? '+' : '-'}${h.horas} hs</span>
         </div>`).join('') : '<div class="px-4 py-3 text-center text-slate-400">Sin movimientos de horas en este rango.</div>';
 
+      const myPagos = pagosEmp.filter(pg => pg.empleado_id === emp.id);
+      const pgBox = document.getElementById('ec-pagos-box');
+      if (pgBox) {
+        pgBox.classList.toggle('hidden', myPagos.length === 0);
+        document.getElementById('ec-pagos-count').textContent = `${myPagos.length} pago(s)`;
+        document.getElementById('ec-pagos-list').innerHTML = myPagos.map(pg => `
+          <div class="px-4 py-2 flex flex-wrap justify-between items-center gap-2">
+            <div><b>${esc(pg.fecha)}</b> · ${esc(pg.observaciones || 'Pago registrado')} <span class="text-[10px] text-slate-500">(Desc. saldados: ${fmtMoney(pg.monto_descuentos_saldados)}${pg.cuotas_prestamos_cobradas ? ' · ' + pg.cuotas_prestamos_cobradas + ' cuota/s' : ''})</span></div>
+            <span class="font-bold text-emerald-700 tabular-nums">${fmtMoney(pg.monto_pagado_neto)}</span>
+          </div>`).join('');
+      }
+
       document.getElementById('ec-mov-count').textContent = `${r.mine.length} mov.`;
       document.getElementById('ec-movs-tbody').innerHTML = r.mine.length ? r.mine.map(n => {
         const meta = TIPO_META[n.tipo] || TIPO_META.otro;
@@ -844,6 +901,30 @@
       renderAll();
     }
 
+    async function tryRegistrarEgresoTesoreria(emp, fecha, monto, medio, motivo) {
+      if (!emp || !(monto > 0)) return;
+      try {
+        const { data: sessRow } = await sb.from('sistema_config').select('valor').eq('clave', 'tesoreria_caja_sesion').maybeSingle();
+        let abierta = true;
+        if (sessRow && sessRow.valor) {
+          try { const s = JSON.parse(sessRow.valor); if (typeof s.abierta === 'boolean') abierta = s.abierta; } catch {}
+        }
+        if (!abierta) {
+          alert('Aviso: el registro se guardó en RRHH, pero la caja de Tesorería está cerrada. Abrila en Tesorería para cargar el egreso.');
+          return;
+        }
+        const actor = window.SuiteContext ? window.SuiteContext.getUserName() : 'Personal y RRHH';
+        const { error } = await sb.from('tesoreria_movimientos').insert({
+          fecha, tipo: 'egreso', categoria: 'adelanto_empleado', medio_pago: medio || 'efectivo', monto,
+          motivo, cliente_modulo: 'rrhh', cliente_id: emp.id, cliente_nombre: `${emp.apellido}, ${emp.nombre}`,
+          comprobante_ref: emp.sector || null, responsable: actor, observaciones: 'Cargado desde Personal y RRHH'
+        });
+        if (error) alert('Aviso: se guardó en RRHH, pero falló el registro en Tesorería: ' + error.message);
+      } catch (err) {
+        alert('Aviso: no se pudo registrar el egreso en Tesorería: ' + (err.message || err));
+      }
+    }
+
     function openPagoEmpModal(empId) {
       const emp = empleados.find(e => e.id === empId);
       if (!emp) return;
@@ -855,6 +936,8 @@
       document.getElementById('pe-desc-pend').textContent = fmtMoney(r.aDescontar);
       document.getElementById('pe-fecha').value = todayISO();
       document.getElementById('pe-obs').value = '';
+      const peTesChk = document.getElementById('pe-tes-chk');
+      if (peTesChk) { peTesChk.checked = false; document.getElementById('pe-tes-medio-wrap')?.classList.add('hidden'); }
 
       const cw = document.getElementById('pe-cuotas-wrap');
       const cl = document.getElementById('pe-cuotas-list');
@@ -920,6 +1003,11 @@
         });
         if (pgErr) { alert('Error registrando pago: ' + pgErr.message); return; }
 
+        if (document.getElementById('pe-tes-chk')?.checked && neto > 0) {
+          const empObj = empleados.find(x => x.id === empId);
+          await tryRegistrarEgresoTesoreria(empObj, fecha, neto, document.getElementById('pe-tes-medio')?.value || 'efectivo', `Pago de sueldo — ${empObj ? empObj.apellido + ', ' + empObj.nombre : ''}${obs ? ' · ' + obs : ''}`);
+        }
+
         if (window.SuiteAudit) window.SuiteAudit.log('Personal y RRHH', 'PAGO_EMPLEADO', 'Pago cargado', `Desc. saldados: ${fmtMoney(window._peDesc || 0)} · Cuotas préstamos: ${cuotasCnt} · Neto: ${fmtMoney(neto)}`);
         document.getElementById('modal-pago-emp').classList.add('hidden');
         await loadAll();
@@ -940,6 +1028,8 @@
       document.getElementById('pr-cuotas').value = 3;
       document.getElementById('pr-valor-cuota').value = '';
       document.getElementById('pr-desc').value = '';
+      const prTesChk = document.getElementById('pr-tes-chk');
+      if (prTesChk) { prTesChk.checked = false; document.getElementById('pr-tes-medio-wrap')?.classList.add('hidden'); }
       document.getElementById('modal-prestamo').classList.remove('hidden');
     }
     function recalcCuotaPrestamo() {
@@ -961,6 +1051,10 @@
         estado: 'activo', creado_por: window.SuiteContext ? window.SuiteContext.getUserName() : 'Administración'
       });
       if (error) { alert('Error: ' + error.message); return; }
+      if (document.getElementById('pr-tes-chk')?.checked && monto > 0) {
+        const empObj = empleados.find(x => x.id === document.getElementById('pr-emp').value);
+        await tryRegistrarEgresoTesoreria(empObj, document.getElementById('pr-fecha').value, monto, document.getElementById('pr-tes-medio')?.value || 'efectivo', `Préstamo (${cuotas} cuotas) — ${empObj ? empObj.apellido + ', ' + empObj.nombre : ''}: ${document.getElementById('pr-desc').value.trim()}`);
+      }
       document.getElementById('modal-prestamo').classList.add('hidden');
       await loadAll();
     }
@@ -1071,6 +1165,15 @@
     function onNovTipoChange() {
       const t = document.getElementById('n-tipo').value;
       document.getElementById('nf-horas-wrap').classList.toggle('hidden', t !== 'hora_extra');
+      const nfTes = document.getElementById('nf-tes-wrap');
+      if (nfTes) {
+        nfTes.classList.toggle('hidden', t !== 'adelanto');
+        if (t !== 'adelanto') {
+          const chk = document.getElementById('n-tes-chk');
+          if (chk) chk.checked = false;
+          document.getElementById('n-tes-medio-wrap')?.classList.add('hidden');
+        }
+      }
       document.getElementById('n-monto-hint').textContent = (t === 'bono' || t === 'hora_extra')
         ? 'Solo deja registro informativo; NO afecta la cuenta a descontar del empleado.'
         : 'Se suma a la cuenta a descontar del empleado hasta que se cargue el pago.';
@@ -1091,6 +1194,11 @@
         estado: 'pendiente'
       });
       if (error) { alert('Error: ' + error.message); return; }
+      const nMonto = Number(document.getElementById('n-monto').value || 0);
+      if (tipo === 'adelanto' && document.getElementById('n-tes-chk')?.checked && nMonto > 0) {
+        const empObj = empleados.find(x => x.id === document.getElementById('n-emp').value);
+        await tryRegistrarEgresoTesoreria(empObj, fecha, nMonto, document.getElementById('n-tes-medio')?.value || 'efectivo', `Adelanto de sueldo — ${empObj ? empObj.apellido + ', ' + empObj.nombre : ''}: ${document.getElementById('n-desc').value.trim()}`);
+      }
       closeNovModal(); await loadAll();
     }
     async function anularNov(id) {
