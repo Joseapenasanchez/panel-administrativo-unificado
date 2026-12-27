@@ -53,7 +53,7 @@ namespace PanelAdministrativoUnificado
 
         public string GetEffectiveUrl()
         {
-            if (string.Equals(type, "external-url", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(url))
+            if (!string.IsNullOrWhiteSpace(url))
             {
                 return url;
             }

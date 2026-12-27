@@ -58,6 +58,42 @@ namespace SistemaVentasPos
 
         public bool IsCloudOnline { get; private set; }
 
+        public List<Dictionary<string, object>> FetchOpenTurnosLive()
+        {
+            var res = new List<Dictionary<string, object>>();
+            try
+            {
+                var rows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?estado=eq.ABIERTA&select=puesto_key,turno_id,sucursal_id,sucursal_nombre,caja_numero,cajero_id,cajero_nombre,fecha_apertura,hora_apertura,fondo_inicial,data", PosSupabaseKey, PosSupabaseKey);
+                if (rows != null)
+                {
+                    foreach (object ro in rows)
+                    {
+                        var rd = ro as Dictionary<string, object>;
+                        if (rd != null) res.Add(rd);
+                    }
+                }
+            }
+            catch { }
+            return res;
+        }
+
+        public double? FetchUltimoSaldoDejado(string puestoKey)
+        {
+            if (string.IsNullOrEmpty(puestoKey)) return null;
+            try
+            {
+                var rows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?puesto_key=eq." + Uri.EscapeDataString(puestoKey) + "&select=saldo_dejado_en_caja,fecha_cierre,numero&order=fecha_cierre.desc,numero.desc&limit=1", PosSupabaseKey, PosSupabaseKey);
+                if (rows != null && rows.Count > 0)
+                {
+                    var r0 = rows[0] as Dictionary<string, object>;
+                    if (r0 != null && r0.ContainsKey("saldo_dejado_en_caja") && r0["saldo_dejado_en_caja"] != null)
+                        return SharedLocalDatabase.Num(r0, "saldo_dejado_en_caja");
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public UnifiedCloudSync(SharedLocalDatabase db)
         {
             _db = db;
@@ -236,8 +272,8 @@ namespace SistemaVentasPos
             _syncInProgress = true;
             try
             {
-                // 1. Sucursales reales de compras_sucursales
-                string sucRaw = HttpJson(MainSupabaseUrl + "/rest/v1/compras_sucursales?select=id,nombre,codigo,activa&order=nombre", "GET", MainSupabaseKey, MainSupabaseKey, null, null, 7000);
+                // 1. Sucursales reales de compras_sucursales (con bandera es_sucursal_venta)
+                string sucRaw = HttpJson(MainSupabaseUrl + "/rest/v1/compras_sucursales?select=id,nombre,codigo,activa,es_sucursal_venta&order=nombre", "GET", MainSupabaseKey, MainSupabaseKey, null, null, 7000);
                 if (string.IsNullOrWhiteSpace(sucRaw))
                 {
                     IsCloudOnline = false;
@@ -423,7 +459,11 @@ namespace SistemaVentasPos
 
                         string nk = NormalizeKey(nom);
                         bool esProd = nk.Contains("frigorifico") || nk.Contains("produccion") || nk.Contains("cocina") || nk.Contains("planta");
-                        bool esCentro = SharedLocalDatabase.IsCentroReceptorName(nom);
+                        bool esCentroDefault = SharedLocalDatabase.IsCentroReceptorName(nom);
+                        bool esSucVenta = bd.ContainsKey("es_sucursal_venta") && bd["es_sucursal_venta"] != null
+                            ? SharedLocalDatabase.Bool(bd, "es_sucursal_venta", !esCentroDefault)
+                            : !esCentroDefault;
+                        bool esCentro = !esSucVenta;
                         int pvFiscal = savedPvs.ContainsKey(id) ? SharedLocalDatabase.IntVal(savedPvs, id) : 0;
 
                         var sObj = new Dictionary<string, object>();
@@ -436,7 +476,7 @@ namespace SistemaVentasPos
                         sObj["puntoVentaArca"] = pvFiscal;
                         sObj["esProduccion"] = esProd;
                         sObj["esCentroReceptor"] = esCentro;
-                        sObj["esSucursalVenta"] = !esCentro;
+                        sObj["esSucursalVenta"] = esSucVenta;
                         sObj["activa"] = activa;
                         mappedBranches.Add(sObj);
                     }
@@ -548,8 +588,28 @@ namespace SistemaVentasPos
                             cm["numeroComprobante"] = SharedLocalDatabase.Str(cd, "numero_comprobante", "");
                             cm["detalle"] = detRaw;
                             cm["montoTotal"] = SharedLocalDatabase.Num(cd, "monto_total");
-                            cm["condicionPago"] = SharedLocalDatabase.Str(cd, "condicion_pago", "contado") == "cta_cte" ? "CUENTA_CORRIENTE" : "CAJA_SUCURSAL";
+                            cm["condicionPago"] = SharedLocalDatabase.Str(cd, "condicion_pago", "contado") == "cuenta_corriente" || SharedLocalDatabase.Str(cd, "condicion_pago", "contado") == "cta_cte" ? "CUENTA_CORRIENTE" : "CAJA_SUCURSAL";
                             mappedComp.Add(cm);
+                        }
+                        // Preservar compras locales que aún están en cola offline para que no "desaparezcan"
+                        var pendCompraIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (object qo in SharedLocalDatabase.GetObjList(local, "colaNubePendiente"))
+                        {
+                            var qd = qo as Dictionary<string, object>;
+                            if (qd == null || SharedLocalDatabase.Str(qd, "action", "") != "COMPRA_SUCURSAL") continue;
+                            var qp = SharedLocalDatabase.GetDict(qd, "payload");
+                            string cidQ = SharedLocalDatabase.Str(qp, "posCompraId", SharedLocalDatabase.Str(qp, "id", ""));
+                            if (!string.IsNullOrEmpty(cidQ)) pendCompraIds.Add(cidQ);
+                        }
+                        if (pendCompraIds.Count > 0)
+                        {
+                            foreach (object lco in SharedLocalDatabase.GetObjList(local, "compras"))
+                            {
+                                var lcd = lco as Dictionary<string, object>;
+                                if (lcd == null) continue;
+                                string lid = SharedLocalDatabase.Str(lcd, "id", "");
+                                if (pendCompraIds.Contains(lid)) mappedComp.Insert(0, lcd);
+                            }
                         }
                         local["compras"] = mappedComp;
                     }
@@ -685,9 +745,9 @@ namespace SistemaVentasPos
                         }
                         if (posArtsRows != null || posPricesRows != null)
                         {
-                            ApplyRelationalCatalogToLocal(local, posArtsRows, posPricesRows);
+                            ApplyRelationalCatalogToLocal(local, posArtsRows, posPricesRows, doFullCatalog);
                         }
-                        if (posPromosRows != null && (doFullCatalog || posPromosRows.Count > 0))
+                        if (posPromosRows != null)
                         {
                             local["promociones"] = ExtractDataObjects(posPromosRows);
                         }
@@ -1223,7 +1283,7 @@ namespace SistemaVentasPos
             return outList;
         }
 
-        private static void ApplyRelationalCatalogToLocal(Dictionary<string, object> local, List<object> artRows, List<object> priceRows)
+        private static void ApplyRelationalCatalogToLocal(Dictionary<string, object> local, List<object> artRows, List<object> priceRows, bool isFullRefresh)
         {
             var arts = SharedLocalDatabase.GetObjList(local, "articulos");
             var byCode = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
@@ -1276,6 +1336,7 @@ namespace SistemaVentasPos
 
             if (priceRows != null)
             {
+                var pendingFlags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 foreach (object po in priceRows)
                 {
                     var pr = po as Dictionary<string, object>;
@@ -1295,7 +1356,23 @@ namespace SistemaVentasPos
                     {
                         tgtPrices[sid] = SharedLocalDatabase.Num(pr, "precio");
                         if (!string.IsNullOrEmpty(remoteStamp)) tgtTs[sid] = remoteStamp;
-                        if (SharedLocalDatabase.Bool(pr, "pendiente_etiqueta", false)) target["pendienteEtiqueta"] = true;
+                    }
+                    bool pFlag = SharedLocalDatabase.Bool(pr, "pendiente_etiqueta", false);
+                    if (!pendingFlags.ContainsKey(ci)) pendingFlags[ci] = pFlag;
+                    else if (pFlag) pendingFlags[ci] = true;
+                }
+                if (isFullRefresh)
+                {
+                    foreach (var kv in byCode)
+                    {
+                        kv.Value["pendienteEtiqueta"] = pendingFlags.ContainsKey(kv.Key) && pendingFlags[kv.Key];
+                    }
+                }
+                else
+                {
+                    foreach (var kv in pendingFlags)
+                    {
+                        if (byCode.ContainsKey(kv.Key)) byCode[kv.Key]["pendienteEtiqueta"] = kv.Value;
                     }
                 }
             }
@@ -1448,6 +1525,8 @@ namespace SistemaVentasPos
                     row["arqueado_por"] = SharedLocalDatabase.Str(c, "arqueadoPor", "");
                     row["retiros_pendientes_tesoreria"] = SharedLocalDatabase.IntVal(c, "retirosPendientesTesoreria");
                     row["retiros_modificados_tesoreria"] = SharedLocalDatabase.Bool(c, "retirosModificadosTesoreria", false);
+                    row["saldo_dejado_en_caja"] = SharedLocalDatabase.Num(c, "saldoDejadoEnCaja");
+                    row["total_ingresos_caja"] = SharedLocalDatabase.Num(c, "totalIngresosCaja");
                     row["data"] = c;
                     row["updated_at"] = DateTime.UtcNow.ToString("o");
                     cRows.Add(row);
@@ -1846,6 +1925,77 @@ namespace SistemaVentasPos
                     return true;
                 }
 
+                if (actionType == "PROMOCION_ELIMINAR")
+                {
+                    string prId = SharedLocalDatabase.Str(p, "id", "").Trim();
+                    if (string.IsNullOrEmpty(prId)) return true;
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_promociones?id=eq." + Uri.EscapeDataString(prId), "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
+                    return true;
+                }
+
+                if (actionType == "MARCAR_ETIQUETAS_IMPRESAS")
+                {
+                    var patchBody = new Dictionary<string, object>();
+                    patchBody["pendiente_etiqueta"] = false;
+                    patchBody["updated_at"] = DateTime.UtcNow.ToString("o");
+                    string jsonPatch = _json.Serialize(patchBody);
+                    var codList = new List<string>();
+                    if (p.ContainsKey("codigos") && p["codigos"] is IEnumerable && !(p["codigos"] is string))
+                    {
+                        foreach (object co in (IEnumerable)p["codigos"])
+                        {
+                            string cs = Convert.ToString(co).Trim();
+                            if (!string.IsNullOrEmpty(cs)) codList.Add(cs);
+                        }
+                    }
+                    if (codList.Count > 0)
+                    {
+                        var escList = new List<string>();
+                        foreach (string c in codList) escList.Add(Uri.EscapeDataString(c));
+                        string filter = "codigo_interno=in.(" + string.Join(",", escList.ToArray()) + ")";
+                        HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?" + filter, "PATCH", PosSupabaseKey, PosSupabaseKey, jsonPatch, "return=minimal", 8000);
+                    }
+                    else
+                    {
+                        HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?pendiente_etiqueta=eq.true", "PATCH", PosSupabaseKey, PosSupabaseKey, jsonPatch, "return=minimal", 8000);
+                    }
+                    return true;
+                }
+
+                if (actionType == "RRHH_BANCO_HORAS")
+                {
+                    string empId = SharedLocalDatabase.Str(p, "empleadoId", "");
+                    Guid g;
+                    if (!Guid.TryParse(empId, out g)) return true;
+                    string tipo = SharedLocalDatabase.Str(p, "tipo", "a_favor").ToLowerInvariant();
+                    if (tipo != "a_favor" && tipo != "a_deber" && tipo != "ajuste_pago") tipo = "a_favor";
+                    var row = new Dictionary<string, object>();
+                    row["empleado_id"] = empId;
+                    row["fecha"] = SafeDateIso(SharedLocalDatabase.Str(p, "fecha", ""));
+                    row["tipo"] = tipo;
+                    row["signo"] = (tipo == "a_favor") ? "suma" : "resta";
+                    row["horas"] = Math.Abs(SharedLocalDatabase.Num(p, "horas"));
+                    row["motivo"] = SharedLocalDatabase.Str(p, "motivo", "Registro desde POS");
+                    row["origen"] = SharedLocalDatabase.Str(p, "origen", "pos");
+                    row["sucursal_nombre"] = SharedLocalDatabase.Str(p, "sucursalNombre", "");
+                    row["creado_por"] = SharedLocalDatabase.Str(p, "creadoPor", "Cajero");
+                    row["estado"] = "activo";
+                    HttpJson(MainSupabaseUrl + "/rest/v1/rrhh_banco_horas", "POST", MainSupabaseKey, MainSupabaseKey, _json.Serialize(row), "return=minimal", 8000);
+                    return true;
+                }
+
+                if (actionType == "SET_ULTIMO_SALDO_CAJA")
+                {
+                    string pk = SharedLocalDatabase.Str(p, "puestoKey", "");
+                    if (string.IsNullOrEmpty(pk)) return true;
+                    var patchBody = new Dictionary<string, object>();
+                    patchBody["ultimo_saldo_dejado"] = SharedLocalDatabase.Num(p, "saldoDejado");
+                    patchBody["estado"] = "CERRADA";
+                    patchBody["updated_at"] = DateTime.UtcNow.ToString("o");
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?puesto_key=eq." + Uri.EscapeDataString(pk), "PATCH", PosSupabaseKey, PosSupabaseKey, _json.Serialize(patchBody), "return=minimal", 8000);
+                    return true;
+                }
+
                 if (actionType == "RETIRO_TESORERIA")
                 {
                     // NO sumar directamente en tesoreria_movimientos: upsert en pos_retiros_pendientes hasta que Tesorería confirme recepción con monto real
@@ -1882,9 +2032,13 @@ namespace SistemaVentasPos
                     row["fecha"] = fecha;
                     row["periodo"] = fecha.Length >= 7 ? fecha.Substring(0, 7) : DateTime.Now.ToString("yyyy-MM");
                     row["tipo"] = SharedLocalDatabase.Str(p, "tipo", "adelanto");
-                    row["signo"] = "resta";
-                    row["cantidad"] = 1;
-                    row["unidad"] = "u";
+                    string sigNov = SharedLocalDatabase.Str(p, "signo", "");
+                    if (sigNov != "suma" && sigNov != "resta" && sigNov != "informativo")
+                        sigNov = (Convert.ToString(row["tipo"]) == "bono" || Convert.ToString(row["tipo"]) == "hora_extra") ? "informativo" : "resta";
+                    row["signo"] = sigNov;
+                    double cantNov = SharedLocalDatabase.Num(p, "cantidad");
+                    row["cantidad"] = cantNov > 0 ? cantNov : 1.0;
+                    row["unidad"] = SharedLocalDatabase.Str(p, "unidad", "u");
                     row["monto"] = SharedLocalDatabase.Num(p, "monto");
                     row["descripcion"] = SharedLocalDatabase.Str(p, "descripcion", "Novedad desde Caja");
                     row["estado"] = "pendiente";
@@ -2008,7 +2162,8 @@ namespace SistemaVentasPos
                     string det = SharedLocalDatabase.Str(p, "detalle", "Compra sucursal");
                     row["detalle"] = (!string.IsNullOrEmpty(sector) && sector != "General") ? ("[SECTOR:" + sector + "] " + det) : det;
                     row["monto_total"] = SharedLocalDatabase.Num(p, "montoTotal");
-                    row["condicion_pago"] = SharedLocalDatabase.Str(p, "condicionPago", "contado");
+                    string rawCond = SharedLocalDatabase.Str(p, "condicionPago", "contado").ToLowerInvariant();
+                    row["condicion_pago"] = (rawCond == "cta_cte" || rawCond == "cuenta_corriente") ? "cuenta_corriente" : "contado";
                     row["estado"] = "activa";
                     row["creado_por"] = SharedLocalDatabase.Str(p, "creadoPor", "Sucursal");
                     row["origen_carga"] = "pos";

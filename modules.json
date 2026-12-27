@@ -1,7 +1,7 @@
 {
   "suiteName": "Sistema Gestión",
   "companyName": "Gestión Empresarial",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [
@@ -19,13 +19,27 @@
     },
     {
       "id": "cajas",
-      "name": "Cajas y Punto de Venta",
-      "shortName": "Cajas",
+      "name": "Cajas y Arqueos",
+      "shortName": "Cajas y Arqueos",
       "icon": "register",
-      "subtitle": "Monitor de cajas abiertas, arqueos, ventas por sucursal en vivo, precios, ofertas y configuración fiscal",
+      "subtitle": "Monitor de cajas abiertas, cierres, arqueos y ventas por sucursal en vivo",
       "accentColor": "#2563eb",
       "port": 48775,
       "type": "cajas",
+      "url": "http://127.0.0.1:48775/?vista=arqueos",
+      "webDir": "modules/cajas/web",
+      "enabled": true
+    },
+    {
+      "id": "sistema-ventas",
+      "name": "Sistema Ventas",
+      "shortName": "Sistema Ventas",
+      "icon": "box",
+      "subtitle": "Artículos, listas de precios, ofertas, movimientos de cajeros, usuarios POS y configuración fiscal ARCA",
+      "accentColor": "#2563eb",
+      "port": 48775,
+      "type": "cajas-view",
+      "url": "http://127.0.0.1:48775/?vista=sistema-ventas",
       "webDir": "modules/cajas/web",
       "enabled": true
     },

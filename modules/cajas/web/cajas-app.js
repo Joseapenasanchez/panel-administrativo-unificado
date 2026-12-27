@@ -85,9 +85,30 @@
       if (window.SuiteContext && typeof window.SuiteContext.ensureUser === 'function') {
         try { await window.SuiteContext.ensureUser(); } catch (e) {}
       }
+      const params = new URLSearchParams(window.location.search || '');
+      this.vista = (params.get('vista') || 'arqueos').toLowerCase();
+      this.applyVistaChrome();
       await this.reload();
-      this.nav('cajas');
+      this.nav(this.vista === 'sistema-ventas' ? 'articulos' : 'cajas');
       setInterval(() => this.poll(), 2500);
+    },
+
+    applyVistaChrome() {
+      const isSV = this.vista === 'sistema-ventas';
+      const titleEl = document.getElementById('adm-page-title');
+      const subEl = document.getElementById('adm-page-subtitle');
+      if (titleEl) titleEl.textContent = isSV ? 'Sistema Ventas' : 'Cajas y Arqueos';
+      if (subEl) subEl.textContent = isSV
+        ? 'Artículos, listas de precios, ofertas, movimientos de cajeros, usuarios POS y configuración fiscal ARCA'
+        : 'Monitor en tiempo real de cajas abiertas, cierres, arqueos y ventas por sucursal';
+
+      const showMap = isSV
+        ? { cajas: false, ventas: false, articulos: true, movimientos: true, seguridad: true }
+        : { cajas: true, ventas: true, articulos: false, movimientos: false, seguridad: false };
+      Object.keys(showMap).forEach(k => {
+        const b = document.getElementById('tab-btn-' + k);
+        if (b) b.style.display = showMap[k] ? '' : 'none';
+      });
     },
 
     async syncCloudNow() {
@@ -137,9 +158,6 @@
         topBadge.textContent = pendArq;
         topBadge.classList.toggle('hidden', pendArq === 0);
       }
-      const bp = document.getElementById('adm-badge-prints');
-      if (bp) bp.textContent = ((this.db && this.db.impresiones) || []).length;
-
       const cloudPill = document.getElementById('cajas-cloud-pill');
       if (cloudPill) {
         cloudPill.textContent = this.cloudOnline ? 'Base unificada activa' : 'Modo local';
@@ -148,7 +166,7 @@
           : 'px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-semibold';
       }
 
-      ['cajas', 'ventas', 'articulos', 'seguridad'].forEach(id => {
+      ['cajas', 'ventas', 'articulos', 'movimientos', 'seguridad'].forEach(id => {
         const btn = document.getElementById('tab-btn-' + id);
         if (!btn) return;
         const active = this.currentMod === id;
@@ -232,10 +250,12 @@
       if (this.currentMod === 'cajas') this.renderCajasArqueo(box);
       else if (this.currentMod === 'ventas') this.renderVentasSucursal(box);
       else if (this.currentMod === 'articulos') this.renderArticulos(box);
+      else if (this.currentMod === 'movimientos') this.renderMovimientosCajeros(box);
       else if (this.currentMod === 'seguridad') this.renderSeguridad(box);
 
+      const permMod = (this.vista === 'sistema-ventas') ? 'sistema-ventas' : 'cajas';
       if (window.SuiteContext && typeof window.SuiteContext.applyReadOnlyGuard === 'function') {
-        window.SuiteContext.applyReadOnlyGuard('cajas');
+        window.SuiteContext.applyReadOnlyGuard(permMod);
       }
     },
 
@@ -1375,6 +1395,8 @@
               ${branches.map(b => `<option value="${this.esc(b.id)}" ${this.artLabelSucId === b.id ? 'selected' : ''}>Góndola: ${this.esc(b.nombre)}</option>`).join('')}
             </select>
             ${pendEtq.length > 0 ? `<button onclick="CajasApp.printGondolaBatchChanged()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer">Imprimir ${pendEtq.length} pendiente(s)</button>` : ''}
+            <button data-edit-only="true" onclick="CajasApp.exportArticulosExcel()" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer">Exportar Excel</button>
+            <button data-edit-only="true" onclick="CajasApp.openImportArticulosModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer">Importar Lista</button>
             <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">+ Nueva Oferta</button>
             <button data-edit-only="true" onclick="CajasApp.openBulkPriceModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">% Ajuste Masivo</button>
             <button data-edit-only="true" onclick="CajasApp.openArticuloModal(null)" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nuevo Artículo</button>
@@ -1557,7 +1579,6 @@
       await this.api('/api/articulos/marcar-etiquetas-impresas', { codigos: [art.codigoInterno] });
       await this.reload();
       this.render();
-      if (res && res.simulated) this.openVirtualPrinterDrawer();
       this.toast(lbl.esPromo ? `Cartel de oferta enviado (${art.nombre})` : `Etiqueta de góndola enviada (${art.nombre})`);
     },
 
@@ -1565,12 +1586,261 @@
       const pend = (this.db.articulos || []).filter(a => a.activo !== false && a.pendienteEtiqueta);
       if (!pend.length) return;
       const labels = pend.map(art => this.buildAdminGondolaLabel(art, art.ultimoCambioSucursal || this.artLabelSucId));
-      const res = await this.api('/api/print', { format: 'GONDOLA_LABELS', empresa: 'MIGNANI — CARNES PREMIADAS', banner: `LOTE GÓNDOLA (${labels.length})`, labels });
+      await this.api('/api/print', { format: 'GONDOLA_LABELS', empresa: 'MIGNANI — CARNES PREMIADAS', banner: `LOTE GÓNDOLA (${labels.length})`, labels });
       await this.api('/api/articulos/marcar-etiquetas-impresas', { codigos: pend.map(a => a.codigoInterno) });
       await this.reload();
       this.render();
-      if (res && res.simulated) this.openVirtualPrinterDrawer();
       this.toast(`${labels.length} etiqueta(s) / cartel(es) enviado(s)`);
+    },
+
+    exportArticulosExcel() {
+      if (!window.XLSX) { this.toast('Librería Excel no disponible', false); return; }
+      const branches = this.getRetailBranches();
+      const rows = (this.db.articulos || []).map(a => {
+        const obj = {
+          CodigoInterno: a.codigoInterno || '',
+          CodigoBarras: a.codigoBarras || '',
+          Nombre: a.nombre || '',
+          Sector: a.sector || a.rubro || 'Almacén',
+          Pesable: a.esPesable ? 'SI' : 'NO',
+          IVA: Number(a.iva) || 21,
+          PrecioBase: Number(a.precioBase) || 0,
+          Activo: a.activo === false ? 'NO' : 'SI'
+        };
+        branches.forEach(b => {
+          obj['Precio_' + b.nombre] = (a.preciosSucursal && a.preciosSucursal[b.id] != null) ? Number(a.preciosSucursal[b.id]) : 0;
+        });
+        return obj;
+      });
+      const ws = window.XLSX.utils.json_to_sheet(rows);
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Articulos');
+      window.XLSX.writeFile(wb, `Lista_Articulos_Precios_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      this.toast(`Exportados ${rows.length} artículos a Excel`);
+    },
+
+    downloadPlantillaArticulos() {
+      if (!window.XLSX) return;
+      const branches = this.getRetailBranches();
+      const sample = { CodigoInterno: '', CodigoBarras: '7791234567890', Nombre: 'EJEMPLO PRODUCTO', Sector: 'Almacén', Pesable: 'NO', IVA: 21, PrecioBase: 1500 };
+      branches.forEach(b => { sample['Precio_' + b.nombre] = 1500; });
+      const ws = window.XLSX.utils.json_to_sheet([sample]);
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, 'Plantilla');
+      window.XLSX.writeFile(wb, 'Plantilla_Importar_Articulos.xlsx');
+    },
+
+    openImportArticulosModal() {
+      const branches = this.getRetailBranches();
+      this.openModal('Importar Lista de Artículos y Precios (Excel / CSV)', `
+        <div class="space-y-4 text-xs">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-slate-600 space-y-1">
+            <div class="font-bold text-slate-800">Formato compatible:</div>
+            <p>Columnas: <b>CodigoInterno</b> (si se deja vacío se genera automático por sector), <b>CodigoBarras</b> (único), <b>Nombre</b>, <b>Sector</b>, <b>Pesable</b> (SI/NO), <b>PrecioBase</b> y columnas opcionales <b>Precio_NombreSucursal</b>.</p>
+            <button type="button" onclick="CajasApp.downloadPlantillaArticulos()" class="text-blue-700 font-semibold hover:underline cursor-pointer">Descargar plantilla Excel de ejemplo</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Sucursal por defecto (si el archivo trae columna "Precio")</label>
+              <select id="imp-suc-def" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                ${branches.map(b => `<option value="${this.esc(b.id)}">${this.esc(b.nombre)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Seleccionar archivo (.xlsx / .csv)</label>
+              <input id="imp-file" type="file" accept=".xlsx,.xls,.csv" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+          </div>
+          <div id="imp-preview" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-3 text-slate-700"></div>
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="CajasApp.closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 bg-white font-semibold cursor-pointer">Cancelar</button>
+            <button type="button" id="imp-btn-run" disabled class="px-4 py-2 rounded-lg bg-blue-600 disabled:bg-slate-300 text-white font-semibold cursor-pointer">Importar Artículos</button>
+          </div>
+        </div>
+      `, 'max-w-xl');
+
+      let parsedItems = [];
+      const fileInp = document.getElementById('imp-file');
+      const prevEl = document.getElementById('imp-preview');
+      const runBtn = document.getElementById('imp-btn-run');
+
+      fileInp.onchange = async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file || !window.XLSX) return;
+        const buf = await file.arrayBuffer();
+        const wb = window.XLSX.read(buf, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = window.XLSX.utils.sheet_to_json(ws, { defval: '' });
+        parsedItems = rows.map(r => {
+          const preciosSucursal = {};
+          branches.forEach(b => {
+            const colKey = Object.keys(r).find(k => k.trim().toLowerCase() === ('precio_' + b.nombre).toLowerCase());
+            if (colKey && r[colKey] !== '' && !isNaN(Number(r[colKey]))) {
+              preciosSucursal[b.id] = Number(r[colKey]);
+            }
+          });
+          const item = {
+            codigoInterno: String(r.CodigoInterno || r.codigoInterno || r.Codigo || '').trim(),
+            codigoBarras: String(r.CodigoBarras || r.codigoBarras || r.Barras || '').trim(),
+            nombre: String(r.Nombre || r.nombre || r.Descripcion || r.Producto || '').trim(),
+            sector: String(r.Sector || r.sector || r.Rubro || 'Almacén').trim(),
+            esPesable: /^(si|s|true|1|kg)$/i.test(String(r.Pesable || r.pesable || '').trim()),
+            iva: Number(r.IVA || r.iva) || 21,
+            precioBase: Number(r.PrecioBase || r.precioBase || 0) || 0
+          };
+          if (Object.keys(preciosSucursal).length > 0) item.preciosSucursal = preciosSucursal;
+          else if (r.Precio !== undefined && r.Precio !== '') item.precio = Number(r.Precio) || 0;
+          return item;
+        }).filter(x => x.codigoInterno || x.nombre);
+
+        prevEl.classList.remove('hidden');
+        prevEl.innerHTML = `<strong>${parsedItems.length}</strong> artículo(s) detectado(s) listos para importar o actualizar precios.`;
+        runBtn.disabled = parsedItems.length === 0;
+      };
+
+      runBtn.onclick = async () => {
+        if (!parsedItems.length) return;
+        runBtn.disabled = true;
+        runBtn.textContent = 'Importando...';
+        try {
+          const sucId = document.getElementById('imp-suc-def').value;
+          const res = await this.api('/api/articulos/importar-masivo', {
+            sucursalId: sucId,
+            usuario: 'Administrador',
+            items: parsedItems
+          });
+          await this.reload();
+          this.closeModal();
+          this.render();
+          let msg = `Importación lista: ${res.creados} creado(s), ${res.actualizados} actualizado(s), ${res.omitidos} omitido(s).`;
+          if (res.errores && res.errores.length) msg += `\n\nObservaciones:\n- ` + res.errores.slice(0, 8).join('\n- ');
+          alert(msg);
+        } catch (err) {
+          this.toast(err.message, false);
+          runBtn.disabled = false;
+          runBtn.textContent = 'Importar Artículos';
+        }
+      };
+    },
+
+    renderMovimientosCajeros(box) {
+      const branches = this.getRetailBranches();
+      const fSuc = this.movSucFilter || 'TODAS';
+      const fTipo = this.movTipoFilter || 'TODOS';
+      const fFecha = this.movFechaFilter || '';
+      const allMovs = (this.db.movimientosCajaSucursal || []).filter(m => {
+        if (fSuc !== 'TODAS' && m.sucursalId !== fSuc) return false;
+        if (fTipo !== 'TODOS' && String(m.tipo || '').toUpperCase() !== fTipo) return false;
+        if (fFecha && String(m.fecha || '').slice(0, 10) !== fFecha) return false;
+        return true;
+      });
+      const anulados = (this.db.ventas || []).filter(v => {
+        if (String(v.estado || '').toUpperCase() !== 'ANULADA') return false;
+        if (fSuc !== 'TODAS' && v.sucursalId !== fSuc) return false;
+        if (fFecha && String(v.fecha || '').slice(0, 10) !== fFecha) return false;
+        return true;
+      });
+
+      const totIng = allMovs.filter(m => m.tipo === 'INGRESO_CAJA').reduce((a, b) => a + Number(b.monto || 0), 0);
+      const totRet = allMovs.filter(m => m.tipo === 'RETIRO_TESORERIA').reduce((a, b) => a + Number(b.monto || 0), 0);
+      const totEgr = allMovs.filter(m => m.tipo !== 'INGRESO_CAJA' && m.tipo !== 'RETIRO_TESORERIA').reduce((a, b) => a + Number(b.monto || 0), 0);
+
+      box.innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-end gap-2.5">
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Sucursal</label>
+              <select onchange="CajasApp.movSucFilter=this.value; CajasApp.render();" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option value="TODAS">Todas las sucursales</option>
+                ${branches.map(b => `<option value="${this.esc(b.id)}" ${fSuc === b.id ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Tipo</label>
+              <select onchange="CajasApp.movTipoFilter=this.value; CajasApp.render();" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option value="TODOS" ${fTipo === 'TODOS' ? 'selected' : ''}>Todos</option>
+                <option value="INGRESO_CAJA" ${fTipo === 'INGRESO_CAJA' ? 'selected' : ''}>Ingresos de Caja</option>
+                <option value="GASTO_SUCURSAL" ${fTipo === 'GASTO_SUCURSAL' ? 'selected' : ''}>Gastos de Sucursal</option>
+                <option value="RETIRO_TESORERIA" ${fTipo === 'RETIRO_TESORERIA' ? 'selected' : ''}>Retiros a Tesorería</option>
+                <option value="ADELANTO_EMPLEADO" ${fTipo === 'ADELANTO_EMPLEADO' ? 'selected' : ''}>Adelantos RRHH</option>
+                <option value="MERCADERIA_EMPLEADO" ${fTipo === 'MERCADERIA_EMPLEADO' ? 'selected' : ''}>Mercadería RRHH</option>
+                <option value="PAGO_COMPRA_LOCAL" ${fTipo === 'PAGO_COMPRA_LOCAL' ? 'selected' : ''}>Compras en Efectivo</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Fecha</label>
+              <input type="date" value="${this.esc(fFecha)}" onchange="CajasApp.movFechaFilter=this.value; CajasApp.render();" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+            ${fFecha ? `<button onclick="CajasApp.movFechaFilter=''; CajasApp.render();" class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer">Todas</button>` : ''}
+          </div>
+          <div class="flex flex-wrap gap-3 text-right">
+            <div><div class="text-[10px] uppercase text-slate-500 font-semibold">Ingresos Caja</div><div class="font-bold text-emerald-700 tabular-nums">${this.fmtMoney(totIng)}</div></div>
+            <div><div class="text-[10px] uppercase text-slate-500 font-semibold">Retiros</div><div class="font-bold text-blue-700 tabular-nums">${this.fmtMoney(totRet)}</div></div>
+            <div><div class="text-[10px] uppercase text-slate-500 font-semibold">Egresos/RRHH</div><div class="font-bold text-rose-700 tabular-nums">${this.fmtMoney(totEgr)}</div></div>
+          </div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">Movimientos registrados por cajeros (${allMovs.length})</div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10.5px] uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">Fecha / Hora</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">Sucursal</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">Tipo</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">Detalle</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">Cajero</th>
+                  <th class="px-4 py-2.5 text-right font-semibold">Importe</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${allMovs.map(m => {
+                  const isIng = m.tipo === 'INGRESO_CAJA';
+                  const isRet = m.tipo === 'RETIRO_TESORERIA';
+                  return `<tr class="hover:bg-slate-50">
+                    <td class="px-4 py-2.5 whitespace-nowrap text-slate-600">${this.esc(m.fecha)} ${this.esc(m.hora || '')}</td>
+                    <td class="px-3 py-2.5 font-semibold">${this.esc(m.sucursalNombre || m.sucursalId)}</td>
+                    <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isIng ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : (isRet ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-rose-50 text-rose-700 border border-rose-200')}">${this.esc(String(m.tipo || '').replace(/_/g, ' '))}</span>${isRet ? this.formatRetiroEstadoBadge(m) : ''}</td>
+                    <td class="px-3 py-2.5 text-slate-700">${this.esc(m.concepto || '')}</td>
+                    <td class="px-3 py-2.5 text-slate-600">${this.esc(m.cajero || m.responsable || '-')}</td>
+                    <td class="px-4 py-2.5 text-right font-bold tabular-nums ${isIng ? 'text-emerald-700' : 'text-slate-900'}">${isIng ? '+' : ''}${this.fmtMoney(m.monto)}</td>
+                  </tr>`;
+                }).join('') || '<tr><td colspan="6" class="px-4 py-10 text-center text-slate-400">Sin movimientos con estos filtros.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        ${anulados.length > 0 ? `
+          <div class="bg-white border border-rose-200 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3 bg-rose-50 border-b border-rose-200 text-xs font-bold text-rose-900">Tickets Anulados (${anulados.length})</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-rose-50/50 border-b border-rose-100 text-rose-800 text-[10.5px] uppercase">
+                  <tr>
+                    <th class="px-4 py-2 text-left">Fecha / Hora</th>
+                    <th class="px-3 py-2 text-left">Sucursal</th>
+                    <th class="px-3 py-2 text-left">Ticket</th>
+                    <th class="px-3 py-2 text-left">Motivo</th>
+                    <th class="px-3 py-2 text-left">Autorizó</th>
+                    <th class="px-4 py-2 text-right">Importe</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-rose-100">
+                  ${anulados.map(a => `<tr>
+                    <td class="px-4 py-2 whitespace-nowrap">${this.esc(a.fecha)} ${this.esc(a.anuladaHora || a.hora || '')}</td>
+                    <td class="px-3 py-2 font-semibold">${this.esc(a.sucursalNombre || a.sucursalId)}</td>
+                    <td class="px-3 py-2 font-mono font-bold">#${this.esc(a.numero)}</td>
+                    <td class="px-3 py-2">${this.esc(a.anuladaMotivo || 'Sin motivo')}</td>
+                    <td class="px-3 py-2">${this.esc(a.anuladaPor || a.cajero || '-')}</td>
+                    <td class="px-4 py-2 text-right font-bold text-rose-800 tabular-nums">${this.fmtMoney(a.total)}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>` : ''}
+      `;
     },
 
     openPromoAdminModal(promoId = null) {
@@ -2129,10 +2399,9 @@
     async printKeychainThermal(id) {
       const u = (this.db.usuarios || []).find(x => x.id === id);
       if (!u || !u.llaveroCodigo) return;
-      const res = await this.api('/api/print', { empresa: 'MIGNANI — CREDENCIAL ENCARGADO', banner: u.rol, titulo: u.nombre, barcode: u.llaveroCodigo });
+      await this.api('/api/print', { empresa: 'MIGNANI — CREDENCIAL ENCARGADO', banner: u.rol, titulo: u.nombre, barcode: u.llaveroCodigo });
       await this.reload();
-      if (res && res.simulated) this.openVirtualPrinterDrawer();
-      this.toast('Credencial enviada a comandera');
+      this.toast('Credencial enviada a impresora');
     },
 
     openPrinterConfigModal() {
@@ -2174,6 +2443,8 @@
     },
 
     openVirtualPrinterDrawer() {
+      this.toast('Los comprobantes se envían directamente a la impresora configurada.');
+      return;
       const dr = document.getElementById('adm-printer-drawer');
       const list = (this.db && this.db.impresiones) || [];
       document.getElementById('adm-drawer-printer-status').textContent = `Térmica: ${(this.pcSettings && this.pcSettings.printerName === 'SIMULADOR_VIRTUAL') ? 'Vista previa en pantalla' : ((this.pcSettings && this.pcSettings.printerName) || 'Comandera')}`;

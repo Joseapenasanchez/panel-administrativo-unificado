@@ -324,7 +324,7 @@
       return this._autoSyncPromise;
     },
 
-    async getBranches(sbClient) {
+    async getBranches(sbClient, opts) {
       try {
         await this.autoSyncBranches(sbClient, false);
         const { data, error } = await sbClient
@@ -332,7 +332,10 @@
           .select("*")
           .eq("activa", true)
           .order("nombre");
-        if (!error && Array.isArray(data)) return data;
+        if (!error && Array.isArray(data)) {
+          if (opts && opts.includeNonSales) return data;
+          return data.filter((b) => b.es_sucursal_venta !== false);
+        }
       } catch (e) {}
       return [];
     },
@@ -413,9 +416,10 @@
       const clean = String(nombre || "").trim();
       if (!clean) throw new Error("Ingrese el nombre de la sucursal.");
       const cod = String(codigo || "").trim().toUpperCase() || clean.slice(0, 8).toUpperCase();
+      const esVenta = opts && opts.esSucursalVenta !== undefined ? !!opts.esSucursalVenta : !(opts && opts.esProduccion);
       const { data, error } = await sbClient
         .from("compras_sucursales")
-        .insert({ nombre: clean, codigo: cod, activa: true })
+        .insert({ nombre: clean, codigo: cod, activa: true, es_sucursal_venta: esVenta })
         .select()
         .single();
       if (error) throw error;
@@ -432,10 +436,26 @@
           "Sistema",
           "ALTA",
           "Sucursal " + clean,
-          "Sucursal unificada creada (código " + cod + ")" + (syncRes && syncRes.ok ? " · sincronizada con Interpases" : "")
+          "Sucursal unificada creada (código " + cod + " · " + (esVenta ? "Ventas" : "Solo Interpases") + ")" + (syncRes && syncRes.ok ? " · sincronizada con Interpases" : "")
         );
       }
       return Object.assign({}, data, { interpasesSynced: !!(syncRes && syncRes.ok) });
+    },
+
+    async toggleBranchSales(sbClient, branch, esSucursalVenta) {
+      const { error } = await sbClient
+        .from("compras_sucursales")
+        .update({ es_sucursal_venta: !!esSucursalVenta })
+        .eq("id", branch.id);
+      if (error) throw error;
+      if (window.SuiteAudit) {
+        window.SuiteAudit.log(
+          "Sistema",
+          "EDICIÓN",
+          "Sucursal " + branch.nombre,
+          esSucursalVenta ? "Habilitada como sucursal de ventas" : "Configurada como solo Interpases (no ventas)"
+        );
+      }
     },
 
     async toggleBranch(sbClient, branch, activa) {
@@ -1041,6 +1061,9 @@
       { key: "rrhh_empleados", label: "Empleados" },
       { key: "rrhh_novedades", label: "RRHH — Novedades" },
       { key: "rrhh_liquidaciones", label: "RRHH — Liquidaciones" },
+      { key: "rrhh_prestamos", label: "RRHH — Préstamos y Cuotas" },
+      { key: "rrhh_banco_horas", label: "RRHH — Banco de Horas" },
+      { key: "rrhh_pagos", label: "RRHH — Pagos" },
       { key: "products", label: "Frigorífico — Productos" },
       { key: "clients", label: "Frigorífico — Clientes" },
       { key: "sales", label: "Frigorífico — Ventas" },
@@ -1049,6 +1072,20 @@
       { key: "checks", label: "Frigorífico — Cheques" },
       { key: "frigo_salidas_diarias", label: "Auditoría Frigorífico — Salidas" },
       { key: "frigo_salidas_items", label: "Auditoría Frigorífico — Ítems Salidas" },
+      { key: "pos_articulos", label: "Sistema Ventas — Artículos" },
+      { key: "pos_articulos_precios", label: "Sistema Ventas — Precios por Sucursal" },
+      { key: "pos_historial_precios", label: "Sistema Ventas — Historial de Precios" },
+      { key: "pos_promociones", label: "Sistema Ventas — Ofertas y Promociones" },
+      { key: "pos_razones_sociales", label: "Sistema Ventas — Razones Sociales ARCA" },
+      { key: "pos_config_general", label: "Sistema Ventas — Config. General" },
+      { key: "pos_operadores", label: "Sistema Ventas — Usuarios de Caja" },
+      { key: "pos_cajas_turnos", label: "Sistema Ventas — Turnos de Caja" },
+      { key: "pos_ventas", label: "Sistema Ventas — Ventas POS" },
+      { key: "pos_movimientos_caja", label: "Sistema Ventas — Movimientos de Caja" },
+      { key: "pos_cierres_caja", label: "Sistema Ventas — Cierres y Arqueos" },
+      { key: "pos_cobros_ctacte", label: "Sistema Ventas — Cobros Cta. Cte." },
+      { key: "pos_auditoria", label: "Sistema Ventas — Auditoría POS" },
+      { key: "pos_retiros_pendientes", label: "Sistema Ventas — Retiros Pendientes" },
     ],
 
     _todayISO() {
@@ -1057,13 +1094,22 @@
     },
 
     async _fetchTable(table) {
-      const r = await fetch(SB_URL + "/rest/v1/" + table + "?select=*&limit=5000", {
-        headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
-        cache: "no-store",
-      });
-      if (!r.ok) return [];
-      const data = await r.json();
-      return Array.isArray(data) ? data : [];
+      const all = [];
+      const pageSize = 1000;
+      let offset = 0;
+      while (offset < 20000) {
+        const r = await fetch(SB_URL + "/rest/v1/" + table + "?select=*&limit=" + pageSize + "&offset=" + offset, {
+          headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+          cache: "no-store",
+        });
+        if (!r.ok) break;
+        const page = await r.json();
+        if (!Array.isArray(page) || page.length === 0) break;
+        all.push(...page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
+      return all;
     },
 
     async listBackups() {
@@ -1134,7 +1180,7 @@
 
       const nowIso = new Date().toISOString();
       const snapshot = {
-        version: "2.5.0",
+        version: "3.1.0",
         clave,
         fecha: dateStr,
         created_at: nowIso,

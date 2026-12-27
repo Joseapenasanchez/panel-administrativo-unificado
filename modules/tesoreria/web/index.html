@@ -1870,8 +1870,14 @@
       await loadAll();
     }
 
+    let cierreEnCurso = false;
+
     function openCierreModal() {
       const open = getOpenMovs();
+      if (!open.length) {
+        alert('No hay movimientos nuevos para cerrar en la caja de Tesorería. No se puede realizar un cierre en cero.');
+        return;
+      }
       let retEf = 0, otrosIngEf = 0, egrEf = 0, chqCnt = 0, chqTot = 0;
       open.forEach(m => {
         const amt = Number(m.monto || 0);
@@ -1888,6 +1894,10 @@
           egrEf += amt;
         }
       });
+      if (retEf === 0 && otrosIngEf === 0 && egrEf === 0 && chqCnt === 0 && open.every(m => Number(m.monto || 0) <= 0)) {
+        alert('No se puede cerrar la caja de Tesorería en cero sin movimientos válidos.');
+        return;
+      }
       currentTeorico = lastSaldoInicial + retEf + otrosIngEf - egrEf;
       document.getElementById('c-ini').textContent = fmtMoney(lastSaldoInicial);
       document.getElementById('c-retiros').textContent = fmtMoney(retEf);
@@ -1911,42 +1921,65 @@
 
     async function confirmarCierre(e) {
       e.preventDefault();
+      if (cierreEnCurso) return;
       const open = getOpenMovs();
-      let ingEf = 0, egrEf = 0;
+      if (!open.length) {
+        alert('No hay movimientos nuevos para cerrar en Tesorería.');
+        return;
+      }
+      let ingEf = 0, egrEf = 0, chqCnt = 0;
       open.forEach(m => {
-        if (isChequeSalida(m) || m.medio_pago !== 'efectivo') return;
+        if (isChequeSalida(m)) { chqCnt++; return; }
+        if (m.medio_pago !== 'efectivo') return;
         if (m.tipo === 'ingreso') ingEf += Number(m.monto); else egrEf += Number(m.monto);
       });
-      const arqueo = Number(document.getElementById('c-arqueo').value || 0);
-      const diff = Number((arqueo - currentTeorico).toFixed(2));
-      const resp = document.getElementById('c-resp').value.trim();
-      const obs = document.getElementById('c-obs').value.trim() || null;
-
-      const { data: cierre, error } = await sb.from('tesoreria_cierres').insert({
-        fecha: todayISO(),
-        saldo_inicial: lastSaldoInicial,
-        total_ingresos: ingEf,
-        total_egresos: egrEf,
-        saldo_teorico: currentTeorico,
-        arqueo_real: arqueo,
-        diferencia: diff,
-        responsable: resp,
-        observaciones: obs
-      }).select().single();
-
-      if (error) { alert('Error: ' + error.message); return; }
-
-      if (open.length > 0) {
-        const ids = open.map(m => m.id);
-        await sb.from('tesoreria_movimientos').update({ cierre_id: cierre.id }).in('id', ids);
+      if (ingEf === 0 && egrEf === 0 && chqCnt === 0 && lastSaldoInicial === 0) {
+        alert('No se puede cerrar la caja de Tesorería en cero.');
+        return;
       }
 
-      if (window.SuiteAudit) {
-        window.SuiteAudit.log('Tesorería', 'CIERRE_CAJA', `Cierre #${cierre.numero_cierre}`, `Arqueo real: ${fmtMoney(arqueo)} · Dif: ${fmtMoney(diff)} · Resp: ${resp}`);
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      cierreEnCurso = true;
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Cerrando caja...'; }
+      try {
+        const arqueo = Number(document.getElementById('c-arqueo').value || 0);
+        const diff = Number((arqueo - currentTeorico).toFixed(2));
+        const resp = document.getElementById('c-resp').value.trim();
+        const obs = document.getElementById('c-obs').value.trim() || null;
+
+        const { data: cierre, error } = await sb.from('tesoreria_cierres').insert({
+          fecha: todayISO(),
+          saldo_inicial: lastSaldoInicial,
+          total_ingresos: ingEf,
+          total_egresos: egrEf,
+          saldo_teorico: currentTeorico,
+          arqueo_real: arqueo,
+          diferencia: diff,
+          responsable: resp,
+          observaciones: obs
+        }).select().single();
+
+        if (error) { alert('Error al crear cierre: ' + error.message); return; }
+
+        const ids = open.map(m => m.id).filter(Boolean);
+        if (ids.length > 0) {
+          const { error: updErr } = await sb.from('tesoreria_movimientos').update({ cierre_id: cierre.id }).in('id', ids);
+          if (updErr) {
+            alert('Cierre #' + cierre.numero_cierre + ' creado, pero hubo un error al vincular movimientos: ' + updErr.message);
+          }
+        }
+
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Tesorería', 'CIERRE_CAJA', `Cierre #${cierre.numero_cierre}`, `Movs: ${ids.length} · Ingresos: ${fmtMoney(ingEf)} · Egresos: ${fmtMoney(egrEf)} · Arqueo real: ${fmtMoney(arqueo)} · Dif: ${fmtMoney(diff)} · Resp: ${resp}`);
+        }
+        closeCierreModal();
+        await loadAll();
+        alert(`Cierre #${cierre.numero_cierre} realizado correctamente (${ids.length} movimiento(s) cerrado(s)).`);
+        printPlanilla(cierre.id);
+      } finally {
+        cierreEnCurso = false;
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Cerrar Caja e Imprimir'; }
       }
-      closeCierreModal();
-      await loadAll();
-      printPlanilla(cierre.id);
     }
 
     function printPlanilla(cierreId) {

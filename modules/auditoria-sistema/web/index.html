@@ -165,10 +165,16 @@
                   <input type="text" id="cat-suc-pin" placeholder="PIN (1234)" maxlength="8" class="w-24 px-2.5 py-2 text-xs rounded-lg border border-slate-300" title="PIN de acceso para Interpases" />
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <label class="flex items-center gap-1.5 text-[11px] text-slate-600 font-medium cursor-pointer">
-                    <input type="checkbox" id="cat-suc-prod" class="rounded border-slate-300" />
-                    <span>Es Producción</span>
-                  </label>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="flex items-center gap-1.5 text-[11px] text-slate-700 font-semibold cursor-pointer">
+                      <input type="checkbox" id="cat-suc-venta" checked class="rounded border-slate-300" />
+                      <span>Es sucursal de ventas</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 text-[11px] text-slate-600 font-medium cursor-pointer">
+                      <input type="checkbox" id="cat-suc-prod" class="rounded border-slate-300" />
+                      <span>Es Producción</span>
+                    </label>
+                  </div>
                   <button type="submit" class="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Dar de alta</button>
                 </div>
               </form>
@@ -362,7 +368,8 @@
 
     const ALL_MODS = [
       { id: 'tesoreria', label: 'Tesorería y Caja' },
-      { id: 'cajas', label: 'Cajas y Punto de Venta' },
+      { id: 'cajas', label: 'Cajas y Arqueos' },
+      { id: 'sistema-ventas', label: 'Sistema Ventas (Artículos, Cajeros, ARCA)' },
       { id: 'frigorifico-cuentas', label: 'Frigorífico' },
       { id: 'auditoria-frigorifico', label: 'Control Salidas Frigo' },
       { id: 'cuentas-mayoristas', label: 'Cuentas Corrientes' },
@@ -582,16 +589,25 @@
       const sl = document.getElementById('cat-suc-list');
       if (sl) {
         sl.innerHTML = allBranches.length
-          ? allBranches.map(b => `
-              <div class="flex items-center justify-between px-3.5 py-2.5">
-                <div>
+          ? allBranches.map(b => {
+              const esVenta = b.es_sucursal_venta !== false;
+              return `
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                <div class="min-w-0">
                   <span class="font-semibold ${b.activa ? 'text-slate-900' : 'text-slate-400 line-through'}">${esc(b.nombre)}</span>
                   ${b.codigo ? `<span class="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${esc(b.codigo)}</span>` : ''}
+                  <span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${esVenta ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${esVenta ? 'Ventas' : 'Solo Interpases'}</span>
                 </div>
-                <button data-edit-only="true" onclick="toggleUnifiedBranch('${b.id}', ${!b.activa})" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${b.activa ? 'border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700' : 'border-blue-200 bg-blue-50 text-blue-700'}">
-                  ${b.activa ? 'Desactivar' : 'Activar'}
-                </button>
-              </div>`).join('')
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-edit-only="true" onclick="toggleUnifiedBranchSales('${b.id}', ${!esVenta})" title="Cambiar si aparece en ventas o solo en Interpases" class="px-2 py-1 rounded-lg border text-[10.5px] font-semibold border-slate-200 bg-white text-slate-600 hover:bg-slate-100">
+                    ${esVenta ? 'Solo Interpases' : 'Marcar Ventas'}
+                  </button>
+                  <button data-edit-only="true" onclick="toggleUnifiedBranch('${b.id}', ${!b.activa})" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${b.activa ? 'border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700' : 'border-blue-200 bg-blue-50 text-blue-700'}">
+                    ${b.activa ? 'Desactivar' : 'Activar'}
+                  </button>
+                </div>
+              </div>`;
+            }).join('')
           : '<div class="p-4 text-center text-slate-400">Sin sucursales cargadas.</div>';
       }
       const secEl = document.getElementById('cat-sec-list');
@@ -623,15 +639,30 @@
         const cod = document.getElementById('cat-suc-cod').value.trim();
         const pin = document.getElementById('cat-suc-pin').value.trim() || '1234';
         const esProduccion = document.getElementById('cat-suc-prod').checked;
-        const created = await window.SuiteMaster.addBranch(sb, nom, cod, { pin, esProduccion });
+        const esSucursalVenta = document.getElementById('cat-suc-venta').checked;
+        const created = await window.SuiteMaster.addBranch(sb, nom, cod, { pin, esProduccion, esSucursalVenta });
         document.getElementById('cat-suc-nombre').value = '';
         document.getElementById('cat-suc-cod').value = '';
         document.getElementById('cat-suc-pin').value = '';
         document.getElementById('cat-suc-prod').checked = false;
+        document.getElementById('cat-suc-venta').checked = true;
         await loadAll();
         if (created && !created.interpasesSynced) {
           alert('Sucursal creada en el Panel. No se pudo sincronizar con Interpases en este momento; presione "Sincronizar con Interpases" cuando haya conexión.');
         }
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+
+    async function toggleUnifiedBranchSales(id, esSucursalVenta) {
+      const b = allBranches.find(x => x.id === id);
+      if (!b) return;
+      try {
+        if (window.SuiteMaster && window.SuiteMaster.toggleBranchSales) {
+          await window.SuiteMaster.toggleBranchSales(sb, b, esSucursalVenta);
+        } else {
+          await sb.from('compras_sucursales').update({ es_sucursal_venta: !!esSucursalVenta }).eq('id', id);
+        }
+        await loadAll();
       } catch (err) { alert('Error: ' + err.message); }
     }
 
