@@ -1035,7 +1035,7 @@
     }
 
     async function deleteConsolidatedRow(cellKey) {
-      if (!confirm('¿Eliminar este registro de venta diaria?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Eliminar este registro de venta diaria?', { title: 'Eliminar registro', type: 'danger' }))) return;
       const [fecha, bk, sec] = cellKey.split('|');
       entries = entries.filter(x => !(x.fecha === fecha && normKey(x.sucursal_key || x.sucursal_nombre) === bk && normSec(x.sector) === sec));
       try {

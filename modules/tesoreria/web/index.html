@@ -1883,7 +1883,10 @@
     function closeMovModal() { document.getElementById('modal-mov').classList.add('hidden'); }
 
     async function quickAddExpenseType() {
-      const nombre = window.prompt('Nombre del nuevo tipo de egreso (se compartirá en Tesorería y Compras):');
+      const nombre = await window.SuiteDialog.prompt('Nombre del nuevo tipo de egreso (se compartirá en Tesorería y Compras):', {
+        title: 'Nuevo tipo de egreso',
+        placeholder: 'Ej: Mantenimiento de cámaras'
+      });
       if (!nombre || !nombre.trim()) return;
       try {
         sharedExpenseTypes = await window.SuiteMaster.addExpenseType(sb, nombre.trim());
@@ -2056,8 +2059,11 @@
         } else if (cat === 'pago_proveedor') {
           provWrap?.classList.remove('hidden');
           if (provSel) {
-            provSel.innerHTML = '<option value="">-- Sin vincular (solo Tesorería) --</option>' +
-              comprasProveedores.map(p => `<option value="${p.id}" data-name="${esc(p.nombre)}">${esc(p.nombre)} (Saldo: ${fmtMoney(p.saldo_pendiente)})</option>`).join('');
+            const provConDeuda = comprasProveedores.filter(p => Number(p.saldo_pendiente || 0) > 0.01);
+            provSel.innerHTML = (provConDeuda.length
+              ? '<option value="">-- Sin vincular (solo Tesorería) --</option>' +
+                provConDeuda.map(p => `<option value="${p.id}" data-name="${esc(p.nombre)}">${esc(p.nombre)} (Saldo: ${fmtMoney(p.saldo_pendiente)})</option>`).join('')
+              : '<option value="">-- Todos los proveedores están al día (solo Tesorería) --</option>');
           }
         }
       } else if (cat === 'pago_cliente_frigorifico') {
@@ -2259,7 +2265,7 @@
       const extraMsg = link && link.type === 'rrhh_pago'
         ? '\n\nNota: Este movimiento está vinculado a una liquidación ya registrada en RRHH. Si corresponde, revisá también el estado en Personal y RRHH.'
         : (link ? '\n\nTambién se anulará el registro vinculado en ' + (link.type === 'compras_pago' ? 'Compras y Proveedores.' : 'Personal y RRHH.') : '');
-      if (!confirm('¿Anular este movimiento de caja?' + extraMsg)) return;
+      if (!(await window.SuiteDialog.confirm('¿Anular este movimiento de caja?' + extraMsg, { title: 'Anular movimiento', type: 'danger' }))) return;
       await sb.from('tesoreria_movimientos').update({ anulado: true }).eq('id', id);
       if (link && link.targetId) {
         try {

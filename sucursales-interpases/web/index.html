@@ -1699,8 +1699,8 @@
       if (ctx === 'devolucion') renderDevolucionCart(); else renderCart();
     }
 
-    function limpiarCarrito() {
-      if (state.cart.length && !confirm('¿Limpiar la lista actual?')) return;
+    async function limpiarCarrito() {
+      if (state.cart.length && !(await IntDialog.confirm('¿Limpiar la lista actual?', { title: 'Limpiar lista', type: 'warning' }))) return;
       state.cart = [];
       state.sectorManual = false;
       document.getElementById('nuevo-sector').value = 'GENERAL';
@@ -2114,7 +2114,7 @@
     }
 
     async function anularActual() {
-      const motivo = prompt('Motivo de anulación:');
+      const motivo = await IntDialog.prompt('Ingresá el motivo de anulación del interpase:', { title: 'Anular interpase', placeholder: 'Ej: Duplicado o error de sucursal', type: 'danger' });
       if (motivo === null) return;
       const motivoClean = String(motivo || '').trim() || 'Anulado desde sucursal';
       showLoader('Anulando...');
@@ -2486,6 +2486,53 @@
         toast('Error de impresora: ' + e.message, 'error');
       }
     }
+
+    const IntDialog = {
+      _open(opts) {
+        return new Promise((resolve) => {
+          const isDanger = opts.type === 'danger' || opts.type === 'error';
+          const barColor = isDanger ? '#e11d48' : (opts.type === 'warning' ? '#d97706' : '#4f46e5');
+          const btnCls = isDanger ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-indigo-600 hover:bg-indigo-700 text-white';
+          const wrap = document.createElement('div');
+          wrap.className = 'fixed inset-0 z-[9999] bg-slate-900/60 flex items-center justify-center p-4';
+          wrap.style.backdropFilter = 'blur(3px)';
+          const inpHtml = opts.mode === 'prompt'
+            ? `<input id="int-dlg-inp" type="text" value="${esc(opts.defaultValue || '')}" placeholder="${esc(opts.placeholder || '')}" class="w-full mt-3 px-3 py-2 rounded-xl border-2 border-slate-300 focus:border-indigo-600 text-sm font-semibold text-slate-900 outline-none" />`
+            : '';
+          wrap.innerHTML = `
+            <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+              <div style="height:4px;background:${barColor};"></div>
+              <div class="p-5">
+                <h3 class="text-base font-extrabold text-slate-900">${esc(opts.title || 'Interpases')}</h3>
+                <p class="mt-2 text-xs font-medium text-slate-600 whitespace-pre-line leading-relaxed">${esc(opts.message || '')}</p>
+                ${inpHtml}
+              </div>
+              <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                ${opts.showCancel ? '<button type="button" data-act="cancel" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Cancelar</button>' : ''}
+                <button type="button" data-act="ok" class="px-4 py-2 rounded-xl ${btnCls} text-xs font-bold cursor-pointer">${esc(opts.confirmText || 'Aceptar')}</button>
+              </div>
+            </div>`;
+          document.body.appendChild(wrap);
+          const inp = wrap.querySelector('#int-dlg-inp');
+          const okBtn = wrap.querySelector('[data-act="ok"]');
+          const cancelBtn = wrap.querySelector('[data-act="cancel"]');
+          let closed = false;
+          const finish = (v) => { if (closed) return; closed = true; document.removeEventListener('keydown', onK, true); wrap.remove(); resolve(v); };
+          const onK = (ev) => {
+            if (ev.key === 'Escape') { ev.preventDefault(); finish(opts.mode === 'prompt' ? null : false); }
+            else if (ev.key === 'Enter' && (!inp || document.activeElement === inp || document.activeElement === okBtn)) { ev.preventDefault(); finish(opts.mode === 'prompt' ? (inp ? inp.value : '') : true); }
+          };
+          document.addEventListener('keydown', onK, true);
+          okBtn.onclick = () => finish(opts.mode === 'prompt' ? (inp ? inp.value : '') : true);
+          if (cancelBtn) cancelBtn.onclick = () => finish(opts.mode === 'prompt' ? null : false);
+          setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else okBtn.focus(); }, 20);
+        });
+      },
+      alert(message, opts = {}) { return this._open(Object.assign({ mode: 'alert', message, showCancel: false, confirmText: 'Entendido' }, opts)); },
+      confirm(message, opts = {}) { return this._open(Object.assign({ mode: 'confirm', message, showCancel: true, confirmText: 'Confirmar' }, opts)); },
+      prompt(message, opts = {}) { return this._open(Object.assign({ mode: 'prompt', message, showCancel: true, confirmText: 'Aceptar' }, opts)); }
+    };
+    window.alert = (m) => IntDialog.alert(m);
 
     // =========================================================================
     // REPORTES SEPARADOS POR SUCURSAL (RESUMIDO O DETALLADO CON PRODUCTOS)
@@ -3052,7 +3099,7 @@
       const sucNom = sucObj ? sucObj.nombre : sucId;
       const rubro = document.getElementById('cat-rubro').value || 'TODOS';
       const label = rubro === 'TODOS' ? 'TODOS LOS RUBROS' : rubro;
-      const pctStr = prompt(`Aumento de precios SOLO para ${sucNom}\nRubro: ${label}\n\nIngresá el porcentaje (%) a aplicar (ej: 10 para +10%, o -5 para bajar 5%):`);
+      const pctStr = await IntDialog.prompt(`Aumento de precios SOLO para ${sucNom}\nRubro: ${label}\n\nIngresá el porcentaje (%) a aplicar (ej: 10 para +10%, o -5 para bajar 5%):`, { title: 'Ajuste masivo de precios', placeholder: '10' });
       if (pctStr === null) return;
       const pct = parseFloat(pctStr);
       if (isNaN(pct) || pct === 0) { toast('Porcentaje inválido.', 'warning'); return; }
@@ -3070,12 +3117,12 @@
       const otras = state.sucursales.filter(s => s.activa && s.rol !== 'ADMIN' && s.id !== dstId);
       if (!otras.length) { toast('No hay otra sucursal para copiar.', 'warning'); return; }
       const listaTxt = otras.map((s, i) => `${i + 1}) ${s.nombre}`).join('\n');
-      const pick = prompt(`Copiar lista de precios HACIA "${dstObj ? dstObj.nombre : dstId}"\n\nElegí el número de la sucursal de origen:\n${listaTxt}`);
+      const pick = await IntDialog.prompt(`Copiar lista de precios HACIA "${dstObj ? dstObj.nombre : dstId}"\n\nElegí el número de la sucursal de origen:\n${listaTxt}`, { title: 'Copiar lista de precios', placeholder: '1' });
       if (!pick) return;
       const idx = parseInt(pick, 10) - 1;
       if (isNaN(idx) || !otras[idx]) { toast('Selección inválida.', 'warning'); return; }
       const src = otras[idx];
-      if (!confirm(`¿Copiar todos los precios cargados de "${src.nombre}" hacia "${dstObj ? dstObj.nombre : dstId}"?`)) return;
+      if (!(await IntDialog.confirm(`¿Copiar todos los precios cargados de "${src.nombre}" hacia "${dstObj ? dstObj.nombre : dstId}"?`, { title: 'Confirmar copia de precios', type: 'warning' }))) return;
       showLoader('Copiando precios...');
       try {
         const res = await callRpc('copiarPreciosSucursal', src.id, dstId);
@@ -3201,7 +3248,7 @@
     async function renombrarCajero(id) {
       const c = (state.cajeros || []).find(x => x.id === id);
       if (!c) return;
-      const nuevo = prompt('Nuevo nombre del cajero:', c.nombre);
+      const nuevo = await IntDialog.prompt('Ingresá el nuevo nombre del cajero:', { title: 'Renombrar cajero', defaultValue: c.nombre });
       if (!nuevo || !nuevo.trim()) return;
       showLoader('Actualizando...');
       try {

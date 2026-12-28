@@ -29,6 +29,10 @@ namespace PanelAdministrativoUnificado
         private static CajasService _cajasService;
         private static AutoUpdater _autoUpdater;
         private static System.Threading.Timer _updateTimer;
+        private static System.Threading.Timer _scheduleUpdateTimer;
+        private static UpdateCheckResult _detectedUpdate;
+        private static DateTime _scheduledAutoUpdateLocal = DateTime.MaxValue;
+        private static volatile bool _autoUpdateApplying = false;
         private static readonly List<StaticModuleServer> _staticServers = new List<StaticModuleServer>();
 
         [STAThread]
@@ -114,26 +118,58 @@ namespace PanelAdministrativoUnificado
 
         private static void ScheduleBackgroundUpdateCheck()
         {
-            _updateTimer = new System.Threading.Timer(_ => RunAutomaticUpdateCheck(), null, 2500, 30 * 60 * 1000);
+            _updateTimer = new System.Threading.Timer(_ => RunAutomaticUpdateCheck(), null, 3000, 30 * 60 * 1000);
+            _scheduleUpdateTimer = new System.Threading.Timer(_ => CheckScheduledUpdate23(), null, 30000, 60000);
         }
 
         private static void RunAutomaticUpdateCheck()
         {
             try
             {
-                if (_autoUpdater == null) return;
+                if (_autoUpdater == null || _autoUpdateApplying) return;
                 var res = _autoUpdater.CheckForUpdates();
                 if (res != null && res.updateAvailable)
                 {
+                    bool isNew = (_detectedUpdate == null || _detectedUpdate.latestVersion != res.latestVersion);
+                    _detectedUpdate = res;
+                    if (isNew || _scheduledAutoUpdateLocal == DateTime.MaxValue)
+                    {
+                        DateTime now = DateTime.Now;
+                        DateTime today23 = new DateTime(now.Year, now.Month, now.Day, 23, 0, 0);
+                        _scheduledAutoUpdateLocal = now < today23 ? today23 : now.AddMinutes(10);
+                    }
                     if (_mainForm != null && _mainForm.IsHandleCreated)
                     {
                         _mainForm.SetUpdateAvailableBadge(res.latestVersion);
+                        _mainForm.ShowUpdateAlertInActiveView(res.latestVersion, _config.version, _scheduledAutoUpdateLocal.ToString("HH:mm"), false);
                     }
-                    ShowBalloon("Actualizando " + _config.suiteName, "Descargando e instalando v" + res.latestVersion + "...", ToolTipIcon.Info);
-                    ApplyUpdateNow();
+                    ShowBalloon("Nueva versión v" + res.latestVersion, "Disponible para actualizar ahora o automáticamente a las " + _scheduledAutoUpdateLocal.ToString("HH:mm") + " hs.", ToolTipIcon.Info);
                 }
             }
             catch { }
+        }
+
+        private static void CheckScheduledUpdate23()
+        {
+            try
+            {
+                if (_autoUpdater == null || _autoUpdateApplying) return;
+                if (_detectedUpdate == null || !_detectedUpdate.updateAvailable) return;
+                if (DateTime.Now >= _scheduledAutoUpdateLocal)
+                {
+                    _autoUpdateApplying = true;
+                    if (_mainForm != null && _mainForm.IsHandleCreated)
+                    {
+                        _mainForm.SetUpdatingNowBadge(_detectedUpdate.latestVersion);
+                    }
+                    ShowBalloon("Actualización automática", "Instalando v" + _detectedUpdate.latestVersion + "...", ToolTipIcon.Info);
+                    ApplyUpdateNow();
+                }
+            }
+            catch
+            {
+                _autoUpdateApplying = false;
+            }
         }
 
         private static void CheckUpdatesInteractive(bool showUpToDateDialog)
@@ -144,25 +180,24 @@ namespace PanelAdministrativoUnificado
                 var res = _autoUpdater.CheckForUpdates();
                 if (res != null && res.updateAvailable)
                 {
+                    _detectedUpdate = res;
+                    if (_scheduledAutoUpdateLocal == DateTime.MaxValue)
+                    {
+                        DateTime now = DateTime.Now;
+                        DateTime today23 = new DateTime(now.Year, now.Month, now.Day, 23, 0, 0);
+                        _scheduledAutoUpdateLocal = now < today23 ? today23 : now.AddMinutes(10);
+                    }
                     if (_mainForm != null && _mainForm.IsHandleCreated)
                     {
                         _mainForm.SetUpdateAvailableBadge(res.latestVersion);
+                        _mainForm.ShowUpdateAlertInActiveView(res.latestVersion, _config.version, _scheduledAutoUpdateLocal.ToString("HH:mm"), true);
                     }
-                    ShowBalloon("Actualizando " + _config.suiteName, "Descargando e instalando v" + res.latestVersion + "...", ToolTipIcon.Info);
-                    ApplyUpdateNow();
                     return;
                 }
                 if (showUpToDateDialog && _mainForm != null && _mainForm.IsHandleCreated)
                 {
-                    _mainForm.BeginInvoke((Action)(() =>
-                    {
-                        MessageBox.Show(
-                            _mainForm,
-                            res != null ? res.message : "No se pudo verificar actualizaciones.",
-                            "Actualizaciones",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information);
-                    }));
+                    string msg = res != null ? res.message : "No se pudo verificar actualizaciones.";
+                    _mainForm.ShowSystemAlertInActiveView("Actualizaciones", msg, "info");
                 }
             });
         }
@@ -170,6 +205,11 @@ namespace PanelAdministrativoUnificado
         private static string ApplyUpdateNow()
         {
             if (_autoUpdater == null) return "Actualizador no disponible";
+            _autoUpdateApplying = true;
+            if (_mainForm != null && _mainForm.IsHandleCreated && _detectedUpdate != null)
+            {
+                _mainForm.SetUpdatingNowBadge(_detectedUpdate.latestVersion);
+            }
             return _autoUpdater.DownloadAndInstallUpdate(() =>
             {
                 try
@@ -321,10 +361,27 @@ namespace PanelAdministrativoUnificado
                 () => _mayoristasService != null ? _mayoristasService.RunBackup(true) : "Módulo no habilitado",
                 () => { if (_mayoristasService != null) _mayoristasService.OpenBackupFolder(); },
                 () => _autoUpdater != null ? _autoUpdater.CheckForUpdates() : null,
+                () => BuildUpdateStatusPayload(),
                 () => ApplyUpdateNow(),
                 (user) => { if (_mainForm != null) _mainForm.ApplyUserPermissions(user); }
             );
             _hubServer.Start();
+        }
+
+        private static object BuildUpdateStatusPayload()
+        {
+            var upd = _detectedUpdate ?? (_autoUpdater != null ? _autoUpdater.LastResult : null);
+            return new
+            {
+                ok = true,
+                updateAvailable = upd != null && upd.updateAvailable,
+                currentVersion = _config.version,
+                latestVersion = upd != null && !string.IsNullOrEmpty(upd.latestVersion) ? upd.latestVersion : _config.version,
+                releaseNotes = upd != null ? (upd.releaseNotes ?? "") : "",
+                scheduledAt = _scheduledAutoUpdateLocal < DateTime.MaxValue ? _scheduledAutoUpdateLocal.ToString("HH:mm") : "23:00",
+                isUpdating = _autoUpdateApplying,
+                message = upd != null ? (upd.message ?? "") : ("El sistema está actualizado (v" + _config.version + ").")
+            };
         }
 
         private static object BuildSuiteInfoPayload()
@@ -341,13 +398,14 @@ namespace PanelAdministrativoUnificado
                 companyName = _config.companyName,
                 version = _config.version,
                 modules = enabledModules,
-                update = _autoUpdater != null ? _autoUpdater.LastResult : null
+                update = BuildUpdateStatusPayload()
             };
         }
 
         private static void StopAllServices()
         {
             try { if (_updateTimer != null) { _updateTimer.Dispose(); _updateTimer = null; } } catch { }
+            try { if (_scheduleUpdateTimer != null) { _scheduleUpdateTimer.Dispose(); _scheduleUpdateTimer = null; } } catch { }
             try { if (_hubServer != null) _hubServer.Stop(); } catch { }
             try { if (_interpasesService != null) _interpasesService.Stop(); } catch { }
             try { if (_mayoristasService != null) _mayoristasService.Stop(); } catch { }

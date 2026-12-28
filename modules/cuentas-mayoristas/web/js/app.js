@@ -238,7 +238,8 @@ window.App = {
   },
 
   async logout() {
-    if (!confirm("¿Cerrar sesión en esta PC?")) return;
+    const ok = window.SuiteDialog ? await window.SuiteDialog.confirm("¿Cerrar sesión en esta PC?", { title: "Cerrar sesión" }) : confirm("¿Cerrar sesión en esta PC?");
+    if (!ok) return;
     await window.Api.signOut();
     if (this.alertInterval) clearInterval(this.alertInterval);
     if (this.syncInterval) clearInterval(this.syncInterval);
@@ -544,7 +545,8 @@ window.App = {
   },
 
   async removeTeamMember(id, email) {
-    if (!confirm(`¿Quitar acceso compartido a ${email}? (No borra ningún dato cargado)`)) return;
+    const ok = window.SuiteDialog ? await window.SuiteDialog.confirm(`¿Quitar acceso compartido a ${email}? (No borra ningún dato cargado)`, { title: "Quitar acceso", type: "danger" }) : confirm(`¿Quitar acceso compartido a ${email}? (No borra ningún dato cargado)`);
+    if (!ok) return;
     try {
       await window.Api.removeMiembroEquipo(id);
       window.Utils.toast("Acceso revocado.", "info");

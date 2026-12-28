@@ -352,6 +352,26 @@
       };
     },
 
+    formatCajeroMovTag(m) {
+      if (!m || typeof m !== 'object') return '';
+      const tit = String(m.cajaTitular || '').trim();
+      const act = String(m.realizadoPor || m.cajero || '').trim();
+      if (m.operadoPorOtroCajero || (tit && act && tit.toLowerCase() !== act.toLowerCase())) {
+        return `Caja de ${tit} · Realizado por ${act}`;
+      }
+      return '';
+    },
+
+    formatCajeroCierreTag(c) {
+      if (!c) return '';
+      const tit = String(c.cajeroTitular || c.cajero || '').trim();
+      const cer = String(c.cerradoPor || '').trim();
+      if (c.operadoPorOtroCajero || (tit && cer && tit.toLowerCase() !== cer.toLowerCase())) {
+        return `Caja de ${tit} · Cerrado por ${cer}`;
+      }
+      return tit || cer || '';
+    },
+
     renderArqueoBadge(c) {
       const est = c.estadoArqueo || 'PENDIENTE_REVISION';
       if (est !== 'ARQUEADA') {
@@ -554,7 +574,8 @@
                         <div class="text-[11px] text-slate-500">${this.esc(c.cajaNumero || 'Caja 01')}</div>
                       </td>
                       <td class="px-3 py-2.5">
-                        <div class="font-medium text-slate-800">${this.esc(c.cajero)}</div>
+                        <div class="font-medium text-slate-800">${this.esc(c.cajeroTitular || c.cajero)}</div>
+                        ${(c.operadoPorOtroCajero || (c.cerradoPor && (c.cajeroTitular || c.cajero) && String(c.cerradoPor).toLowerCase() !== String(c.cajeroTitular || c.cajero).toLowerCase())) ? `<div class="text-[10.5px] font-semibold text-amber-800">Cerrado por ${this.esc(c.cerradoPor)}</div>` : ''}
                         <div class="text-[11px] text-slate-500 tabular-nums">${this.esc(c.fechaCierre)} · ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
                       </td>
                       <td class="px-3 py-2.5">
@@ -666,7 +687,10 @@
                 <span>Egresos y personal (${st.egresosList.length})</span><span class="tabular-nums text-rose-700">${this.fmtMoney(st.totEgresos)}</span>
               </div>
               <div class="divide-y divide-slate-100 max-h-40 overflow-y-auto">
-                ${st.egresosList.map(e => `<div class="px-3.5 py-2 flex justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(e.hora)}</span> <b class="text-slate-800">${this.esc(e.concepto)}</b></div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${this.fmtMoney(e.monto)}</span></div>`).join('') || `<div class="p-4 text-center text-slate-400">Sin egresos</div>`}
+                ${st.egresosList.map(e => {
+                  const tagOtro = this.formatCajeroMovTag(e);
+                  return `<div class="px-3.5 py-2 flex justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(e.hora)}</span> <b class="text-slate-800">${this.esc(e.concepto)}</b>${tagOtro ? `<div class="text-[10px] font-semibold text-amber-800">${this.esc(tagOtro)}</div>` : ''}</div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${this.fmtMoney(e.monto)}</span></div>`;
+                }).join('') || `<div class="p-4 text-center text-slate-400">Sin egresos</div>`}
               </div>
             </div>
             <div class="border border-slate-200 rounded-xl overflow-hidden">
@@ -674,7 +698,10 @@
                 <span>Retiros a Tesorería (${st.retirosList.length})</span><span class="tabular-nums">${this.fmtMoney(st.totRetiros)}</span>
               </div>
               <div class="divide-y divide-slate-100 max-h-40 overflow-y-auto">
-                ${st.retirosList.map(r => `<div class="px-3.5 py-2 flex justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(r.hora)}</span> <b>Sobre #${r.numero}</b> · ${this.esc(r.concepto)} ${this.formatRetiroEstadoBadge(r)}</div><span class="font-semibold tabular-nums shrink-0">${this.fmtMoney(r.monto)}</span></div>`).join('') || `<div class="p-4 text-center text-slate-400">Sin retiros</div>`}
+                ${st.retirosList.map(r => {
+                  const tagOtro = this.formatCajeroMovTag(r);
+                  return `<div class="px-3.5 py-2 flex justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(r.hora)}</span> <b>Sobre #${r.numero}</b> · ${this.esc(r.concepto)} ${this.formatRetiroEstadoBadge(r)}${tagOtro ? `<div class="text-[10px] font-semibold text-amber-800">${this.esc(tagOtro)}</div>` : ''}</div><span class="font-semibold tabular-nums shrink-0">${this.fmtMoney(r.monto)}</span></div>`;
+                }).join('') || `<div class="p-4 text-center text-slate-400">Sin retiros</div>`}
               </div>
             </div>
           </div>
@@ -749,8 +776,8 @@
         <div class="space-y-4 text-xs">
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div class="font-bold text-sm text-slate-900">${this.esc(c.sucursalNombre)} · ${this.esc(c.cajaNumero || 'Caja 01')} — Cajero: <span class="text-blue-700">${this.esc(c.cajero)}</span></div>
-              <div class="text-[11px] text-slate-500 tabular-nums">Fecha: ${this.esc(c.fechaCierre)} · Horario: ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)}</div>
+              <div class="font-bold text-sm text-slate-900">${this.esc(c.sucursalNombre)} · ${this.esc(c.cajaNumero || 'Caja 01')} — <span class="text-blue-700">${this.esc(this.formatCajeroCierreTag(c))}</span></div>
+              <div class="text-[11px] text-slate-500 tabular-nums">Fecha: ${this.esc(c.fechaCierre)} · Horario: ${this.esc(c.horaApertura || '--')} a ${this.esc(c.horaCierre)} · Sobre efvo.: <b>${this.fmtMoney(c.efectivoRendidoSobre != null ? c.efectivoRendidoSobre : Math.max(0, (Number(c.efectivoContado)||0) - (Number(c.saldoDejadoEnCaja)||0)))}</b> · Fondo dejado: <b>${this.fmtMoney(c.saldoDejadoEnCaja || 0)}</b></div>
               ${c.observaciones ? `<div class="text-[11px] text-amber-800 font-medium mt-0.5">Nota del cajero: "${this.esc(c.observaciones)}"</div>` : ''}
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -780,18 +807,22 @@
               <div class="border border-slate-200 rounded-xl overflow-hidden">
                 <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex justify-between font-bold text-slate-800"><span>Retiros a Tesorería (${det.retiros.length})</span><span class="tabular-nums">${this.fmtMoney(c.totalRetiros)}</span></div>
                 <div class="divide-y divide-slate-100 max-h-32 overflow-y-auto bg-white">
-                  ${det.retiros.map(r => typeof r === 'string'
-                    ? `<div class="px-3 py-1.5 text-[11px]">${this.esc(r)}</div>`
-                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(r.hora || '')}</span> <b class="ml-1">${r.numero ? 'Sobre #' + r.numero : 'Retiro'}</b> ${this.esc(r.concepto || '')} ${this.formatRetiroEstadoBadge(r)}</div><span class="font-semibold tabular-nums shrink-0">${this.fmtMoney(r.monto)}</span></div>`).join('') || `<div class="p-3 text-center text-slate-400">Sin retiros</div>`}
+                  ${det.retiros.map(r => {
+                    if (typeof r === 'string') return `<div class="px-3 py-1.5 text-[11px]">${this.esc(r)}</div>`;
+                    const tagOtro = this.formatCajeroMovTag(r);
+                    return `<div class="px-3 py-1.5 flex items-center justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(r.hora || '')}</span> <b class="ml-1">${r.numero ? 'Sobre #' + r.numero : 'Retiro'}</b> ${this.esc(r.concepto || '')} ${this.formatRetiroEstadoBadge(r)}${tagOtro ? `<div class="text-[10px] font-semibold text-amber-800">${this.esc(tagOtro)}</div>` : ''}</div><span class="font-semibold tabular-nums shrink-0">${this.fmtMoney(r.monto)}</span></div>`;
+                  }).join('') || `<div class="p-3 text-center text-slate-400">Sin retiros</div>`}
                 </div>
               </div>
 
               <div class="border border-slate-200 rounded-xl overflow-hidden">
                 <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex justify-between font-bold text-slate-800"><span>Gastos y personal (${det.egresos.length})</span><span class="tabular-nums text-rose-700">${this.fmtMoney(c.totalEgresos)}</span></div>
                 <div class="divide-y divide-slate-100 max-h-32 overflow-y-auto bg-white">
-                  ${det.egresos.map(e => typeof e === 'string'
-                    ? `<div class="px-3 py-1.5 text-[11px]">${this.esc(e)}</div>`
-                    : `<div class="px-3 py-1.5 flex items-center justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(e.hora || '')}</span> <b class="ml-1">${this.esc(e.concepto || '')}</b></div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${this.fmtMoney(e.monto)}</span></div>`).join('') || `<div class="p-3 text-center text-slate-400">Sin egresos</div>`}
+                  ${det.egresos.map(e => {
+                    if (typeof e === 'string') return `<div class="px-3 py-1.5 text-[11px]">${this.esc(e)}</div>`;
+                    const tagOtro = this.formatCajeroMovTag(e);
+                    return `<div class="px-3 py-1.5 flex items-center justify-between gap-2"><div><span class="text-slate-400 tabular-nums">${this.esc(e.hora || '')}</span> <b class="ml-1">${this.esc(e.concepto || '')}</b>${tagOtro ? `<div class="text-[10px] font-semibold text-amber-800">${this.esc(tagOtro)}</div>` : ''}</div><span class="font-semibold text-rose-700 tabular-nums shrink-0">${this.fmtMoney(e.monto)}</span></div>`;
+                  }).join('') || `<div class="p-3 text-center text-slate-400">Sin egresos</div>`}
                 </div>
               </div>
 
@@ -1038,9 +1069,11 @@
         {
           title: '1. RENDICIÓN Y ARQUEO',
           lines: [
-            `Fondo Inicial:       ${this.fmtMoney(c.fondoInicial)}`,
+            `Fondo Fijo Inicial:  ${this.fmtMoney(c.fondoInicial)} (no cuenta como ingreso)`,
+            `Efvo. Sobre Cierre:  ${this.fmtMoney(c.efectivoRendidoSobre != null ? c.efectivoRendidoSobre : Math.max(0, (Number(c.efectivoContado)||0) - (Number(c.saldoDejadoEnCaja)||0)))}`,
+            `Fondo Dejado Caja:   ${this.fmtMoney(c.saldoDejadoEnCaja || 0)}`,
             `Efectivo Esperado:   ${this.fmtMoney(c.efectivoEsperado)}`,
-            `Efectivo Arqueado:   ${this.fmtMoney(c.efectivoContado)} (Dif: ${this.fmtMoney(c.diferenciaEfectivo)})`,
+            `Total Físico Cajón:  ${this.fmtMoney(c.efectivoContado)} (Dif: ${this.fmtMoney(c.diferenciaEfectivo)})`,
             `Tarjetas Esperadas:  ${this.fmtMoney(c.tarjetaEsperada)}`,
             `Tarjetas Arqueadas:  ${this.fmtMoney(c.tarjetaContada || 0)} (Dif: ${this.fmtMoney(c.diferenciaTarjeta)})`
           ]
@@ -1083,7 +1116,7 @@
         banner: `PLANILLA DE CIERRE Y ARQUEO #${c.numero}`,
         metaLines: [
           `SUCURSAL: ${c.sucursalNombre} (${c.cajaNumero || 'Caja 01'})`,
-          `CAJERO: ${c.cajero || ''}   FECHA: ${c.fechaCierre} (${c.horaApertura || '--'} a ${c.horaCierre})`,
+          `CAJERO: ${this.formatCajeroCierreTag(c)}   FECHA: ${c.fechaCierre} (${c.horaApertura || '--'} a ${c.horaCierre})`,
           `ESTADO: ${resTxt}`
         ],
         sections,
@@ -1117,7 +1150,7 @@
               <img src="logo-crop.png" alt="Logo" style="height:44px; max-width:140px; width:auto; object-fit:contain; flex-shrink:0; display:block;" />
               <div style="min-width:0;">
                 <div class="text-sm font-bold uppercase tracking-wide">Planilla de Cierre y Arqueo de Caja #${c.numero}</div>
-                <div class="text-slate-600">${this.esc(c.sucursalNombre)} · <b>${this.esc(c.cajaNumero || 'Caja 01')}</b> · Cajero: <b>${this.esc(c.cajero)}</b></div>
+                <div class="text-slate-600">${this.esc(c.sucursalNombre)} · <b>${this.esc(c.cajaNumero || 'Caja 01')}</b> · <b>${this.esc(this.formatCajeroCierreTag(c))}</b></div>
               </div>
             </div>
             <div class="text-right tabular-nums" style="white-space:nowrap; flex-shrink:0;">
@@ -1144,7 +1177,8 @@
             <div class="border border-slate-300 rounded-lg p-2.5 space-y-1 flex flex-col justify-between">
               <div class="space-y-1">
                 <div class="font-bold uppercase text-slate-700 border-b border-slate-200 pb-0.5 text-[10px]">2. Conciliación y Arqueo Final</div>
-                <div class="flex justify-between text-slate-500"><span>Declarado cajero (Efvo / Tarj):</span><span class="tabular-nums">${this.fmtMoney(efDecl)} / ${this.fmtMoney(taDecl)}</span></div>
+                <div class="flex justify-between text-slate-500"><span>Declarado cajero (Efvo Físico / Tarj):</span><span class="tabular-nums">${this.fmtMoney(efDecl)} / ${this.fmtMoney(taDecl)}</span></div>
+                <div class="flex justify-between"><span>Efectivo entregado en sobre / Fondo dejado:</span><b class="tabular-nums">${this.fmtMoney(c.efectivoRendidoSobre != null ? c.efectivoRendidoSobre : Math.max(0, (Number(c.efectivoContado)||0) - (Number(c.saldoDejadoEnCaja)||0)))} / ${this.fmtMoney(c.saldoDejadoEnCaja || 0)}</b></div>
                 <div class="flex justify-between"><span>Efectivo esperado vs. arqueado:</span><b class="tabular-nums">${this.fmtMoney(c.efectivoEsperado)} → ${this.fmtMoney(c.efectivoContado)}</b></div>
                 <div class="flex justify-between"><span>Diferencia efectivo:</span><b class="tabular-nums ${Number(c.diferenciaEfectivo) < -0.01 ? 'text-rose-700' : ''}">${this.fmtMoney(c.diferenciaEfectivo)}</b></div>
                 <div class="flex justify-between"><span>Tarjetas esperadas vs. arqueadas:</span><b class="tabular-nums">${this.fmtMoney(c.tarjetaEsperada)} → ${this.fmtMoney(c.tarjetaContada || 0)}</b></div>
@@ -1300,6 +1334,7 @@
                 <tr>
                   <th class="text-left px-4 py-2.5 font-semibold">Fecha / Hora</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Sucursal / Caja</th>
+                  <th class="text-left px-3 py-2.5 font-semibold">Cajero</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Ticket / Tipo</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Cliente</th>
                   <th class="text-left px-3 py-2.5 font-semibold">Pago</th>
@@ -1360,10 +1395,12 @@
       tb.innerHTML = all.slice(0, 300).map(v => {
         const anulada = v.estado !== 'ACTIVA';
         const isFisc = this.isFiscalSale(v);
+        const esAjena = !!(v.operadoPorOtroCajero || (v.cajaTitular && v.cajero && String(v.cajaTitular).toLowerCase() !== String(v.cajero).toLowerCase()));
         return `
           <tr class="${anulada ? 'bg-rose-50/40 text-slate-500' : 'hover:bg-slate-50'}">
             <td class="px-4 py-2.5 whitespace-nowrap tabular-nums">${this.esc(v.fecha)} <span class="text-slate-400">${this.esc(v.hora || '')}</span></td>
-            <td class="px-3 py-2.5"><div class="font-medium text-slate-800">${this.esc(v.sucursalNombre || v.sucursalId)}</div><div class="text-[11px] text-slate-400">${this.esc(v.cajaNumero || 'Caja 01')} · ${this.esc(v.cajero || '')}</div></td>
+            <td class="px-3 py-2.5"><div class="font-medium text-slate-800">${this.esc(v.sucursalNombre || v.sucursalId)}</div><div class="text-[11px] text-slate-400">${this.esc(v.cajaNumero || 'Caja 01')}</div></td>
+            <td class="px-3 py-2.5"><div class="font-semibold text-slate-800">${this.esc(v.cajero || '-')}</div>${esAjena ? `<div class="text-[10px] font-semibold text-amber-800">En caja de ${this.esc(v.cajaTitular)}</div>` : ''}</td>
             <td class="px-3 py-2.5 font-semibold whitespace-nowrap">
               ${this.esc(v.numero)}
               <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${isFisc ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${isFisc ? this.esc(String(v.tipoComprobante || '').replace('_', ' ')) : 'Presupuesto'}</span>
@@ -1376,7 +1413,7 @@
             <td class="px-3 py-2.5 text-right font-bold tabular-nums ${anulada ? 'line-through text-rose-700' : 'text-slate-900'}">${this.fmtMoney(v.total)}</td>
             <td class="px-4 py-2.5 text-right"><button onclick="CajasApp.openSaleDetailModal('${this.esc(v.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Ver</button></td>
           </tr>`;
-      }).join('') || `<tr><td colspan="8" class="p-8 text-center text-slate-400">Sin ventas registradas para este día y filtros.</td></tr>`;
+      }).join('') || `<tr><td colspan="9" class="p-8 text-center text-slate-400">Sin ventas registradas para este día y filtros.</td></tr>`;
     },
 
     openSaleDetailModal(ventaId) {
@@ -2587,7 +2624,7 @@
     },
 
     async deleteRazonSocial(rsId) {
-      if (!confirm('¿Eliminar esta razón social fiscal? Sus sucursales quedarán sin asignar (bloqueadas para facturar).')) return;
+      if (!(await window.SuiteDialog.confirm('¿Eliminar esta razón social fiscal? Sus sucursales quedarán sin asignar (bloqueadas para facturar).', { title: 'Eliminar razón social', type: 'danger' }))) return;
       await this.api('/api/arca/razon-social/eliminar', { id: rsId });
       await this.reload();
       this.render();

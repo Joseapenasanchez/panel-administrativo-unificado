@@ -386,11 +386,75 @@ namespace PanelAdministrativoUnificado
                 return;
             }
             _updateBtn.Size = new Size(146, 26);
-            _updateBtn.Text = "Actualizando v" + latestVersion;
+            _updateBtn.Text = "Actualizar v" + latestVersion;
             _updateBtn.BackColor = Color.FromArgb(37, 99, 235);
             _updateBtn.ForeColor = Color.White;
             _updateBtn.FlatAppearance.BorderColor = Color.FromArgb(37, 99, 235);
             PositionTopBarControls();
+        }
+
+        public void SetUpdatingNowBadge(string latestVersion)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)(() => SetUpdatingNowBadge(latestVersion)));
+                return;
+            }
+            _updateBtn.Size = new Size(154, 26);
+            _updateBtn.Text = "Instalando v" + latestVersion + "...";
+            _updateBtn.BackColor = Color.FromArgb(16, 185, 129);
+            _updateBtn.ForeColor = Color.White;
+            _updateBtn.FlatAppearance.BorderColor = Color.FromArgb(16, 185, 129);
+            PositionTopBarControls();
+        }
+
+        private static string JsEscape(string s)
+        {
+            return (s ?? "").Replace("\\", "\\\\").Replace("'", "\\'").Replace("\r", "").Replace("\n", "\\n");
+        }
+
+        public void ShowUpdateAlertInActiveView(string latestVersion, string currentVersion, string scheduledAt, bool forceOpen)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)(() => ShowUpdateAlertInActiveView(latestVersion, currentVersion, scheduledAt, forceOpen)));
+                return;
+            }
+            try
+            {
+                WebView2 wv;
+                if (_views.TryGetValue(_activeModuleId, out wv) && wv.CoreWebView2 != null)
+                {
+                    string js = string.Format(
+                        "window.SuiteUpdater && window.SuiteUpdater.showPrompt({{latestVersion:'{0}',currentVersion:'{1}',scheduledAt:'{2}'}}, {3});",
+                        JsEscape(latestVersion), JsEscape(currentVersion), JsEscape(scheduledAt), forceOpen ? "true" : "false");
+                    wv.CoreWebView2.ExecuteScriptAsync(js);
+                }
+            }
+            catch { }
+        }
+
+        public void ShowSystemAlertInActiveView(string title, string message, string type)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)(() => ShowSystemAlertInActiveView(title, message, type)));
+                return;
+            }
+            try
+            {
+                WebView2 wv;
+                if (_views.TryGetValue(_activeModuleId, out wv) && wv.CoreWebView2 != null)
+                {
+                    string js = string.Format(
+                        "window.SuiteDialog ? window.SuiteDialog.alert('{0}', {{title:'{1}', type:'{2}'}}) : null;",
+                        JsEscape(message), JsEscape(title), JsEscape(type));
+                    wv.CoreWebView2.ExecuteScriptAsync(js);
+                }
+            }
+            catch { }
         }
 
         private Button CreateFooterButton(string text, string iconKey, int top, bool isDanger)

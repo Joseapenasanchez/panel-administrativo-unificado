@@ -889,7 +889,7 @@
     }
 
     async function deleteArcaEntry(id) {
-      if (!confirm('¿Eliminar este registro de kilos ARCA?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Eliminar este registro de kilos ARCA?', { title: 'Eliminar registro ARCA', type: 'danger' }))) return;
       const entry = arcaEntries.find(x => x.id === id);
       arcaEntries = arcaEntries.filter(x => x.id !== id);
       try {
@@ -1168,7 +1168,7 @@
     }
 
     async function anularSalida(id) {
-      if (!confirm('¿Anular este parte diario de salida?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Anular este parte diario de salida?', { title: 'Anular parte diario', type: 'danger' }))) return;
       await sb.from('frigo_salidas_diarias').update({ estado: 'anulada' }).eq('id', id);
       if (window.SuiteAudit) window.SuiteAudit.log('Control Frigorífico', 'ANULACIÓN', `Parte salida ${id.slice(0, 8)}`, 'Anulación de parte diario de salida');
       await loadAll();

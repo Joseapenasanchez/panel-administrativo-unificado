@@ -18,6 +18,8 @@ namespace SistemaVentasPos
         private readonly string _webRoot;
         private readonly SharedLocalDatabase _db;
         private readonly Action _onAllowExit;
+        private readonly Func<Dictionary<string, object>> _onGetUpdateStatus;
+        private readonly Func<Dictionary<string, object>> _onApplyUpdate;
         private readonly JavaScriptSerializer _json;
         private TcpListener _listener;
         private volatile bool _running = false;
@@ -29,12 +31,15 @@ namespace SistemaVentasPos
         public string BaseUrl { get { return "http://127.0.0.1:" + _port + "/"; } }
         public UnifiedCloudSync CloudSync { get { return _cloudSync; } }
 
-        public SharedApiHttpServer(int port, string webRoot, SharedLocalDatabase db, Action onAllowExit = null, bool enableCloudSync = true)
+        public SharedApiHttpServer(int port, string webRoot, SharedLocalDatabase db, Action onAllowExit = null, bool enableCloudSync = true,
+            Func<Dictionary<string, object>> onGetUpdateStatus = null, Func<Dictionary<string, object>> onApplyUpdate = null)
         {
             _port = port;
             _webRoot = Path.GetFullPath(webRoot);
             _db = db;
             _onAllowExit = onAllowExit;
+            _onGetUpdateStatus = onGetUpdateStatus;
+            _onApplyUpdate = onApplyUpdate;
             _enableCloudSync = enableCloudSync;
             _cloudSync = enableCloudSync ? new UnifiedCloudSync(db) : null;
             _json = new JavaScriptSerializer { MaxJsonLength = 80 * 1024 * 1024, RecursionLimit = 100 };
@@ -266,7 +271,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "3.5.0";
+            return "3.6.0";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
@@ -357,6 +362,17 @@ namespace SistemaVentasPos
                 if (path == "/api/auth/verify-supervisor") return ApiVerifySupervisor(body);
                 if (path == "/api/auditoria/evento") return ApiLogAuditEvent(body);
                 if (path == "/api/host/allow-exit") return ApiAllowHostExit(body);
+
+                if (path == "/api/update/status")
+                {
+                    if (_onGetUpdateStatus != null) return _onGetUpdateStatus();
+                    return new Dictionary<string, object> { { "ok", true }, { "updateAvailable", false }, { "currentVersion", ReadInstalledAppVersion() } };
+                }
+                if (path == "/api/update/apply")
+                {
+                    if (_onApplyUpdate != null) return _onApplyUpdate();
+                    return ErrorResp("Actualizador no disponible en este entorno.");
+                }
 
                 if (path == "/api/caja/abrir") return ApiAbrirCaja(body);
                 if (path == "/api/caja/estado") return ApiEstadoCaja(body);
@@ -975,7 +991,11 @@ namespace SistemaVentasPos
 
                 string today = DateTime.Now.ToString("yyyy-MM-dd");
                 string hora = DateTime.Now.ToString("HH:mm");
-                string cajero = SharedLocalDatabase.Str(body, "cajero", "Cajero");
+                string cajaTitular = SharedLocalDatabase.Str(cajaActiva, "cajeroNombre", "").Trim();
+                string cajero = SharedLocalDatabase.Str(body, "cajero", string.IsNullOrEmpty(cajaTitular) ? "Cajero" : cajaTitular).Trim();
+                bool otroCajero = !string.IsNullOrEmpty(cajaTitular)
+                    && !string.Equals(UnifiedCloudSync.NormalizeKey(cajero), UnifiedCloudSync.NormalizeKey(cajaTitular), StringComparison.OrdinalIgnoreCase);
+                string registroCajero = otroCajero ? ("Caja de " + cajaTitular + " · Realizado por " + cajero) : cajero;
                 string concepto = SharedLocalDatabase.Str(body, "concepto", "");
                 string responsable = SharedLocalDatabase.Str(body, "responsable", cajero);
 
@@ -988,9 +1008,19 @@ namespace SistemaVentasPos
                 mov["hora"] = hora;
                 mov["tipo"] = tipo;
                 mov["cajero"] = cajero;
+                mov["realizadoPor"] = cajero;
+                mov["cajaTitular"] = string.IsNullOrEmpty(cajaTitular) ? cajero : cajaTitular;
+                mov["operadoPorOtroCajero"] = otroCajero;
+                mov["registroCajero"] = registroCajero;
                 mov["responsable"] = responsable;
                 mov["concepto"] = concepto;
                 mov["monto"] = monto;
+
+                if (otroCajero)
+                {
+                    SharedLocalDatabase.AddAudit(db, cajero, "MOVIMIENTO_EN_CAJA_AJENA", "POS Caja",
+                        string.Format("{0} · {1} ($ {2:N2}) · {3}", sucNom, tipo, monto, registroCajero), null);
+                }
 
                 if (tipo == "INGRESO_CAJA")
                 {
@@ -1028,7 +1058,10 @@ namespace SistemaVentasPos
                     tp["sucursalId"] = sucId;
                     tp["sucursalNombre"] = sucNom;
                     tp["cajaNumero"] = cajaNumero;
-                    tp["cajero"] = cajero;
+                    tp["cajero"] = otroCajero ? registroCajero : cajero;
+                    tp["realizadoPor"] = cajero;
+                    tp["cajaTitular"] = string.IsNullOrEmpty(cajaTitular) ? cajero : cajaTitular;
+                    tp["operadoPorOtroCajero"] = otroCajero;
                     tp["fecha"] = today;
                     tp["hora"] = hora;
                     tp["montoDeclarado"] = monto;
@@ -1050,7 +1083,7 @@ namespace SistemaVentasPos
                         { "fecha", today }, { "hora", hora }, { "monto", monto },
                         { "motivo", "Retiro de Caja Sobre #" + nro + (string.IsNullOrWhiteSpace(concepto) ? "" : " — " + concepto) },
                         { "sucursalId", sucId }, { "sucursalNombre", sucNom }, { "cajaNumero", cajaNumero },
-                        { "cajero", cajero }, { "responsable", responsable }
+                        { "cajero", otroCajero ? registroCajero : cajero }, { "responsable", responsable }
                     };
                 }
                 else if (tipo == "ADELANTO_EMPLEADO" || tipo == "MERCADERIA_EMPLEADO")
@@ -1208,7 +1241,11 @@ namespace SistemaVentasPos
 
                 double fondoIni = SharedLocalDatabase.Num(caja, "fondoInicial");
                 double efvoSist = SharedLocalDatabase.Num(body, "efectivoEsperado");
-                double efvoRend = SharedLocalDatabase.Num(body, "efectivoContado");
+                double saldoDejado = body.ContainsKey("saldoDejadoEnCaja") ? SharedLocalDatabase.Num(body, "saldoDejadoEnCaja") : 0.0;
+                bool hasSobre = body.ContainsKey("efectivoRendidoSobre") && body["efectivoRendidoSobre"] != null;
+                double efvoSobre = hasSobre ? SharedLocalDatabase.Num(body, "efectivoRendidoSobre") : Math.Round(Math.Max(0, SharedLocalDatabase.Num(body, "efectivoContado") - saldoDejado), 2);
+                double efvoRend = hasSobre ? Math.Round(efvoSobre + saldoDejado, 2) : SharedLocalDatabase.Num(body, "efectivoContado");
+                double efvoEsperadoSobre = Math.Round(efvoSist - fondoIni, 2);
                 double difEfvo = Math.Round(efvoRend - efvoSist, 2);
 
                 double tarjSist = SharedLocalDatabase.Num(body, "tarjetaEsperada");
@@ -1227,25 +1264,36 @@ namespace SistemaVentasPos
                 double totEgresos = SharedLocalDatabase.Num(body, "totalEgresos");
                 double egrEfvo = SharedLocalDatabase.Num(body, "egresosEfectivo");
                 double totIngresosCaja = SharedLocalDatabase.Num(body, "totalIngresosCaja");
-                double saldoDejado = body.ContainsKey("saldoDejadoEnCaja") ? SharedLocalDatabase.Num(body, "saldoDejadoEnCaja") : 0.0;
 
-                // Prohibido cerrar la caja en cero sin movimientos ni rendición
-                if (totMostrador <= 0.009 && totRetiros <= 0.009 && totEgresos <= 0.009 && totIngresosCaja <= 0.009
-                    && efvoRend <= 0.009 && tarjRend <= 0.009 && transfSist <= 0.009 && ctaCteSist <= 0.009)
+                // Prohibido cerrar la caja en cero sin movimientos ni rendición (el fondo fijo dejado por sí solo no cuenta como ingreso)
+                if (totMostrador <= 0.009 && totDelivery <= 0.009 && totRetiros <= 0.009 && totEgresos <= 0.009 && totIngresosCaja <= 0.009
+                    && efvoSobre <= 0.009 && tarjRend <= 0.009 && transfSist <= 0.009 && ctaCteSist <= 0.009)
                 {
-                    return ErrorResp("No se puede cerrar la caja en cero sin movimientos ni efectivo declarado.");
+                    return ErrorResp("No se puede cerrar la caja en cero sin ventas, movimientos ni rendición.");
                 }
                 if (saldoDejado < -0.009)
-                    return ErrorResp("El saldo dejado en caja no puede ser negativo.");
-                if (saldoDejado > efvoRend + 0.01)
-                    return ErrorResp(string.Format("El saldo dejado en caja ($ {0:N2}) no puede superar el efectivo contado ($ {1:N2}).", saldoDejado, efvoRend));
+                    return ErrorResp("El fondo / saldo dejado en caja no puede ser negativo.");
+                if (efvoSobre < -0.009)
+                    return ErrorResp("El efectivo a rendir no puede ser negativo.");
+                if (!hasSobre && saldoDejado > efvoRend + 0.01)
+                    return ErrorResp(string.Format("El saldo dejado en caja ($ {0:N2}) no puede superar el efectivo físico contado ($ {1:N2}).", saldoDejado, efvoRend));
 
                 double montoNetoCaja = Math.Round(totMostrador + totIngresosCaja - ctaCteSist - egrEfvo - totRetiros, 2);
 
-                // Balance Global contra Ventas (descontando ingresos de caja externos que no son ventas):
+                // Balance Global contra Ventas (el fondo inicial/dejado NO suma como ingreso; efvoRend - fondoIni = efectivo neto generado en el turno):
                 double totalJustificado = Math.Round(
                     (efvoRend - fondoIni - cobrosCtaEfvo - totIngresosCaja) + tarjRend + transfSist + ctaCteSist + totRetiros + egrEfvo, 2);
                 double difGlobal = Math.Round(totalJustificado - totMostrador, 2);
+
+                string cajaTitularCierre = SharedLocalDatabase.Str(caja, "cajeroNombre", "").Trim();
+                string cerradoPorCierre = SharedLocalDatabase.Str(body, "cajero", cajaTitularCierre).Trim();
+                if (string.IsNullOrEmpty(cajaTitularCierre)) cajaTitularCierre = cerradoPorCierre;
+                bool cierrePorOtro = !string.IsNullOrEmpty(cajaTitularCierre)
+                    && !string.IsNullOrEmpty(cerradoPorCierre)
+                    && !string.Equals(UnifiedCloudSync.NormalizeKey(cajaTitularCierre), UnifiedCloudSync.NormalizeKey(cerradoPorCierre), StringComparison.OrdinalIgnoreCase);
+                string registroCajeroCierre = cierrePorOtro
+                    ? ("Caja de " + cajaTitularCierre + " · Cerrado por " + cerradoPorCierre)
+                    : cajaTitularCierre;
 
                 var cierre = new Dictionary<string, object>();
                 cierre["id"] = "CIE-" + nroCierre;
@@ -1255,7 +1303,11 @@ namespace SistemaVentasPos
                 cierre["cajaNumero"] = SharedLocalDatabase.Str(caja, "cajaNumero", cajaNumero);
                 cierre["sucursalId"] = sucId;
                 cierre["sucursalNombre"] = SharedLocalDatabase.Str(caja, "sucursalNombre", sucId);
-                cierre["cajero"] = SharedLocalDatabase.Str(body, "cajero", SharedLocalDatabase.Str(caja, "cajeroNombre", ""));
+                cierre["cajero"] = cajaTitularCierre;
+                cierre["cajeroTitular"] = cajaTitularCierre;
+                cierre["cerradoPor"] = cerradoPorCierre;
+                cierre["operadoPorOtroCajero"] = cierrePorOtro;
+                cierre["registroCajero"] = registroCajeroCierre;
                 cierre["fechaApertura"] = SharedLocalDatabase.Str(caja, "fechaApertura", "");
                 cierre["horaApertura"] = SharedLocalDatabase.Str(caja, "horaApertura", "");
                 cierre["fechaCierre"] = DateTime.Now.ToString("yyyy-MM-dd");
@@ -1263,7 +1315,9 @@ namespace SistemaVentasPos
                 cierre["fondoInicial"] = fondoIni;
 
                 cierre["efectivoEsperado"] = efvoSist;
+                cierre["efectivoEsperadoSobre"] = efvoEsperadoSobre;
                 cierre["efectivoContado"] = efvoRend;
+                cierre["efectivoRendidoSobre"] = efvoSobre;
                 cierre["efectivoDeclaradoCajero"] = efvoRend;
                 cierre["diferenciaEfectivo"] = difEfvo;
 
@@ -1289,7 +1343,7 @@ namespace SistemaVentasPos
                 cierre["totalVentasDelivery"] = totDelivery;
                 cierre["totalIngresosCaja"] = totIngresosCaja;
                 cierre["saldoDejadoEnCaja"] = saldoDejado;
-                cierre["efectivoRetiradoCierre"] = Math.Round(Math.Max(0, efvoRend - saldoDejado), 2);
+                cierre["efectivoRetiradoCierre"] = efvoSobre;
                 cierre["totalRetiros"] = totRetiros;
                 cierre["totalEgresos"] = totEgresos;
                 cierre["egresosEfectivo"] = egrEfvo;
@@ -1307,9 +1361,9 @@ namespace SistemaVentasPos
                 if (cajas.ContainsKey(pKey)) cajas.Remove(pKey);
                 if (cajas.ContainsKey(sucId)) cajas.Remove(sucId);
 
-                SharedLocalDatabase.AddAudit(db, SharedLocalDatabase.Str(cierre, "cajero", ""), "CIERRE_CAJA", "POS Caja",
-                    string.Format("Cierre #{0} ({1}) · Ventas: $ {2:N2} · Ingresos: $ {3:N2} · Efvo Rendido: $ {4:N2} (Deja en caja: $ {5:N2}) · DIF. CAJA: $ {6:N2}",
-                    nroCierre, cierre["sucursalNombre"], totMostrador, totIngresosCaja, efvoRend, saldoDejado, difGlobal), null);
+                SharedLocalDatabase.AddAudit(db, cerradoPorCierre, cierrePorOtro ? "CIERRE_CAJA_AJENA" : "CIERRE_CAJA", "POS Caja",
+                    string.Format("Cierre #{0} ({1} · {2}) · Ventas: $ {3:N2} · Sobre Efvo: $ {4:N2} · Fondo Dejado: $ {5:N2} · DIF. CAJA: $ {6:N2}",
+                    nroCierre, cierre["sucursalNombre"], registroCajeroCierre, totMostrador, efvoSobre, saldoDejado, difGlobal), null);
 
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;
@@ -1508,16 +1562,24 @@ namespace SistemaVentasPos
                     };
                 }
 
+                string vtaCajaTitular = SharedLocalDatabase.Str(caja, "cajeroNombre", "").Trim();
+                string vtaCajero = SharedLocalDatabase.Str(body, "cajero", string.IsNullOrEmpty(vtaCajaTitular) ? "Cajero" : vtaCajaTitular).Trim();
+                bool vtaOtroCajero = !string.IsNullOrEmpty(vtaCajaTitular)
+                    && !string.Equals(UnifiedCloudSync.NormalizeKey(vtaCajero), UnifiedCloudSync.NormalizeKey(vtaCajaTitular), StringComparison.OrdinalIgnoreCase);
+
                 var vta = new Dictionary<string, object>();
                 vta["id"] = "VTA-" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
                 vta["numero"] = numeroFormateado;
                 vta["nroCorto"] = nroCorto;
                 vta["turnoId"] = turnoId;
+                vta["cajaNumero"] = SharedLocalDatabase.Str(caja, "cajaNumero", cajaNumero);
                 vta["sucursalId"] = sucId;
                 vta["sucursalNombre"] = sucNom;
                 vta["fecha"] = DateTime.Now.ToString("yyyy-MM-dd");
                 vta["hora"] = DateTime.Now.ToString("HH:mm");
-                vta["cajero"] = SharedLocalDatabase.Str(body, "cajero", "Cajero");
+                vta["cajero"] = vtaCajero;
+                vta["cajaTitular"] = string.IsNullOrEmpty(vtaCajaTitular) ? vtaCajero : vtaCajaTitular;
+                vta["operadoPorOtroCajero"] = vtaOtroCajero;
                 vta["tipoComprobante"] = tipoComp;
                 vta["esDelivery"] = esDelivery;
                 vta["direccionEntrega"] = SharedLocalDatabase.Str(body, "direccionEntrega", cliObj != null ? SharedLocalDatabase.Str(cliObj, "direccion", "") : "");
@@ -2815,7 +2877,14 @@ namespace SistemaVentasPos
                     egr["tipo"] = "PAGO_COMPRA_LOCAL";
                     egr["categoria"] = "Compra Proveedor (" + sector + ")";
                     egr["concepto"] = "Pago Compra #" + nro + " — " + provNom + ": " + compra["detalle"];
+                    string cmpTitular = SharedLocalDatabase.Str(caja, "cajeroNombre", "").Trim();
+                    bool cmpOtro = !string.IsNullOrEmpty(cmpTitular)
+                        && !string.Equals(UnifiedCloudSync.NormalizeKey(actor), UnifiedCloudSync.NormalizeKey(cmpTitular), StringComparison.OrdinalIgnoreCase);
                     egr["cajero"] = actor;
+                    egr["realizadoPor"] = actor;
+                    egr["cajaTitular"] = string.IsNullOrEmpty(cmpTitular) ? actor : cmpTitular;
+                    egr["operadoPorOtroCajero"] = cmpOtro;
+                    egr["registroCajero"] = cmpOtro ? ("Caja de " + cmpTitular + " · Realizado por " + actor) : actor;
                     egr["responsable"] = actor;
                     egr["monto"] = monto;
                     egr["afectaEfectivo"] = true;

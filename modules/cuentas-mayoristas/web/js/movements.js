@@ -844,7 +844,10 @@ window.MovementsView = {
   },
 
   async rejectTreasury(pendId) {
-    if (!confirm("¿Rechazar este pago pendiente? No afectará el saldo del cliente.")) return;
+    const ok = window.SuiteDialog
+      ? await window.SuiteDialog.confirm("¿Rechazar este pago pendiente? No afectará el saldo del cliente.", { title: "Rechazar pago", type: "danger" })
+      : confirm("¿Rechazar este pago pendiente? No afectará el saldo del cliente.");
+    if (!ok) return;
     try {
       await window.Api.rejectTreasuryPayment(pendId, "Rechazado desde Cuentas Corrientes");
       await window.App.refreshData();

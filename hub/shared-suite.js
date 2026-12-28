@@ -1180,7 +1180,7 @@
 
       const nowIso = new Date().toISOString();
       const snapshot = {
-        version: "3.5.0",
+        version: "3.6.0",
         clave,
         fecha: dateStr,
         created_at: nowIso,
@@ -1791,6 +1791,322 @@
     },
   };
 
+  // =========================================================================
+  // DIÁLOGOS PROPIOS DEL SISTEMA (reemplaza alert / confirm / prompt nativos)
+  // =========================================================================
+  (function initSuiteDialog() {
+    let styleInjected = false;
+    function ensureStyles() {
+      if (styleInjected || !document.head) return;
+      styleInjected = true;
+      const st = document.createElement("style");
+      st.id = "suite-dialog-styles";
+      st.textContent =
+        "@keyframes suiteDlgIn{from{opacity:0;transform:scale(.95) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}" +
+        ".suite-dlg-backdrop{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.55);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;}" +
+        ".suite-dlg-card{width:100%;max-width:440px;background:#fff;border-radius:16px;border:1px solid #e2e8f0;box-shadow:0 24px 54px -12px rgba(15,23,42,.35);overflow:hidden;animation:suiteDlgIn .16s cubic-bezier(.16,1,.3,1);color:#0f172a;}" +
+        ".suite-dlg-bar{height:4px;width:100%;}" +
+        ".suite-dlg-body{padding:20px 22px 16px;display:flex;gap:14px;align-items:flex-start;}" +
+        ".suite-dlg-icon{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}" +
+        ".suite-dlg-title{font-size:15px;font-weight:700;color:#0f172a;line-height:1.3;margin:0 0 6px;}" +
+        ".suite-dlg-msg{font-size:13px;color:#475569;line-height:1.5;white-space:pre-line;word-break:break-word;margin:0;}" +
+        ".suite-dlg-input{width:100%;margin-top:12px;padding:9px 12px;border-radius:10px;border:1.5px solid #cbd5e1;font-size:13px;font-weight:600;color:#0f172a;outline:none;box-sizing:border-box;}" +
+        ".suite-dlg-input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15);}" +
+        ".suite-dlg-footer{padding:12px 20px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;}" +
+        ".suite-dlg-btn{padding:8px 16px;border-radius:10px;font-size:12.5px;font-weight:600;cursor:pointer;border:1px solid transparent;transition:all .12s;}" +
+        ".suite-dlg-btn:disabled{opacity:.6;cursor:not-allowed;}" +
+        ".suite-dlg-btn-sec{background:#fff;border-color:#cbd5e1;color:#334155;}" +
+        ".suite-dlg-btn-sec:hover{background:#f1f5f9;}" +
+        ".suite-dlg-btn-pri{background:#2563eb;color:#fff;}" +
+        ".suite-dlg-btn-pri:hover{background:#1d4ed8;}" +
+        ".suite-dlg-btn-danger{background:#e11d48;color:#fff;}" +
+        ".suite-dlg-btn-danger:hover{background:#be123c;}" +
+        ".suite-dlg-btn-emerald{background:#059669;color:#fff;}" +
+        ".suite-dlg-btn-emerald:hover{background:#047857;}" +
+        ".suite-upd-pill{position:fixed;bottom:16px;right:16px;z-index:2147482000;background:#0f172a;color:#fff;border:1px solid #334155;border-left:4px solid #2563eb;border-radius:12px;padding:10px 14px;box-shadow:0 12px 30px rgba(15,23,42,.32);display:flex;align-items:center;gap:10px;font-family:'Inter','Segoe UI',system-ui,sans-serif;font-size:12px;font-weight:600;cursor:pointer;}" +
+        ".suite-upd-pill:hover{background:#1e293b;}";
+      document.head.appendChild(st);
+    }
+
+    const THEMES = {
+      info: {
+        bar: "#2563eb",
+        iconBg: "#eff6ff",
+        iconFg: "#2563eb",
+        btnCls: "suite-dlg-btn-pri",
+        svg: '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 16v-4m0-4h.01"/></svg>',
+      },
+      success: {
+        bar: "#059669",
+        iconBg: "#ecfdf5",
+        iconFg: "#059669",
+        btnCls: "suite-dlg-btn-emerald",
+        svg: '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>',
+      },
+      warning: {
+        bar: "#d97706",
+        iconBg: "#fffbeb",
+        iconFg: "#d97706",
+        btnCls: "suite-dlg-btn-pri",
+        svg: '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>',
+      },
+      error: {
+        bar: "#e11d48",
+        iconBg: "#fff1f2",
+        iconFg: "#e11d48",
+        btnCls: "suite-dlg-btn-danger",
+        svg: '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M15 9l-6 6m0-6l6 6"/></svg>',
+      },
+      update: {
+        bar: "#2563eb",
+        iconBg: "#eff6ff",
+        iconFg: "#2563eb",
+        btnCls: "suite-dlg-btn-pri",
+        svg: '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>',
+      },
+    };
+
+    function inferType(msg, fallback) {
+      if (fallback) return fallback;
+      const s = String(msg || "").toLowerCase();
+      if (/^error\b|error al|no se pudo|fall[oó]|inv[aá]lid|prohibid/.test(s)) return "error";
+      if (/^aviso|atenci[oó]n|no hay|no puede|primero |seleccion|ingres|debe |al d[ií]a/.test(s)) return "warning";
+      if (/correctamente|guardad[oa]|actualizad[oa]|realizad[oa]|enviad[oa]|imputad[oa]/.test(s)) return "success";
+      return "info";
+    }
+
+    function escHtml(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function openDialog(opts) {
+      ensureStyles();
+      return new Promise((resolve) => {
+        const theme = THEMES[opts.type] || THEMES.info;
+        const wrap = document.createElement("div");
+        wrap.className = "suite-dlg-backdrop";
+
+        const titleTxt = opts.title || (opts.type === "error" ? "Atención" : opts.type === "success" ? "Operación realizada" : opts.type === "warning" ? "Aviso del sistema" : "Sistema Gestión");
+        const inputHtml = opts.mode === "prompt"
+          ? `<input type="text" class="suite-dlg-input" id="suite-dlg-inp" value="${escHtml(opts.defaultValue || "")}" placeholder="${escHtml(opts.placeholder || "")}" />`
+          : "";
+        const extraHtml = opts.extraHtml || "";
+
+        wrap.innerHTML =
+          `<div class="suite-dlg-card" role="dialog" aria-modal="true">` +
+            `<div class="suite-dlg-bar" style="background:${theme.bar}"></div>` +
+            `<div class="suite-dlg-body">` +
+              `<div class="suite-dlg-icon" style="background:${theme.iconBg};color:${theme.iconFg}">${theme.svg}</div>` +
+              `<div style="min-width:0;flex:1;">` +
+                `<h3 class="suite-dlg-title">${escHtml(titleTxt)}</h3>` +
+                `<p class="suite-dlg-msg">${escHtml(opts.message || "")}</p>` +
+                extraHtml +
+                inputHtml +
+              `</div>` +
+            `</div>` +
+            `<div class="suite-dlg-footer">` +
+              (opts.showCancel ? `<button type="button" class="suite-dlg-btn suite-dlg-btn-sec" data-act="cancel">${escHtml(opts.cancelText || "Cancelar")}</button>` : "") +
+              `<button type="button" class="suite-dlg-btn ${opts.confirmCls || theme.btnCls}" data-act="ok">${escHtml(opts.confirmText || "Aceptar")}</button>` +
+            `</div>` +
+          `</div>`;
+
+        document.body.appendChild(wrap);
+        const inp = wrap.querySelector("#suite-dlg-inp");
+        const okBtn = wrap.querySelector('[data-act="ok"]');
+        const cancelBtn = wrap.querySelector('[data-act="cancel"]');
+
+        let closed = false;
+        const finish = (val) => {
+          if (closed) return;
+          closed = true;
+          document.removeEventListener("keydown", onKey, true);
+          wrap.remove();
+          resolve(val);
+        };
+
+        const onKey = (ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            finish(opts.mode === "prompt" ? null : false);
+          } else if (ev.key === "Enter" && (!inp || document.activeElement === inp || document.activeElement === okBtn)) {
+            ev.preventDefault();
+            finish(opts.mode === "prompt" ? (inp ? inp.value : "") : true);
+          }
+        };
+        document.addEventListener("keydown", onKey, true);
+
+        okBtn.onclick = () => finish(opts.mode === "prompt" ? (inp ? inp.value : "") : true);
+        if (cancelBtn) cancelBtn.onclick = () => finish(opts.mode === "prompt" ? null : false);
+        wrap.onclick = (ev) => {
+          if (ev.target === wrap && opts.dismissOnBackdrop !== false) {
+            finish(opts.mode === "prompt" ? null : false);
+          }
+        };
+
+        setTimeout(() => {
+          if (inp) { inp.focus(); inp.select(); }
+          else if (okBtn) okBtn.focus();
+        }, 20);
+      });
+    }
+
+    window.SuiteDialog = {
+      alert(message, opts = {}) {
+        const type = inferType(message, opts.type);
+        return openDialog({
+          mode: "alert",
+          type,
+          title: opts.title,
+          message: String(message == null ? "" : message),
+          confirmText: opts.confirmText || "Entendido",
+          showCancel: false,
+        });
+      },
+      confirm(message, opts = {}) {
+        const isDanger = opts.type === "danger" || /eliminar|anular|quitar|rechazar|restaurar/i.test(String(message || ""));
+        return openDialog({
+          mode: "confirm",
+          type: isDanger ? "error" : (opts.type || "warning"),
+          title: opts.title || "Confirmar acción",
+          message: String(message == null ? "" : message),
+          confirmText: opts.confirmText || (isDanger ? "Confirmar" : "Aceptar"),
+          cancelText: opts.cancelText || "Cancelar",
+          confirmCls: isDanger ? "suite-dlg-btn-danger" : undefined,
+          showCancel: true,
+        });
+      },
+      prompt(message, opts = {}) {
+        return openDialog({
+          mode: "prompt",
+          type: opts.type || "info",
+          title: opts.title || "Ingresar dato",
+          message: String(message == null ? "" : message),
+          defaultValue: opts.defaultValue || "",
+          placeholder: opts.placeholder || "",
+          confirmText: opts.confirmText || "Aceptar",
+          cancelText: opts.cancelText || "Cancelar",
+          showCancel: true,
+        });
+      },
+      updateNotice(info) {
+        const ver = String((info && info.latestVersion) || "").trim();
+        const cur = String((info && info.currentVersion) || "").trim();
+        const sched = String((info && info.scheduledAt) || "23:00").trim();
+        const extraHtml =
+          `<div style="margin-top:10px;padding:9px 11px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;">` +
+          `<div><strong>Versión instalada:</strong> v${escHtml(cur || "actual")} &rarr; <strong style="color:#1d4ed8;">Nueva: v${escHtml(ver)}</strong></div>` +
+          `<div style="margin-top:3px;color:#64748b;">Si elegís continuar trabajando, el sistema se actualizará automáticamente hoy a las <strong>${escHtml(sched)} hs</strong>.</div>` +
+          `</div>`;
+        return openDialog({
+          mode: "confirm",
+          type: "update",
+          title: `Nueva actualización disponible (v${ver})`,
+          message: "Hay una nueva versión del Panel Administrativo lista para instalar.",
+          extraHtml,
+          confirmText: "Actualizar ahora",
+          cancelText: `Más tarde (${sched} hs)`,
+          confirmCls: "suite-dlg-btn-pri",
+          showCancel: true,
+          dismissOnBackdrop: false,
+        });
+      },
+    };
+
+    // Reemplazar window.alert nativo por el cartel propio del sistema en todos los módulos
+    window._nativeAlert = window.alert ? window.alert.bind(window) : null;
+    window.alert = function (msg) {
+      if (document.body) {
+        window.SuiteDialog.alert(msg);
+      } else if (window._nativeAlert) {
+        window._nativeAlert(msg);
+      }
+    };
+  })();
+
+  // =========================================================================
+  // AVISO Y CONTROL DE ACTUALIZACIONES (Alerta propia + auto-update 23:00 hs)
+  // =========================================================================
+  window.SuiteUpdater = {
+    _lastInfo: null,
+    _modalOpen: false,
+
+    _dismissKey(ver) {
+      const d = new Date();
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return `suite_upd_dismissed_${ver}_${day}`;
+    },
+
+    _renderPill(info) {
+      if (!document.body || !info || !info.updateAvailable) return;
+      let pill = document.getElementById("suite-upd-floating-pill");
+      if (!pill) {
+        pill = document.createElement("button");
+        pill.id = "suite-upd-floating-pill";
+        pill.type = "button";
+        pill.className = "suite-upd-pill";
+        document.body.appendChild(pill);
+      }
+      const ver = info.latestVersion || "";
+      const sched = info.scheduledAt || "23:00";
+      pill.innerHTML = `<span style="width:8px;height:8px;border-radius:999px;background:#38bdf8;display:inline-block;"></span><span>Actualización v${ver} lista · Auto ${sched} hs</span><span style="padding:3px 8px;border-radius:7px;background:#2563eb;color:#fff;font-size:11px;">Actualizar</span>`;
+      pill.onclick = () => this.showPrompt(info, true);
+    },
+
+    async applyNow() {
+      try {
+        window.SuiteDialog.alert("Descargando e instalando la actualización. El sistema se reiniciará automáticamente al finalizar.", {
+          title: "Instalando actualización...",
+          type: "update",
+          confirmText: "Aceptar",
+        });
+        await fetch(HUB_URL + "/api/suite/apply-update", { method: "POST" });
+      } catch (e) {
+        window.SuiteDialog.alert("No se pudo iniciar la actualización: " + (e.message || e), { type: "error" });
+      }
+    },
+
+    async showPrompt(info, force = false) {
+      if (!info || !info.latestVersion) return;
+      this._lastInfo = Object.assign({ updateAvailable: true }, info);
+      this._renderPill(this._lastInfo);
+      const key = this._dismissKey(info.latestVersion);
+      if (!force) {
+        try {
+          if (localStorage.getItem(key) === "1") return;
+        } catch (e) {}
+      }
+      if (this._modalOpen) return;
+      this._modalOpen = true;
+      try {
+        const wantNow = await window.SuiteDialog.updateNotice(this._lastInfo);
+        if (wantNow) {
+          await this.applyNow();
+        } else {
+          try { localStorage.setItem(key, "1"); } catch (e) {}
+        }
+      } finally {
+        this._modalOpen = false;
+      }
+    },
+
+    async poll() {
+      try {
+        const r = await fetch(HUB_URL + "/api/suite/update-status", { cache: "no-store" });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d && d.updateAvailable) {
+          this._lastInfo = d;
+          this._renderPill(d);
+          if (!d.isUpdating) {
+            this.showPrompt(d, false);
+          }
+        }
+      } catch (e) {}
+    },
+  };
+
   window.SuiteContext.init();
   setInterval(() => window.SuiteContext.init(), 15000);
+  setTimeout(() => window.SuiteUpdater.poll(), 2000);
+  setInterval(() => window.SuiteUpdater.poll(), 5 * 60 * 1000);
 })();

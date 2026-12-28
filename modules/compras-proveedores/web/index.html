@@ -393,7 +393,14 @@
         <button type="button" onclick="closePagoModal()" class="text-slate-400 hover:text-slate-700">✕</button>
       </div>
       <div class="p-6 space-y-3 text-xs">
-        <div><label class="block font-semibold text-slate-600 mb-1">Proveedor *</label><select id="pg-prov" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"></select></div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Proveedor con saldo pendiente *</label>
+          <select id="pg-prov" onchange="updatePagoSaldoHint()" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"></select>
+          <div id="pg-saldo-hint" class="mt-1.5 flex items-center justify-between text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <span class="text-slate-600">Saldo pendiente actual: <b id="pg-saldo-val" class="text-rose-700 tabular-nums">$ 0,00</b></span>
+            <button type="button" onclick="fillPagoTotalSaldo()" class="text-blue-700 font-semibold hover:underline cursor-pointer">Pagar total</button>
+          </div>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="block font-semibold text-slate-600 mb-1">Fecha *</label><input type="date" id="pg-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300" /></div>
           <div><label class="block font-semibold text-slate-600 mb-1">Medio de Pago</label>
@@ -483,7 +490,10 @@
     }
 
     async function quickAddRubro() {
-      const nombre = window.prompt('Nuevo tipo de egreso / rubro (se compartirá con Tesorería):');
+      const nombre = await window.SuiteDialog.prompt('Nombre del nuevo tipo de egreso / rubro (se compartirá con Tesorería):', {
+        title: 'Nuevo rubro / tipo de egreso',
+        placeholder: 'Ej: Fletes y logística'
+      });
       if (!nombre || !nombre.trim()) return;
       try {
         const saved = await window.SuiteMaster.addExpenseType(sb, nombre.trim());
@@ -707,18 +717,25 @@
       const ptb = document.getElementById('prov-tbody');
       ptb.innerHTML = proveedores.length === 0
         ? '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Agregue su primer proveedor.</td></tr>'
-        : proveedores.map(p => `
+        : proveedores.map(p => {
+          const saldo = Number(p.saldo_pendiente || 0);
+          const tieneDeuda = saldo > 0.01;
+          const aFavor = saldo < -0.01;
+          return `
           <tr class="hover:bg-slate-50">
             <td class="px-4 py-3 font-semibold text-slate-900">${esc(p.nombre)}</td>
             <td class="px-4 py-3 text-xs text-slate-600">${esc(p.rubro_principal || '')}${p.cuit ? ' · CUIT ' + esc(p.cuit) : ''}</td>
             <td class="px-4 py-3 text-right tabular-nums">${fmtMoney(p.total_compras)}</td>
             <td class="px-4 py-3 text-right text-emerald-700 tabular-nums">${fmtMoney(p.total_pagos)}</td>
-            <td class="px-4 py-3 text-right font-bold tabular-nums ${Number(p.saldo_pendiente) > 0 ? 'text-rose-700' : 'text-slate-900'}">${fmtMoney(p.saldo_pendiente)}</td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums ${tieneDeuda ? 'text-rose-700' : (aFavor ? 'text-blue-700' : 'text-emerald-700')}">${fmtMoney(saldo)}</td>
             <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-              <button onclick="openPagoModal('${p.id}')" class="px-2.5 py-1 text-xs font-semibold rounded bg-slate-900 text-white">Pagar</button>
-              <button onclick="openProvModal('${p.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white">Editar</button>
+              ${tieneDeuda
+                ? `<button onclick="openPagoModal('${p.id}')" class="px-2.5 py-1 text-xs font-semibold rounded bg-slate-900 hover:bg-slate-800 text-white cursor-pointer">Pagar</button>`
+                : `<span class="inline-block px-2.5 py-1 text-[11px] font-semibold rounded-full ${aFavor ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">${aFavor ? 'Saldo a favor' : 'Al día'}</span>`}
+              <button onclick="openProvModal('${p.id}')" class="px-2.5 py-1 text-xs font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100 cursor-pointer">Editar</button>
             </td>
-          </tr>`).join('');
+          </tr>`;
+        }).join('');
 
       const pgtb = document.getElementById('pagos-tbody');
       pgtb.innerHTML = pagos.length === 0
@@ -991,7 +1008,7 @@
     }
 
     async function anularCompra(id) {
-      if (!confirm('¿Anular este comprobante de compra?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Anular este comprobante de compra?', { title: 'Anular comprobante', type: 'danger' }))) return;
       await sb.from('compras_comprobantes').update({ estado: 'anulada' }).eq('id', id);
       if (window.SuiteAudit) window.SuiteAudit.log('Compras y Proveedores', 'ANULACIÓN', `Compra ${id.slice(0,8)}`, 'Anulación de comprobante de compra');
       await loadAll();
@@ -1027,43 +1044,101 @@
       await loadAll();
     }
 
-    function openPagoModal(provId) {
-      if (!proveedores.length) { alert('Registre primero un proveedor.'); return; }
+    function updatePagoSaldoHint() {
       const sel = document.getElementById('pg-prov');
-      sel.innerHTML = proveedores.map(p => `<option value="${p.id}" data-name="${esc(p.nombre)}">${esc(p.nombre)} (Saldo: ${fmtMoney(p.saldo_pendiente)})</option>`).join('');
-      if (provId) sel.value = provId;
+      const p = proveedores.find(x => x.id === sel.value);
+      const saldo = p ? Math.max(0, Number(p.saldo_pendiente || 0)) : 0;
+      const el = document.getElementById('pg-saldo-val');
+      if (el) el.textContent = fmtMoney(saldo);
+    }
+
+    function fillPagoTotalSaldo() {
+      const sel = document.getElementById('pg-prov');
+      const p = proveedores.find(x => x.id === sel.value);
+      const saldo = p ? Math.max(0, Number(p.saldo_pendiente || 0)) : 0;
+      if (saldo > 0) document.getElementById('pg-monto').value = saldo.toFixed(2);
+    }
+
+    function openPagoModal(provId) {
+      if (!proveedores.length) {
+        window.SuiteDialog.alert('Registre primero un proveedor.', { title: 'Sin proveedores', type: 'warning' });
+        return;
+      }
+      if (provId) {
+        const target = proveedores.find(p => p.id === provId);
+        if (target && Number(target.saldo_pendiente || 0) <= 0.01) {
+          window.SuiteDialog.alert(`El proveedor "${target.nombre}" ya se encuentra al día (sin saldo pendiente).`, { title: 'Proveedor al día', type: 'info' });
+          return;
+        }
+      }
+      const conDeuda = proveedores.filter(p => Number(p.saldo_pendiente || 0) > 0.01);
+      if (!conDeuda.length) {
+        window.SuiteDialog.alert('Todos los proveedores están al día. No hay saldos pendientes por pagar.', { title: 'Sin deudas pendientes', type: 'success' });
+        return;
+      }
+      const sel = document.getElementById('pg-prov');
+      sel.innerHTML = conDeuda.map(p => `<option value="${p.id}" data-name="${esc(p.nombre)}" data-saldo="${Number(p.saldo_pendiente || 0).toFixed(2)}">${esc(p.nombre)} (Saldo: ${fmtMoney(p.saldo_pendiente)})</option>`).join('');
+      if (provId && conDeuda.some(p => p.id === provId)) sel.value = provId;
       document.getElementById('pg-fecha').value = todayISO();
       document.getElementById('pg-monto').value = '';
       document.getElementById('pg-ref').value = '';
+      updatePagoSaldoHint();
       document.getElementById('modal-pago').classList.remove('hidden');
     }
     function closePagoModal() { document.getElementById('modal-pago').classList.add('hidden'); }
 
+    let savingPagoProv = false;
     async function savePago(e) {
       e.preventDefault();
+      if (savingPagoProv) return;
       const sel = document.getElementById('pg-prov');
+      const provObj = proveedores.find(p => p.id === sel.value);
+      const saldoActual = provObj ? Number(provObj.saldo_pendiente || 0) : 0;
+      if (saldoActual <= 0.01) {
+        window.SuiteDialog.alert('Este proveedor ya está al día y no tiene saldo pendiente por pagar.', { title: 'Proveedor al día', type: 'warning' });
+        return;
+      }
       const provName = sel.options[sel.selectedIndex].dataset.name || 'Proveedor';
       const fecha = document.getElementById('pg-fecha').value;
       const medio = document.getElementById('pg-medio').value;
       const monto = Number(document.getElementById('pg-monto').value);
+      if (!(monto > 0)) {
+        window.SuiteDialog.alert('Ingrese un monto mayor a $0.', { type: 'warning' });
+        return;
+      }
+      if (monto > saldoActual + 0.01) {
+        const okOver = await window.SuiteDialog.confirm(
+          `El importe ingresado (${fmtMoney(monto)}) supera el saldo pendiente de ${provName} (${fmtMoney(saldoActual)}).\n¿Deseás registrarlo igual dejando saldo a favor?`,
+          { title: 'Monto superior al saldo', type: 'warning', confirmText: 'Registrar igual' }
+        );
+        if (!okOver) return;
+      }
       const ref = document.getElementById('pg-ref').value.trim() || null;
       const user = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
 
-      const { error } = await sb.from('compras_pagos').insert({
-        proveedor_id: sel.value, fecha, medio_pago: medio, monto, referencia: ref, creado_por: user
-      });
-      if (error) { alert('Error: ' + error.message); return; }
-
-      if (document.getElementById('pg-caja').checked) {
-        await sb.from('tesoreria_movimientos').insert({
-          fecha, tipo: 'egreso', categoria: 'pago_proveedor', medio_pago: medio, monto,
-          motivo: `Pago a proveedor: ${provName}`, responsable: user, observaciones: ref
+      savingPagoProv = true;
+      const btn = e.target.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        const { error } = await sb.from('compras_pagos').insert({
+          proveedor_id: sel.value, fecha, medio_pago: medio, monto, referencia: ref, creado_por: user
         });
-      }
+        if (error) { alert('Error: ' + error.message); return; }
 
-      if (window.SuiteAudit) window.SuiteAudit.log('Compras y Proveedores', 'PAGO', `Pago a ${provName}`, `Importe: ${fmtMoney(monto)} (${medio})`);
-      closePagoModal();
-      await loadAll();
+        if (document.getElementById('pg-caja').checked) {
+          await sb.from('tesoreria_movimientos').insert({
+            fecha, tipo: 'egreso', categoria: 'pago_proveedor', medio_pago: medio, monto,
+            motivo: `Pago a proveedor: ${provName}`, responsable: user, observaciones: ref
+          });
+        }
+
+        if (window.SuiteAudit) window.SuiteAudit.log('Compras y Proveedores', 'PAGO', `Pago a ${provName}`, `Importe: ${fmtMoney(monto)} (${medio})`);
+        closePagoModal();
+        await loadAll();
+      } finally {
+        savingPagoProv = false;
+        if (btn) btn.disabled = false;
+      }
     }
 
     function exportExcel() {

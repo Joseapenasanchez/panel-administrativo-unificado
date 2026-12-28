@@ -80,7 +80,7 @@
         <div>
           <div class="flex items-center gap-2.5">
             <h1 id="suite-name" class="text-2xl font-extrabold tracking-tight text-slate-900">Sistema Gestión</h1>
-            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v3.5.0</span>
+            <span id="suite-version" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">v3.6.0</span>
           </div>
           <p id="today-date" class="text-sm text-slate-500 mt-0.5"></p>
         </div>
@@ -263,7 +263,7 @@
     }
 
     async function handleLogout() {
-      if (!confirm('¿Cerrar sesión del usuario actual?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Cerrar sesión del usuario actual?', { title: 'Cerrar sesión' }))) return;
       await fetch('/api/suite/auth-logout', { method: 'POST' });
       currentUser = null;
       document.getElementById('dashboard-screen').classList.add('hidden');
@@ -300,18 +300,24 @@
         if (d.updateAvailable) {
           document.getElementById('update-banner').classList.remove('hidden');
           document.getElementById('update-banner-title').textContent = 'Nueva versión disponible: v' + d.latestVersion;
-          showToast('Nueva versión v' + d.latestVersion + ' disponible');
+          if (window.SuiteUpdater) {
+            window.SuiteUpdater.showPrompt({ latestVersion: d.latestVersion, currentVersion: d.currentVersion, scheduledAt: '23:00' }, true);
+          }
         } else {
-          showToast(d.message || 'El sistema está actualizado');
+          window.SuiteDialog.alert(d.message || 'El sistema ya se encuentra en la última versión disponible.', { title: 'Actualizaciones', type: 'success' });
         }
       } catch (e) {
-        showToast('No se pudo verificar actualizaciones');
+        window.SuiteDialog.alert('No se pudo verificar actualizaciones en este momento.', { title: 'Actualizaciones', type: 'warning' });
       } finally {
         btnText.textContent = 'Actualizaciones';
       }
     }
 
     async function applyUpdate() {
+      if (window.SuiteUpdater) {
+        await window.SuiteUpdater.applyNow();
+        return;
+      }
       showToast('Descargando e instalando actualización...');
       const r = await fetch('/api/suite/apply-update', { method: 'POST' });
       const d = await r.json();
@@ -323,10 +329,12 @@
         const r = await fetch('/api/suite/info');
         const info = await r.json();
         document.getElementById('suite-name').textContent = info.suiteName || 'Panel Administrativo';
-        document.getElementById('suite-version').textContent = 'v' + (info.version || '3.5.0');
+        document.getElementById('suite-version').textContent = 'v' + (info.version || '3.6.0');
         if (info.update && info.update.updateAvailable) {
           document.getElementById('update-banner').classList.remove('hidden');
-          document.getElementById('update-banner-title').textContent = 'Actualizando automáticamente a v' + info.update.latestVersion + '...';
+          document.getElementById('update-banner-title').textContent = info.update.isUpdating
+            ? ('Instalando actualización v' + info.update.latestVersion + '...')
+            : ('Nueva versión disponible: v' + info.update.latestVersion + ' (automática a las ' + (info.update.scheduledAt || '23:00') + ' hs)');
         }
         const grid = document.getElementById('modules-grid');
         grid.innerHTML = '';

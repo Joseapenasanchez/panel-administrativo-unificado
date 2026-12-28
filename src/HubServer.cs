@@ -35,6 +35,7 @@ namespace PanelAdministrativoUnificado
         private readonly Func<string> _onRunMayoristasBackup;
         private readonly Action _onOpenMayoristasBackups;
         private readonly Func<UpdateCheckResult> _onCheckUpdate;
+        private readonly Func<object> _onGetUpdateStatus;
         private readonly Func<string> _onApplyUpdate;
         private readonly Action<InternalAuthUser> _onAuthChanged;
 
@@ -58,6 +59,7 @@ namespace PanelAdministrativoUnificado
             Func<string> onRunMayoristasBackup,
             Action onOpenMayoristasBackups,
             Func<UpdateCheckResult> onCheckUpdate,
+            Func<object> onGetUpdateStatus,
             Func<string> onApplyUpdate,
             Action<InternalAuthUser> onAuthChanged)
         {
@@ -71,6 +73,7 @@ namespace PanelAdministrativoUnificado
             _onRunMayoristasBackup = onRunMayoristasBackup;
             _onOpenMayoristasBackups = onOpenMayoristasBackups;
             _onCheckUpdate = onCheckUpdate;
+            _onGetUpdateStatus = onGetUpdateStatus;
             _onApplyUpdate = onApplyUpdate;
             _onAuthChanged = onAuthChanged;
 
@@ -307,6 +310,13 @@ namespace PanelAdministrativoUnificado
                         {
                             if (_onOpenMayoristasBackups != null) _onOpenMayoristasBackups();
                             SendJson(ns, 200, new { ok = true }, reqOrigin);
+                            return;
+                        }
+
+                        if (path == "/api/suite/update-status")
+                        {
+                            object st = _onGetUpdateStatus != null ? _onGetUpdateStatus() : new { ok = true, updateAvailable = false };
+                            SendJson(ns, 200, st, reqOrigin);
                             return;
                         }
 

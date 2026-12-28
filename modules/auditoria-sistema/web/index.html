@@ -700,7 +700,7 @@
     }
 
     async function removeUnifiedSector(idx) {
-      if (!confirm('¿Quitar este sector de la lista de la empresa?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Quitar este sector de la lista de la empresa?', { title: 'Quitar sector', type: 'danger' }))) return;
       sharedSectors.splice(idx, 1);
       await window.SuiteMaster.saveSectors(sb, sharedSectors);
       await loadAll();
@@ -717,7 +717,7 @@
     }
 
     async function removeSharedExpenseType(idx) {
-      if (!confirm('¿Quitar este tipo de egreso de la lista compartida? (Los movimientos históricos no se borran)')) return;
+      if (!(await window.SuiteDialog.confirm('¿Quitar este tipo de egreso de la lista compartida? (Los movimientos históricos no se borran)', { title: 'Quitar tipo de egreso', type: 'danger' }))) return;
       sharedExpenseTypes.splice(idx, 1);
       await window.SuiteMaster.saveExpenseTypes(sb, sharedExpenseTypes);
       await loadAll();
@@ -826,7 +826,7 @@
       const clave = document.getElementById('rst-clave').value;
       const selected = Array.from(document.querySelectorAll('input[data-rst-tbl]:checked')).map(cb => cb.dataset.rstTbl);
       if (!selected.length) { alert('Seleccioná al menos una tabla para restaurar.'); return; }
-      if (!confirm(`¿Confirmás restaurar ${selected.length} tabla(s) desde el respaldo seleccionado? Se guardará una copia previa automática antes de proceder.`)) return;
+      if (!(await window.SuiteDialog.confirm(`¿Confirmás restaurar ${selected.length} tabla(s) desde el respaldo seleccionado? Se guardará una copia previa automática antes de proceder.`, { title: 'Restaurar respaldo', type: 'danger' }))) return;
 
       const btn = document.getElementById('rst-btn-confirm');
       const st = document.getElementById('rst-status');

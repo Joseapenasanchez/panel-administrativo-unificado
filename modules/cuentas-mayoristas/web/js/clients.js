@@ -562,7 +562,9 @@ window.ClientsView = {
   },
 
   async anularMovimiento(movId) {
-    const motivo = prompt("¿Motivo de la anulación de este movimiento? (No se borra del registro, queda anulado):");
+    const motivo = window.SuiteDialog
+      ? await window.SuiteDialog.prompt("Ingresá el motivo de la anulación de este movimiento (no se borra del registro, queda anulado):", { title: "Anular movimiento", placeholder: "Ej: Cargado por error", type: "error" })
+      : prompt("¿Motivo de la anulación de este movimiento? (No se borra del registro, queda anulado):");
     if (motivo === null) return;
     try {
       await window.Api.anularMovimiento(movId, motivo);
@@ -639,7 +641,10 @@ window.ClientsView = {
       ? (window.AppState.clientBranchesMap[String(clientId)]).slice()
       : [];
     if (idx < 0 || idx >= current.length) return;
-    if (!confirm(`¿Quitar la sucursal "${current[idx].nombre}" de este cliente? (Los movimientos históricos no se borran).`)) return;
+    const ok = window.SuiteDialog
+      ? await window.SuiteDialog.confirm(`¿Quitar la sucursal "${current[idx].nombre}" de este cliente? (Los movimientos históricos no se borran).`, { title: "Quitar sucursal", type: "danger" })
+      : confirm(`¿Quitar la sucursal "${current[idx].nombre}" de este cliente? (Los movimientos históricos no se borran).`);
+    if (!ok) return;
     current.splice(idx, 1);
     try {
       await window.Api.saveClientBranches(clientId, current);

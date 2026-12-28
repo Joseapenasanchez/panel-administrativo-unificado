@@ -1088,7 +1088,7 @@
       await loadAll();
     }
     async function anularBancoHora(id) {
-      if (!confirm('¿Anular este registro de banco de horas?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Anular este registro de banco de horas?', { title: 'Anular registro', type: 'danger' }))) return;
       const { error } = await sb.from('rrhh_banco_horas').update({ estado: 'anulado' }).eq('id', id);
       if (error) { alert('Error anulando banco de horas: ' + error.message); return; }
       await loadAll();
@@ -1202,7 +1202,7 @@
       closeNovModal(); await loadAll();
     }
     async function anularNov(id) {
-      if (!confirm('¿Anular esta novedad?')) return;
+      if (!(await window.SuiteDialog.confirm('¿Anular esta novedad?', { title: 'Anular novedad', type: 'danger' }))) return;
       const { error } = await sb.from('rrhh_novedades').update({ estado: 'anulado' }).eq('id', id);
       if (error) { alert('Error anulando novedad: ' + error.message); return; }
       await loadAll();
