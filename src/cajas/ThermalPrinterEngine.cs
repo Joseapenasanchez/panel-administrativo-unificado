@@ -344,17 +344,19 @@ namespace SistemaVentasPos
 
         private static void PrintPhysicalThermal(Dictionary<string, object> payload, string printerName, string paperFormat)
         {
-            int widthHundredths = (paperFormat == "58MM") ? 215 : 300;
+            // Ancho útil seguro para evitar cortes en los bordes en cabezales de 80mm (72mm útiles) y 58mm (48mm útiles)
+            int widthHundredths = (paperFormat == "58MM") ? 205 : 295;
+            float safeContentW = (paperFormat == "58MM") ? 172f : 262f;
             float measuredHeight = 600f;
 
             using (Bitmap bmp = new Bitmap(320, 200))
             using (Graphics gm = Graphics.FromImage(bmp))
             {
                 gm.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                measuredHeight = RenderThermalGraphics(gm, widthHundredths - 12, payload);
+                measuredHeight = RenderThermalGraphics(gm, safeContentW, payload);
             }
 
-            int heightHundredths = Math.Max(300, (int)Math.Ceiling(measuredHeight) + 45);
+            int heightHundredths = Math.Max(300, (int)Math.Ceiling(measuredHeight) + 50);
             using (PrintDocument pd = new PrintDocument())
             {
                 pd.PrinterSettings.PrinterName = printerName;
@@ -365,9 +367,21 @@ namespace SistemaVentasPos
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    float printableW = (e.PageBounds.Width > 160 && e.PageBounds.Width < widthHundredths)
-                        ? (e.PageBounds.Width - 10f)
-                        : (widthHundredths - 12f);
+                    float availW = safeContentW;
+                    try
+                    {
+                        float paW = e.PageSettings.PrintableArea.Width;
+                        if (paW > 140f && paW < 380f) availW = Math.Min(availW, paW - 14f);
+                    }
+                    catch { }
+                    try
+                    {
+                        float hardX = Math.Max(0f, e.PageSettings.HardMarginX);
+                        if (e.PageBounds.Width > 140 && e.PageBounds.Width < 380)
+                            availW = Math.Min(availW, e.PageBounds.Width - hardX * 2f - 10f);
+                    }
+                    catch { }
+                    float printableW = Math.Max(155f, availW);
                     RenderThermalGraphics(e.Graphics, printableW, payload);
                     e.HasMorePages = false;
                 };
@@ -377,42 +391,43 @@ namespace SistemaVentasPos
 
         private static float RenderThermalGraphics(Graphics g, float w, Dictionary<string, object> p)
         {
-            float pad = 5f;
-            float y = 6f;
-            bool narrow = w < 220f;
+            float pad = 3f;
+            float y = 5f;
+            bool narrow = w < 215f;
 
-            using (Font fEmp = new Font("Arial", narrow ? 10.5f : 11.5f, FontStyle.Bold))
-            using (Font fSub = new Font("Arial", narrow ? 7.2f : 7.8f, FontStyle.Regular))
-            using (Font fSubBold = new Font("Arial", narrow ? 7.4f : 8f, FontStyle.Bold))
-            using (Font fLetter = new Font("Arial", 15f, FontStyle.Bold))
-            using (Font fBanner = new Font("Arial", narrow ? 8.2f : 9f, FontStyle.Bold))
-            using (Font fMeta = new Font("Arial", narrow ? 7.8f : 8.4f, FontStyle.Bold))
-            using (Font fColHdr = new Font("Consolas", narrow ? 6.8f : 7.5f, FontStyle.Bold))
-            using (Font fProd = new Font("Arial", narrow ? 8f : 8.6f, FontStyle.Bold))
-            using (Font fQty = new Font("Consolas", narrow ? 7.2f : 7.8f, FontStyle.Regular))
-            using (Font fQtyBold = new Font("Consolas", narrow ? 7.6f : 8.2f, FontStyle.Bold))
-            using (Font fTot = new Font("Arial", narrow ? 10f : 11.2f, FontStyle.Bold))
-            using (Font fTotSm = new Font("Arial", narrow ? 8.8f : 9.6f, FontStyle.Bold))
+            using (Font fEmp = new Font("Arial", narrow ? 10.0f : 11.0f, FontStyle.Bold))
+            using (Font fSub = new Font("Arial", narrow ? 7.0f : 7.6f, FontStyle.Regular))
+            using (Font fSubBold = new Font("Arial", narrow ? 7.2f : 7.8f, FontStyle.Bold))
+            using (Font fLetter = new Font("Arial", narrow ? 15f : 16.5f, FontStyle.Bold))
+            using (Font fBanner = new Font("Arial", narrow ? 8.0f : 8.6f, FontStyle.Bold))
+            using (Font fMeta = new Font("Arial", narrow ? 7.6f : 8.2f, FontStyle.Bold))
+            using (Font fColHdr = new Font("Consolas", narrow ? 6.6f : 7.2f, FontStyle.Bold))
+            using (Font fProd = new Font("Arial", narrow ? 7.8f : 8.4f, FontStyle.Bold))
+            using (Font fQty = new Font("Consolas", narrow ? 7.0f : 7.6f, FontStyle.Regular))
+            using (Font fQtyBold = new Font("Consolas", narrow ? 7.4f : 8.0f, FontStyle.Bold))
+            using (Font fTot = new Font("Arial", narrow ? 9.6f : 10.8f, FontStyle.Bold))
+            using (Font fTotSm = new Font("Arial", narrow ? 8.4f : 9.2f, FontStyle.Bold))
             using (StringFormat sfCenter = new StringFormat { Alignment = StringAlignment.Center })
             using (StringFormat sfRight = new StringFormat { Alignment = StringAlignment.Far })
-            using (Pen penThick = new Pen(Color.Black, 1.5f))
-            using (Pen penSolid = new Pen(Color.Black, 1.0f))
-            using (Pen penDash = new Pen(Color.Black, 0.8f) { DashStyle = DashStyle.Dot })
+            using (Pen penThick = new Pen(Color.Black, 1.4f))
+            using (Pen penSolid = new Pen(Color.Black, 0.95f))
+            using (Pen penDash = new Pen(Color.Black, 0.75f) { DashStyle = DashStyle.Dot })
             {
                 string empresa = Str(p, "empresa", "MIGNANI");
                 string subEmpresa = Str(p, "subEmpresa", "");
                 string banner = Str(p, "banner", "PRESUPUESTO");
                 string titulo = Str(p, "titulo", "");
-                string docLetra = Str(p, "docLetra", "");
-                string docCodigo = Str(p, "docCodigo", "");
+                bool arcaPendiente = Bool(p, "arcaPendienteCola");
+                string docLetra = arcaPendiente ? "" : Str(p, "docLetra", "");
+                string docCodigo = arcaPendiente ? "" : Str(p, "docCodigo", "");
 
                 // Logo oficial de la empresa en la parte superior del ticket / factura
                 using (Image logoImg = TryLoadCompanyLogo())
                 {
                     if (logoImg != null && logoImg.Width > 0 && logoImg.Height > 0)
                     {
-                        float maxLogoW = w * 0.46f;
-                        float maxLogoH = 36f;
+                        float maxLogoW = w * 0.44f;
+                        float maxLogoH = 34f;
                         float scale = Math.Min(maxLogoW / logoImg.Width, maxLogoH / logoImg.Height);
                         float drawW = logoImg.Width * scale;
                         float drawH = logoImg.Height * scale;
@@ -422,22 +437,23 @@ namespace SistemaVentasPos
                     }
                 }
 
-                // Recuadro reglamentario de Letra [A / B / C] sin superposición
+                // Recuadro reglamentario de Letra [A / B / C] + COD. XXX amplio y auto-ajustado sin cortes
                 if (!string.IsNullOrWhiteSpace(docLetra))
                 {
-                    float boxW = 42f;
                     SizeF szLet = g.MeasureString(docLetra, fLetter);
-                    float codH = 0f;
-                    using (Font fCod = new Font("Arial", 6.5f, FontStyle.Bold))
+                    using (Font fCod = new Font("Arial", narrow ? 7.0f : 7.6f, FontStyle.Bold))
                     {
-                        if (!string.IsNullOrWhiteSpace(docCodigo)) codH = g.MeasureString("COD. " + docCodigo, fCod).Height;
-                        float boxH = szLet.Height + codH + 6f;
+                        string codTxt = !string.IsNullOrWhiteSpace(docCodigo) ? ("COD. " + docCodigo) : "";
+                        SizeF szCod = !string.IsNullOrEmpty(codTxt) ? g.MeasureString(codTxt, fCod) : SizeF.Empty;
+                        float boxW = Math.Max(narrow ? 58f : 68f, Math.Max(szLet.Width, szCod.Width) + 16f);
+                        if (boxW > w - 8f) boxW = w - 8f;
+                        float boxH = szLet.Height + (szCod.Height > 0 ? szCod.Height + 2f : 0f) + 10f;
                         float bx = pad + (w - boxW) / 2f;
                         g.DrawRectangle(penThick, bx, y, boxW, boxH);
-                        g.DrawString(docLetra, fLetter, Brushes.Black, new RectangleF(bx, y + 2f, boxW, szLet.Height + 1f), sfCenter);
-                        if (!string.IsNullOrWhiteSpace(docCodigo))
+                        g.DrawString(docLetra, fLetter, Brushes.Black, new RectangleF(bx, y + 3f, boxW, szLet.Height + 1f), sfCenter);
+                        if (!string.IsNullOrEmpty(codTxt))
                         {
-                            g.DrawString("COD. " + docCodigo, fCod, Brushes.Black, new RectangleF(bx, y + szLet.Height + 2f, boxW, codH + 2f), sfCenter);
+                            g.DrawString(codTxt, fCod, Brushes.Black, new RectangleF(bx, y + szLet.Height + 4f, boxW, szCod.Height + 2f), sfCenter);
                         }
                         y += boxH + 5f;
                     }
@@ -504,7 +520,9 @@ namespace SistemaVentasPos
                     {
                         string nom = Str(it, "nombre", "").ToUpperInvariant();
                         double cant = Num(it, "cantidad");
-                        string uni = Str(it, "unidad", "UN").ToUpperInvariant();
+                        string uniRaw = Str(it, "unidad", "").Trim().ToUpperInvariant();
+                        bool isPes = (uniRaw == "KG") || (string.IsNullOrEmpty(uniRaw) && Bool(it, "esPesable"));
+                        string uni = isPes ? "KG" : "UN";
                         double pu = Num(it, "precioUnitario");
                         double sub = Num(it, "subtotal");
                         double pLista = Num(it, "precioLista");
@@ -515,7 +533,7 @@ namespace SistemaVentasPos
                         g.DrawString(nom, fProd, Brushes.Black, new RectangleF(pad, y, w, ns.Height + 1.5f));
                         y += ns.Height + 1.5f;
 
-                        string cantTxt = (uni == "KG") ? (cant.ToString("N3", ArCulture) + " KG") : (cant.ToString("0.##", ArCulture) + " UN");
+                        string cantTxt = isPes ? (cant.ToString("N3", ArCulture) + " KG") : (cant.ToString("0.##", ArCulture) + " UN");
                         double unitShown = (pLista > 0 && descPromo > 0.009) ? pLista : pu;
                         double lineShown = (pLista > 0 && descPromo > 0.009) ? Math.Round(cant * pLista, 2) : sub;
                         string unitLbl = FmtMoney(unitShown) + "/" + uni;
@@ -599,32 +617,71 @@ namespace SistemaVentasPos
                     }
                 }
 
+                // Régimen de Transparencia Fiscal al Consumidor (Ley 27.743 / RG 5614 — obligatorio Factura B)
+                var transpDict = (p.ContainsKey("transparenciaFiscal") && p["transparenciaFiscal"] is Dictionary<string, object>)
+                    ? (Dictionary<string, object>)p["transparenciaFiscal"]
+                    : null;
+                if (transpDict != null && !arcaPendiente)
+                {
+                    y += 4f;
+                    double ivaCont = Num(transpDict, "ivaContenido");
+                    double otrosImp = Num(transpDict, "otrosImpuestos");
+                    string tTitle = "RÉGIMEN DE TRANSPARENCIA FISCAL AL CONSUMIDOR (LEY 27.743)";
+                    var szTt = g.MeasureString(tTitle, fSubBold, (int)(w - 8f));
+                    float boxStart = y;
+                    y += 4f;
+                    g.DrawString(tTitle, fSubBold, Brushes.Black, new RectangleF(pad + 4f, y, w - 8f, szTt.Height + 2f), sfCenter);
+                    y += szTt.Height + 3f;
+                    y = DrawTwoColRow(g, pad + 4f, y, w - 8f, "IVA Contenido:", fSub, FmtMoney(ivaCont), fSubBold, sfRight, 1.5f);
+                    y = DrawTwoColRow(g, pad + 4f, y, w - 8f, "Otros Impuestos Nac. Indirectos:", fSub, FmtMoney(otrosImp), fSub, sfRight, 3f);
+                    g.DrawRectangle(penSolid, pad, boxStart, w, y - boxStart + 2f);
+                    y += 5f;
+                }
+
                 string arcaCae = Str(p, "arcaCae", "");
-                bool arcaPendiente = Bool(p, "arcaPendienteCola");
+                string arcaQrUrl = Str(p, "arcaQrUrl", "");
                 if (arcaPendiente)
                 {
                     y += 4f;
-                    string a1 = "SIN CONEXIÓN CON ARCA";
-                    string a2 = "NO VÁLIDO COMO FACTURA (EN COLA)";
-                    var s1 = g.MeasureString(a1, fMeta, (int)(w - 8f));
-                    var s2 = g.MeasureString(a2, fSub, (int)(w - 8f));
-                    float boxH = s1.Height + s2.Height + 9f;
-                    g.FillRectangle(Brushes.Black, pad, y, w, boxH);
-                    g.DrawString(a1, fMeta, Brushes.White, new RectangleF(pad + 4f, y + 3f, w - 8f, s1.Height + 1f), sfCenter);
-                    g.DrawString(a2, fSub, Brushes.White, new RectangleF(pad + 4f, y + 4f + s1.Height, w - 8f, s2.Height + 1f), sfCenter);
+                    string a1 = "COMPROBANTE NO VÁLIDO COMO FACTURA";
+                    string a2 = "POR FALTA DE CONEXIÓN";
+                    string a3 = "En cola — se emitirá fiscalmente al recuperar conexión.";
+                    var s1 = g.MeasureString(a1, fSubBold, (int)(w - 8f));
+                    var s2 = g.MeasureString(a2, fSubBold, (int)(w - 8f));
+                    var s3 = g.MeasureString(a3, fSub, (int)(w - 8f));
+                    float boxH = s1.Height + s2.Height + s3.Height + 12f;
+                    g.DrawRectangle(penThick, pad, y, w, boxH);
+                    g.DrawString(a1, fSubBold, Brushes.Black, new RectangleF(pad + 4f, y + 4f, w - 8f, s1.Height + 1f), sfCenter);
+                    g.DrawString(a2, fSubBold, Brushes.Black, new RectangleF(pad + 4f, y + 5f + s1.Height, w - 8f, s2.Height + 1f), sfCenter);
+                    g.DrawString(a3, fSub, Brushes.Black, new RectangleF(pad + 4f, y + 7f + s1.Height + s2.Height, w - 8f, s3.Height + 1f), sfCenter);
                     y += boxH + 5f;
                 }
                 else if (!string.IsNullOrWhiteSpace(arcaCae))
                 {
-                    y += 4f;
-                    string a1 = "COMPROBANTE FISCAL AUTORIZADO — ARCA";
-                    string a2 = "CAE N°: " + arcaCae + "  VTO: " + Str(p, "arcaVto", "");
+                    y += 5f;
+                    if (!string.IsNullOrWhiteSpace(arcaQrUrl))
+                    {
+                        try
+                        {
+                            float qrSize = Math.Min(narrow ? 94f : 114f, w - 16f);
+                            float qrX = pad + (w - qrSize) / 2f;
+                            QrCodeEncoder.DrawOnGraphics(g, arcaQrUrl, qrX, y, qrSize);
+                            y += qrSize + 4f;
+                        }
+                        catch { }
+                    }
+
+                    string a1 = "COMPROBANTE AUTORIZADO — ARCA";
+                    string a2 = "CAE N°: " + arcaCae;
+                    string a3 = "Fecha de Vto. de CAE: " + Str(p, "arcaVto", "");
                     var s1 = g.MeasureString(a1, fSubBold, (int)(w - 8f));
-                    var s2 = g.MeasureString(a2, fSub, (int)(w - 8f));
-                    float boxH = s1.Height + s2.Height + 9f;
+                    var s2 = g.MeasureString(a2, fSubBold, (int)(w - 8f));
+                    var s3 = g.MeasureString(a3, fSub, (int)(w - 8f));
+                    float boxH = s1.Height + s2.Height + s3.Height + 11f;
                     g.DrawRectangle(penSolid, pad, y, w, boxH);
                     g.DrawString(a1, fSubBold, Brushes.Black, new RectangleF(pad + 4f, y + 3f, w - 8f, s1.Height + 1f), sfCenter);
-                    g.DrawString(a2, fSub, Brushes.Black, new RectangleF(pad + 4f, y + 4f + s1.Height, w - 8f, s2.Height + 1f), sfCenter);
+                    g.DrawString(a2, fSubBold, Brushes.Black, new RectangleF(pad + 4f, y + 4f + s1.Height, w - 8f, s2.Height + 1f), sfCenter);
+                    g.DrawString(a3, fSub, Brushes.Black, new RectangleF(pad + 4f, y + 5f + s1.Height + s2.Height, w - 8f, s3.Height + 1f), sfCenter);
                     y += boxH + 5f;
                 }
 

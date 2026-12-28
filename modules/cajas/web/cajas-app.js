@@ -1610,7 +1610,7 @@
             <tr class="${rowBg} hover:bg-slate-50">
               <td class="sticky left-0 z-10 ${rowBg} px-3 py-1.5 border-r border-slate-100">
                 <div class="font-semibold text-slate-900 truncate max-w-[200px]" title="${this.esc(a.nombre)}">${this.esc(a.nombre)}</div>
-                <div class="text-[10.5px] text-slate-400 tabular-nums">${this.esc(a.codigoInterno)} · /${a.esPesable ? 'kg' : 'un'}${artPromos.length ? ' · <span class="text-emerald-700 font-semibold">Oferta</span>' : ''}</div>
+                <div class="text-[10.5px] text-slate-400 tabular-nums">${this.esc(a.codigoInterno)} · <b class="text-slate-600">${a.esPesable ? 'KG' : 'UN'}</b> · IVA ${Math.abs(Number(a.iva) - 10.5) < 0.2 ? '10,5%' : '21%'}${artPromos.length ? ' · <span class="text-emerald-700 font-semibold">Oferta</span>' : ''}</div>
               </td>
               <td class="px-2 py-1.5 text-slate-500 whitespace-nowrap">${this.esc(a.sector)}</td>
               ${branches.map(b => {
@@ -1642,7 +1642,7 @@
             <td class="px-4 py-2 text-slate-500 font-medium tabular-nums">${this.esc(a.codigoInterno)}</td>
             <td class="px-3 py-2 text-slate-600 font-mono text-xs whitespace-nowrap">${cb ? `${this.esc(cb)}${isBalanza ? ' <span class="font-sans text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">PLU</span>' : ''}` : '<span class="text-slate-300">—</span>'}</td>
             <td class="px-3 py-2 font-semibold text-slate-900">
-              ${this.esc(a.nombre)} <span class="text-[11px] font-normal text-slate-400">/${a.esPesable ? 'kg' : 'un'}</span>
+              ${this.esc(a.nombre)} <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">${a.esPesable ? 'KG' : 'UN'}</span> <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">IVA ${Math.abs(Number(a.iva) - 10.5) < 0.2 ? '10,5%' : '21%'}</span>
               ${a.pendienteEtiqueta ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">Etiqueta pend.</span>` : ''}
               ${artPromos.length ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">Oferta</span>` : ''}
             </td>
@@ -1931,7 +1931,7 @@
           this.render();
           let msg = `Importación lista:\n• ${res.creados} artículo(s) nuevo(s) creado(s)\n• ${res.actualizados} artículo(s) actualizado(s)\n• ${res.sinCambios || 0} sin cambios\n• ${res.omitidos} omitido(s)`;
           if (res.errores && res.errores.length) msg += `\n\nObservaciones:\n- ` + res.errores.slice(0, 8).join('\n- ');
-          alert(msg);
+          window.SuiteDialog.alert(msg, { title: 'Importación de artículos', type: 'success' });
         } catch (err) {
           this.toast(err.message, false);
           runBtn.disabled = false;
@@ -2175,8 +2175,11 @@
       const art = ci ? (this.db.articulos || []).find(a => a.codigoInterno === ci) : null;
       const ps = (art && art.preciosSucursal) || {};
       const initIsBalanza = art ? /^\d{1,5}$/.test(String(art.codigoBarras || '').trim()) : true;
+      const initIva = (art && Math.abs(Number(art.iva) - 10.5) < 0.2) ? '10.5' : '21';
+      const origRubro = art ? String(art.rubro || 'ALMACEN').toUpperCase() : '';
+      const origCode = art ? String(art.codigoInterno || '') : '';
 
-      this.openModal(art ? art.nombre : 'Alta de artículo', `
+      this.openModal(art ? `${art.nombre} (${art.codigoInterno})` : 'Alta de artículo', `
         <form id="adm-art-form" class="space-y-3.5 text-xs">
           <div class="grid grid-cols-2 gap-2">
             <div>
@@ -2187,9 +2190,10 @@
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">Código interno (auto)</label>
-              <input id="adm-art-ci" name="codigoInterno" value="${this.esc(art ? art.codigoInterno : '')}" readonly placeholder="Código (auto)" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-100 font-semibold" />
+              <input id="adm-art-ci" name="codigoInterno" value="${this.esc(origCode)}" readonly placeholder="Código (auto)" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-100 font-semibold font-mono" />
             </div>
           </div>
+          <div id="adm-art-sector-change-note" class="hidden p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium"></div>
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de código de barras</label>
@@ -2205,12 +2209,27 @@
             </div>
           </div>
           <input name="nombre" required value="${this.esc(art ? art.nombre : '')}" placeholder="Descripción del artículo *" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold uppercase" />
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="flex items-center gap-2 font-semibold"><input id="adm-art-pes" type="checkbox" name="esPesable" ${(art && art.esPesable) ? 'checked' : ''} /> Pesable por KG</label>
-            <div class="flex items-center gap-2">
-              <span class="font-semibold">Base $</span>
-              <input id="art-base-p" name="precioBase" type="number" step="0.01" min="0" value="${art ? Number(art.precioBase || 0) : 0}" class="w-28 px-2.5 py-1.5 rounded-lg border border-slate-300 font-semibold tabular-nums" />
-              <button type="button" onclick="document.querySelectorAll('.suc-p-inp').forEach(i=>i.value=document.getElementById('art-base-p').value)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 font-semibold cursor-pointer">Copiar a todas</button>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Unidad de venta *</label>
+              <select id="adm-art-unidad" name="unidadVenta" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option value="KG" ${(art && art.esPesable) ? 'selected' : ''}>Por Kilo (KG — pesable)</option>
+                <option value="UN" ${(!art || !art.esPesable) ? 'selected' : ''}>Por Unidad (UN)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Alícuota IVA *</label>
+              <select id="adm-art-iva" name="iva" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option value="21" ${initIva === '21' ? 'selected' : ''}>IVA 21% (General)</option>
+                <option value="10.5" ${initIva === '10.5' ? 'selected' : ''}>IVA 10,5% (Reducida)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Precio base $</label>
+              <div class="flex items-center gap-1.5">
+                <input id="art-base-p" name="precioBase" type="number" step="0.01" min="0" value="${art ? Number(art.precioBase || 0) : 0}" class="w-full px-2.5 py-2 rounded-lg border border-slate-300 font-semibold tabular-nums" />
+                <button type="button" onclick="document.querySelectorAll('.suc-p-inp').forEach(i=>i.value=document.getElementById('art-base-p').value)" class="px-2 py-2 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 font-semibold cursor-pointer whitespace-nowrap" title="Copiar precio base a todas las sucursales">Copiar</button>
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-52 overflow-y-auto">
@@ -2229,7 +2248,9 @@
       const tipoCodSel = document.getElementById('adm-art-tipo-cod');
       const barrasInp = document.getElementById('adm-art-barras');
       const barrasHint = document.getElementById('adm-art-barras-hint');
-      const pesChk = document.getElementById('adm-art-pes');
+      const uniSel = document.getElementById('adm-art-unidad');
+      const ivaSel = document.getElementById('adm-art-iva');
+      const secNote = document.getElementById('adm-art-sector-change-note');
       let lastSigData = null;
 
       const applyTipoCod = () => {
@@ -2251,22 +2272,32 @@
           const r = await this.api('/api/articulos/siguiente-codigo', { rubro: rubSel.value });
           if (r) {
             lastSigData = r;
-            if (!art && r.codigoInterno) ciInp.value = r.codigoInterno;
-            if (!art && autoSelectTipo) {
-              tipoCodSel.value = r.defaultTipoCodigo || 'BALANZA';
-              pesChk.checked = !!r.defaultPesable;
+            if (!art) {
+              if (r.codigoInterno) ciInp.value = r.codigoInterno;
+              if (autoSelectTipo) {
+                tipoCodSel.value = r.defaultTipoCodigo || 'BALANZA';
+                uniSel.value = r.defaultPesable ? 'KG' : 'UN';
+                if (rubSel.value === 'CARNE' || rubSel.value === 'VERDURA' || rubSel.value === 'PANADERIA') ivaSel.value = '10.5';
+                else ivaSel.value = '21';
+              }
+            } else {
+              const changedSector = rubSel.value !== origRubro;
+              if (changedSector && r.codigoInterno) {
+                ciInp.value = r.codigoInterno;
+                secNote.classList.remove('hidden');
+                secNote.innerHTML = `Cambio de sector: el código interno pasará de <b>${this.esc(origCode)}</b> a <b>${this.esc(r.codigoInterno)}</b>. El lugar <b>${this.esc(origCode)}</b> quedará disponible para el próximo artículo que se cree en el sector anterior.`;
+              } else {
+                ciInp.value = origCode;
+                secNote.classList.add('hidden');
+              }
             }
             applyTipoCod();
           }
         } catch (e) {}
       };
       tipoCodSel.onchange = applyTipoCod;
-      if (!art) {
-        rubSel.onchange = () => refreshCode(true);
-        refreshCode(true);
-      } else {
-        refreshCode(false);
-      }
+      rubSel.onchange = () => refreshCode(!art);
+      refreshCode(!art);
 
       document.getElementById('adm-art-form').onsubmit = async (e) => {
         e.preventDefault();
@@ -2274,14 +2305,15 @@
         const preciosSucursal = {};
         document.querySelectorAll('.suc-p-inp').forEach(inp => { preciosSucursal[inp.getAttribute('data-suc')] = Number(inp.value) || 0; });
         try {
-          await this.api('/api/articulos/guardar', {
+          const res = await this.api('/api/articulos/guardar', {
+            codigoInternoOriginal: origCode,
             codigoInterno: fd.get('codigoInterno'),
             tipoCodigo: tipoCodSel.value,
             codigoBarras: String(fd.get('codigoBarras') || '').trim(),
             nombre: String(fd.get('nombre') || '').toUpperCase(),
             rubro: fd.get('rubro'),
-            iva: 21,
-            esPesable: fd.get('esPesable') === 'on',
+            iva: parseFloat(fd.get('iva')) || 21,
+            esPesable: fd.get('unidadVenta') === 'KG',
             precioBase: Number(fd.get('precioBase')) || 0,
             preciosSucursal,
             usuario: this.getAdminActorName()
@@ -2289,7 +2321,7 @@
           this.closeModal();
           await this.reload();
           this.render();
-          this.toast('Artículo guardado');
+          this.toast(res && res.codigoReasignado ? `Sector actualizado: ${res.codigoAnterior} → ${res.articulo.codigoInterno}` : 'Artículo guardado');
         } catch (err) {
           this.toast(err.message || 'No se pudo guardar el artículo', false);
         }
@@ -2409,8 +2441,12 @@
                     ${razones.map(rs => {
                       const asig = rs.sucursalesAsignadas || [];
                       const pvsRs = rs.puntosVentaPorSucursal || {};
+                      const parsePvs = (v) => {
+                        if (Array.isArray(v)) return v.map(x => parseInt(x, 10)).filter(n => n > 0);
+                        return String(v || '').split(/[,;\s\/|]+/).map(x => parseInt(x, 10)).filter(n => n > 0);
+                      };
                       const cuitClean = String(rs.cuit || '').replace(/-/g, '').trim();
-                      const completa = !!rs.habilitadoFiscal && (rs.modo === 'HOMOLOGACION' || rs.modo === 'PRODUCCION') && cuitClean.length === 11 && !!(rs.certificadoRuta || rs.certificadoCargado) && !!rs.clavePrivadaCargada && asig.length > 0 && asig.every(sid => Number(pvsRs[sid]) > 0);
+                      const completa = !!rs.habilitadoFiscal && (rs.modo === 'HOMOLOGACION' || rs.modo === 'PRODUCCION') && cuitClean.length === 11 && !!(rs.certificadoRuta || rs.certificadoCargado) && !!rs.clavePrivadaCargada && asig.length > 0 && asig.every(sid => parsePvs(pvsRs[sid]).length > 0);
                       return `
                         <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 space-y-3 text-xs">
                           <div class="flex items-start justify-between gap-2">
@@ -2418,32 +2454,35 @@
                               <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-sm text-slate-900">${this.esc(rs.razonSocial)}</span>
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${completa ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${completa ? ('Habilitada · ' + this.esc(rs.modo)) : 'Incompleta / Bloqueada'}</span>
+                                ${rs.arcaVerificadoFecha ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${rs.arcaVerificadoOk ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}" title="${this.esc(rs.arcaVerificadoMensaje || '')}">${rs.arcaVerificadoOk ? 'ARCA Verificada ✓' : 'ARCA con error'} (${this.esc(rs.arcaVerificadoFecha)})</span>` : ''}
                               </div>
-                              <div class="text-slate-500 mt-0.5 tabular-nums">CUIT: <b class="text-slate-800">${this.esc(rs.cuit || 'Sin cargar')}</b> · ${this.esc(rs.condicionIva || 'IVA Resp. Inscripto')}</div>
+                              <div class="text-slate-500 mt-0.5 tabular-nums">CUIT: <b class="text-slate-800">${this.esc(rs.cuit || 'Sin cargar')}</b> · ${this.esc(rs.condicionIva || 'IVA Resp. Inscripto')}${rs.inicioActividades ? ` · Inicio Act.: <b class="text-slate-800">${this.esc(rs.inicioActividades)}</b>` : ''}</div>
                               ${rs.domicilioFiscal ? `<div class="text-slate-500 text-[11px]">${this.esc(rs.domicilioFiscal)}</div>` : ''}
                             </div>
-                            <div class="flex gap-1.5 shrink-0">
+                            <div class="flex flex-wrap gap-1.5 shrink-0">
+                              <button onclick="CajasApp.testArcaConnection('${this.esc(rs.id)}')" class="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold cursor-pointer">Probar ARCA</button>
                               <button data-edit-only="true" onclick="CajasApp.openRazonSocialModal('${this.esc(rs.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 font-semibold cursor-pointer">Editar</button>
                               <button data-edit-only="true" onclick="CajasApp.deleteRazonSocial('${this.esc(rs.id)}')" class="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer">Eliminar</button>
                             </div>
                           </div>
 
                           <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 rounded-lg p-2.5 border border-slate-100">
-                            <div>Certificado: <b class="${rs.certificadoCargado ? 'text-emerald-700' : 'text-rose-700'}">${rs.certificadoCargado ? 'Cargado' : 'Pendiente'}</b></div>
-                            <div>Clave privada: <b class="${rs.clavePrivadaCargada ? 'text-emerald-700' : 'text-rose-700'}">${rs.clavePrivadaCargada ? 'Cargada' : 'Pendiente'}</b></div>
+                            <div>Certificado: <b class="${rs.certificadoCargado ? 'text-emerald-700' : 'text-rose-700'}">${rs.certificadoCargado ? ('Cargado' + (rs.certificadoVencimiento ? ' (vto ' + this.esc(rs.certificadoVencimiento) + ')' : '')) : 'Pendiente'}</b></div>
+                            <div>Clave privada: <b class="${rs.clavePrivadaCargada ? 'text-emerald-700' : 'text-rose-700'}">${rs.clavePrivadaCargada ? 'Cargada (nube + local)' : 'Pendiente'}</b></div>
                             <div>IIBB: <b>${this.esc(rs.ingresosBrutos || '—')}</b></div>
-                            <div>Entorno: <b>${this.esc(rs.modo || 'NO_CONFIGURADO')}</b></div>
+                            <div>Inicio Actividades: <b>${this.esc(rs.inicioActividades || 'Sin cargar')}</b></div>
                           </div>
 
                           <div>
-                            <div class="text-[10.5px] font-bold uppercase text-slate-500 mb-1.5">Sucursales asignadas (${asig.length})</div>
+                            <div class="text-[10.5px] font-bold uppercase text-slate-500 mb-1.5">Sucursales y Puntos de Venta asignados (${asig.length})</div>
                             ${asig.length === 0 ? `<div class="text-slate-400 italic">Sin sucursales asignadas</div>` : `
                               <div class="flex flex-wrap gap-1.5">
                                 ${asig.map(sid => {
                                   const b = branches.find(x => x.id === sid);
                                   const bName = b ? b.nombre : sid;
-                                  const pvNum = Number(pvsRs[sid] || 0);
-                                  return `<span class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 font-semibold">${this.esc(bName)} · <span class="tabular-nums text-blue-700">PV ${pvNum > 0 ? String(pvNum).padStart(4, '0') : 'S/A'}</span></span>`;
+                                  const pvNums = parsePvs(pvsRs[sid]);
+                                  const pvTxt = pvNums.length > 0 ? pvNums.map(n => String(n).padStart(4, '0')).join(', ') : 'S/A';
+                                  return `<span class="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 font-semibold">${this.esc(bName)} · <span class="tabular-nums text-blue-700">PV ${pvTxt}</span></span>`;
                                 }).join('')}
                               </div>`}
                           </div>
@@ -2476,6 +2515,45 @@
       }
     },
 
+    async testArcaConnection(rsId) {
+      this.openModal('Verificación de Conexión Real con ARCA', `
+        <div class="py-8 text-center space-y-2 text-xs text-slate-600">
+          <div class="font-bold text-slate-900 text-sm">Consultando servidores oficiales de ARCA (WSAA + WSFEv1)...</div>
+          <div>Verificando conectividad, certificado digital, Ticket de Acceso y puntos de venta habilitados.</div>
+        </div>`, 'max-w-lg');
+      try {
+        const res = await this.api('/api/arca/probar-conexion', { razonSocialId: rsId, usuario: this.getAdminActorName() });
+        const steps = Array.isArray(res.steps) ? res.steps : [];
+        this.openModal('Resultado de Conexión Real con ARCA', `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl border ${res.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}">
+              <div class="font-bold text-sm">${res.ok ? 'Conectado y verificado con ARCA ✓' : 'No se pudo completar la conexión con ARCA'}</div>
+              <div class="mt-0.5">${this.esc(res.message || '')}</div>
+              <div class="text-[10.5px] opacity-80 mt-1">Entorno: <b>${this.esc(res.modo || '')}</b> · CUIT: <b>${this.esc(res.cuit || '—')}</b> · Verificado: ${this.esc(res.checkedAt || '')}</div>
+            </div>
+            <div class="space-y-2">
+              ${steps.map(st => `
+                <div class="p-2.5 rounded-lg border ${st.ok ? 'bg-white border-slate-200' : 'bg-rose-50/40 border-rose-200'}">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-slate-800">${this.esc(st.paso)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${st.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${st.ok ? 'OK' : 'ERROR'}</span>
+                  </div>
+                  <div class="text-slate-600 mt-1 break-words">${this.esc(st.detalle || '')}</div>
+                </div>`).join('')}
+            </div>
+            <button onclick="CajasApp.closeModal()" class="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer">Cerrar</button>
+          </div>`, 'max-w-lg');
+        await this.reload();
+        this.render();
+      } catch (err) {
+        this.openModal('Error al probar conexión ARCA', `
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-semibold">${this.esc(err.message || 'Error consultando ARCA')}</div>
+            <button onclick="CajasApp.closeModal()" class="w-full py-2 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">Cerrar</button>
+          </div>`, 'max-w-md');
+      }
+    },
+
     openRazonSocialModal(rsId = null) {
       const arca = this.db.arcaConfig || {};
       const razones = Array.isArray(arca.razonesSociales) ? arca.razonesSociales : [];
@@ -2483,6 +2561,11 @@
       const branches = this.getRetailBranches();
       const myAsig = new Set(rs && Array.isArray(rs.sucursalesAsignadas) ? rs.sucursalesAsignadas : []);
       const myPvs = (rs && rs.puntosVentaPorSucursal) || {};
+      const fmtPvInput = (v) => {
+        if (Array.isArray(v)) return v.filter(n => Number(n) > 0).join(', ');
+        const n = parseInt(v, 10);
+        return n > 0 ? String(n) : (typeof v === 'string' ? v : '');
+      };
 
       // Mapa de sucursales ya tomadas por OTRA razón social
       const otherOwners = {};
@@ -2506,15 +2589,15 @@
               <input name="razonSocial" required value="${this.esc(rs ? rs.razonSocial : '')}" placeholder="Ej: Carnes Mignani S.R.L." class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
             </div>
             <div>
-              <label class="block font-semibold text-slate-600 mb-1">CUIT (11 dígitos)</label>
+              <label class="block font-semibold text-slate-600 mb-1">CUIT (11 dígitos) *</label>
               <input name="cuit" value="${this.esc(rs ? rs.cuit : '')}" placeholder="30-12345678-9" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold tabular-nums" />
             </div>
             <div>
               <label class="block font-semibold text-slate-600 mb-1">Entorno ARCA</label>
               <select name="modo" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
                 <option value="NO_CONFIGURADO" ${(!rs || !rs.modo || rs.modo === 'NO_CONFIGURADO') ? 'selected' : ''}>Sin configurar</option>
-                <option value="HOMOLOGACION" ${(rs && rs.modo === 'HOMOLOGACION') ? 'selected' : ''}>Homologación</option>
-                <option value="PRODUCCION" ${(rs && rs.modo === 'PRODUCCION') ? 'selected' : ''}>Producción</option>
+                <option value="HOMOLOGACION" ${(rs && rs.modo === 'HOMOLOGACION') ? 'selected' : ''}>Homologación (Pruebas ARCA)</option>
+                <option value="PRODUCCION" ${(rs && rs.modo === 'PRODUCCION') ? 'selected' : ''}>Producción (Legal)</option>
               </select>
             </div>
             <div>
@@ -2525,40 +2608,62 @@
               </select>
             </div>
             <div>
+              <label class="block font-semibold text-slate-600 mb-1">Fecha Inicio de Actividades *</label>
+              <input name="inicioActividades" value="${this.esc(rs ? rs.inicioActividades : '')}" placeholder="Ej: 01/03/2018" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold tabular-nums" />
+            </div>
+            <div>
               <label class="block font-semibold text-slate-600 mb-1">Ingresos Brutos</label>
               <input name="ingresosBrutos" value="${this.esc(rs ? rs.ingresosBrutos : '')}" placeholder="N° IIBB" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
             </div>
-            <div>
+            <div class="sm:col-span-2">
               <label class="block font-semibold text-slate-600 mb-1">Domicilio Fiscal</label>
-              <input name="domicilioFiscal" value="${this.esc(rs ? rs.domicilioFiscal : '')}" placeholder="Dirección fiscal" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+              <input name="domicilioFiscal" value="${this.esc(rs ? rs.domicilioFiscal : '')}" placeholder="Dirección fiscal completa" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-            <div class="space-y-1">
-              <label class="block font-semibold text-slate-600">Certificado (.crt / .pfx)</label>
-              <input name="certificadoRuta" value="${this.esc(rs ? rs.certificadoRuta : '')}" placeholder="Ruta o alias" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-              <label class="flex items-center gap-2 text-[11px] text-slate-600"><input type="checkbox" name="certificadoCargado" ${(rs && rs.certificadoCargado) ? 'checked' : ''} /> Certificado cargado</label>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-slate-800">Certificado Digital ARCA (se guarda cifrado en la nube y en caché local de cada caja)</div>
+              ${rs && rs.certificadoCargado ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Cargado${rs.certificadoVencimiento ? ' · vto ' + this.esc(rs.certificadoVencimiento) : ''}</span>` : ''}
             </div>
-            <div class="space-y-1">
-              <label class="block font-semibold text-slate-600">Clave Privada (.key)</label>
-              <input name="clavePrivadaRuta" value="${this.esc(rs ? rs.clavePrivadaRuta : '')}" placeholder="Ruta clave privada" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
-              <label class="flex items-center gap-2 text-[11px] text-slate-600"><input type="checkbox" name="clavePrivadaCargada" ${(rs && rs.clavePrivadaCargada) ? 'checked' : ''} /> Clave privada cargada</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block font-semibold text-slate-600 mb-1">Opción A: Certificado (.crt / .pem)</label>
+                <input id="rs-file-crt" type="file" accept=".crt,.pem,.cer" class="w-full text-[11px] bg-white px-2 py-1.5 rounded-lg border border-slate-300" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-600 mb-1">Clave Privada (.key / .pem)</label>
+                <input id="rs-file-key" type="file" accept=".key,.pem" class="w-full text-[11px] bg-white px-2 py-1.5 rounded-lg border border-slate-300" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-600 mb-1">Opción B: Archivo único (.pfx / .p12)</label>
+                <input id="rs-file-pfx" type="file" accept=".pfx,.p12" class="w-full text-[11px] bg-white px-2 py-1.5 rounded-lg border border-slate-300" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-600 mb-1">Contraseña del .pfx (si tiene)</label>
+                <input id="rs-pfx-pass" name="pfxPassword" type="password" placeholder="Opcional" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white" />
+              </div>
+            </div>
+            <div id="rs-cert-status" class="text-[11px] text-slate-500">
+              ${rs && rs.certificadoRuta ? `Actual: <b>${this.esc(rs.certificadoRuta)}</b>${rs.clavePrivadaRuta ? ' + <b>' + this.esc(rs.clavePrivadaRuta) + '</b>' : ''}. Subí nuevos archivos solo si querés reemplazarlo.` : 'Cargá el .crt + .key emitidos por ARCA (o un .pfx) y se sincronizarán cifrados a todas las cajas.'}
             </div>
           </div>
 
-          <div class="pt-2 border-t border-slate-100 space-y-2">
-            <div class="font-bold text-slate-800">Sucursales asignadas y Punto de Venta (exclusivo 1:N)</div>
-            <div class="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+          <div class="pt-1 space-y-2">
+            <div>
+              <div class="font-bold text-slate-800">Sucursales asignadas y Puntos de Venta ARCA</div>
+              <div class="text-[11px] text-slate-500">Si una sucursal tiene más de un punto de venta (ej: varias cajas), escribí los números separados por coma (ej: <b>1, 2, 3</b>).</div>
+            </div>
+            <div class="border border-slate-200 rounded-xl overflow-hidden max-h-52 overflow-y-auto">
               <table class="w-full text-xs">
                 <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px]">
-                  <tr><th class="text-left px-3 py-2">Sucursal</th><th class="text-right px-3 py-2 w-36">N° PV ARCA</th></tr>
+                  <tr><th class="text-left px-3 py-2">Sucursal</th><th class="text-right px-3 py-2 w-44">N° Punto(s) de Venta</th></tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                   ${branches.map(b => {
                     const owner = otherOwners[b.id];
                     const checked = myAsig.has(b.id);
-                    const pvVal = Number(myPvs[b.id] || 0);
+                    const pvValStr = fmtPvInput(myPvs[b.id]);
                     return `
                       <tr class="${owner ? 'bg-slate-50 opacity-60' : ''}">
                         <td class="px-3 py-2">
@@ -2569,7 +2674,7 @@
                           </label>
                         </td>
                         <td class="px-3 py-1.5 text-right">
-                          <input type="number" min="0" max="99999" data-rs-pv="${this.esc(b.id)}" value="${pvVal > 0 ? pvVal : ''}" ${owner ? 'disabled' : ''} placeholder="Ej: 1" class="rs-pv-inp w-24 px-2 py-1 text-right rounded border border-slate-300 font-semibold tabular-nums" />
+                          <input type="text" data-rs-pv="${this.esc(b.id)}" value="${this.esc(pvValStr)}" ${owner ? 'disabled' : ''} placeholder="Ej: 1, 2" class="rs-pv-inp w-36 px-2.5 py-1 text-right rounded border border-slate-300 font-semibold tabular-nums" />
                         </td>
                       </tr>`;
                   }).join('')}
@@ -2578,8 +2683,24 @@
             </div>
           </div>
 
-          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar Razón Social</button>
+          <div class="flex gap-2">
+            <button type="submit" class="flex-1 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar Razón Social</button>
+            ${rs ? `<button type="button" onclick="CajasApp.testArcaConnection('${this.esc(rs.id)}')" class="px-4 py-2.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold cursor-pointer">Probar Conexión ARCA</button>` : ''}
+          </div>
         </form>`, 'max-w-2xl');
+
+      const readFileAsText = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = rej; r.readAsText(f); });
+      const readFileAsBase64 = (f) => new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => {
+          const bytes = new Uint8Array(r.result);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          res(btoa(bin));
+        };
+        r.onerror = rej;
+        r.readAsArrayBuffer(f);
+      });
 
       document.getElementById('rs-form').onsubmit = async (e) => {
         e.preventDefault();
@@ -2591,34 +2712,49 @@
             const sid = chk.value;
             sucursalesAsignadas.push(sid);
             const pvInp = document.querySelector(`.rs-pv-inp[data-rs-pv="${sid}"]`);
-            puntosVentaPorSucursal[sid] = pvInp ? (parseInt(pvInp.value, 10) || 0) : 0;
+            const rawPv = pvInp ? String(pvInp.value || '').trim() : '';
+            const pvArr = rawPv.split(/[,;\s\/|]+/).map(x => parseInt(x, 10)).filter(n => n > 0);
+            puntosVentaPorSucursal[sid] = pvArr.length > 1 ? pvArr : (pvArr[0] || 0);
           }
         });
-        const certRuta = String(fd.get('certificadoRuta') || '').trim();
-        const claveRuta = String(fd.get('clavePrivadaRuta') || '').trim();
+
+        const payload = {
+          id: rs ? rs.id : '',
+          habilitadoFiscal: fd.get('habilitadoFiscal') === 'on',
+          razonSocial: fd.get('razonSocial'),
+          cuit: fd.get('cuit'),
+          modo: fd.get('modo'),
+          condicionIva: fd.get('condicionIva'),
+          inicioActividades: String(fd.get('inicioActividades') || '').trim(),
+          ingresosBrutos: fd.get('ingresosBrutos'),
+          domicilioFiscal: fd.get('domicilioFiscal'),
+          sucursalesAsignadas,
+          puntosVentaPorSucursal
+        };
+
+        const crtFile = document.getElementById('rs-file-crt')?.files?.[0];
+        const keyFile = document.getElementById('rs-file-key')?.files?.[0];
+        const pfxFile = document.getElementById('rs-file-pfx')?.files?.[0];
         try {
-          await this.api('/api/arca/razon-social/guardar', {
-            id: rs ? rs.id : '',
-            habilitadoFiscal: fd.get('habilitadoFiscal') === 'on',
-            razonSocial: fd.get('razonSocial'),
-            cuit: fd.get('cuit'),
-            modo: fd.get('modo'),
-            condicionIva: fd.get('condicionIva'),
-            ingresosBrutos: fd.get('ingresosBrutos'),
-            domicilioFiscal: fd.get('domicilioFiscal'),
-            certificadoRuta: certRuta,
-            certificadoCargado: (fd.get('certificadoCargado') === 'on') || certRuta.length > 0,
-            clavePrivadaRuta: claveRuta,
-            clavePrivadaCargada: (fd.get('clavePrivadaCargada') === 'on') || claveRuta.length > 0,
-            sucursalesAsignadas,
-            puntosVentaPorSucursal
-          });
+          if (pfxFile) {
+            payload.pfxFileName = pfxFile.name;
+            payload.pfxBase64Content = await readFileAsBase64(pfxFile);
+            payload.pfxPassword = String(fd.get('pfxPassword') || '');
+          } else if (crtFile || keyFile) {
+            if (!crtFile || !keyFile) throw new Error('Subí ambos archivos: certificado (.crt) y clave privada (.key).');
+            payload.certFileName = crtFile.name;
+            payload.keyFileName = keyFile.name;
+            payload.certPemContent = await readFileAsText(crtFile);
+            payload.keyPemContent = await readFileAsText(keyFile);
+          }
+
+          await this.api('/api/arca/razon-social/guardar', payload);
           this.closeModal();
           await this.reload();
           this.render();
-          this.toast('Razón social fiscal guardada');
+          this.toast('Razón social fiscal guardada correctamente');
         } catch (err) {
-          this.toast(err.message || 'No se pudo guardar', 'error');
+          this.toast(err.message || 'No se pudo guardar', false);
         }
       };
     },

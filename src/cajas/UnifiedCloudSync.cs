@@ -57,6 +57,7 @@ namespace SistemaVentasPos
         private long _cachedMayExpUnix = 0;
 
         public bool IsCloudOnline { get; private set; }
+        public bool HasCompletedInitialCloudPull { get; private set; }
 
         public List<Dictionary<string, object>> FetchOpenTurnosLive()
         {
@@ -110,14 +111,20 @@ namespace SistemaVentasPos
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { PullAllFromUnifiedCloud(true); } catch { }
+                try
+                {
+                    // Siempre vaciar primero la cola offline pendiente antes de bajar estado de la nube
+                    FlushOfflineQueue();
+                    if (PullAllFromUnifiedCloud(true)) HasCompletedInitialCloudPull = true;
+                }
+                catch { }
             });
             _bgTimer = new Timer(_ =>
             {
                 try
                 {
                     FlushOfflineQueue();
-                    PullAllFromUnifiedCloud(false);
+                    if (PullAllFromUnifiedCloud(false)) HasCompletedInitialCloudPull = true;
                 }
                 catch { }
             }, null, intervalMs, intervalMs);
@@ -350,7 +357,7 @@ namespace SistemaVentasPos
                 // 6b. Lectura relacional POS desde tablas pos_* (sin límite JSON de 250 ventas)
                 List<object> posTurnosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?select=puesto_key,estado,data", PosSupabaseKey, PosSupabaseKey);
                 List<object> posRazonesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_razones_sociales?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
-                List<object> posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias,operadores_empleados_map)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
+                List<object> posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias,operadores_empleados_map,arca_certs_bundle)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
                 List<object> posCierresRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?select=data&order=fecha_cierre.desc,numero.desc&limit=500", PosSupabaseKey, PosSupabaseKey);
                 List<object> posVentasRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_ventas?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
                 List<object> posMovsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_movimientos_caja?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
@@ -391,6 +398,7 @@ namespace SistemaVentasPos
                 Dictionary<string, object> arcaMetaRemote = null;
                 Dictionary<string, object> secuenciasRemote = null;
                 Dictionary<string, object> opEmpMapRemote = null;
+                Dictionary<string, object> arcaCertsRemote = null;
                 if (posCfgGenRows != null)
                 {
                     foreach (object co in posCfgGenRows)
@@ -404,7 +412,13 @@ namespace SistemaVentasPos
                             secuenciasRemote = (Dictionary<string, object>)cd["valor"];
                         else if (k == "operadores_empleados_map" && cd.ContainsKey("valor") && cd["valor"] is Dictionary<string, object>)
                             opEmpMapRemote = (Dictionary<string, object>)cd["valor"];
+                        else if (k == "arca_certs_bundle" && cd.ContainsKey("valor") && cd["valor"] is Dictionary<string, object>)
+                            arcaCertsRemote = (Dictionary<string, object>)cd["valor"];
                     }
+                }
+                if (arcaCertsRemote != null && arcaCertsRemote.Count > 0)
+                {
+                    ArcaWsClient.ImportCloudCertBlobsToLocal(_db.AppDataDir, arcaCertsRemote);
                 }
 
                 // 7. Interpases reales desde Google Apps Script (cada 12s o si se fuerza)
@@ -467,7 +481,10 @@ namespace SistemaVentasPos
                             ? SharedLocalDatabase.Bool(bd, "es_sucursal_venta", !esCentroDefault)
                             : !esCentroDefault;
                         bool esCentro = !esSucVenta;
-                        int pvFiscal = savedPvs.ContainsKey(id) ? SharedLocalDatabase.IntVal(savedPvs, id) : 0;
+                        var pvListBranch = savedPvs.ContainsKey(id) ? SharedLocalDatabase.ParsePvList(savedPvs[id]) : new List<int>();
+                        int pvFiscal = pvListBranch.Count > 0 ? pvListBranch[0] : 0;
+                        var pvObjList = new List<object>();
+                        foreach (int pvN in pvListBranch) pvObjList.Add(pvN);
 
                         var sObj = new Dictionary<string, object>();
                         sObj["id"] = id;
@@ -477,6 +494,7 @@ namespace SistemaVentasPos
                         sObj["nombre"] = nom;
                         sObj["direccion"] = cod;
                         sObj["puntoVentaArca"] = pvFiscal;
+                        sObj["puntosVentaArca"] = pvObjList;
                         sObj["esProduccion"] = esProd;
                         sObj["esCentroReceptor"] = esCentro;
                         sObj["esSucursalVenta"] = esSucVenta;
@@ -843,12 +861,12 @@ namespace SistemaVentasPos
                         }
                         // Preservar interpases locales pendientes de subir en la cola offline para evitar parpadeos
                         var pendingLocalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        var queue = SharedLocalDatabase.GetObjList(local, "syncQueue");
+                        var queue = SharedLocalDatabase.GetObjList(local, "colaNubePendiente");
                         foreach (object qo in queue)
                         {
                             var qd = qo as Dictionary<string, object>;
                             if (qd == null) continue;
-                            string qt = SharedLocalDatabase.Str(qd, "actionType", "");
+                            string qt = SharedLocalDatabase.Str(qd, "action", "");
                             if (!qt.StartsWith("INTERPASE_", StringComparison.OrdinalIgnoreCase)) continue;
                             var qp = SharedLocalDatabase.GetDict(qd, "payload");
                             string qid = SharedLocalDatabase.Str(qp, "localId", SharedLocalDatabase.Str(qp, "id", ""));
@@ -1568,6 +1586,11 @@ namespace SistemaVentasPos
                 var cfgGenRows = new List<object>();
                 cfgGenRows.Add(new Dictionary<string, object> { { "clave", "arca_meta" }, { "valor", arca }, { "updated_at", DateTime.UtcNow.ToString("o") } });
                 cfgGenRows.Add(new Dictionary<string, object> { { "clave", "secuencias" }, { "valor", SharedLocalDatabase.GetDict(snap, "secuencias") }, { "updated_at", DateTime.UtcNow.ToString("o") } });
+                var localCertBlobs = ArcaWsClient.ExportAllLocalCertBlobsForCloud(_db.AppDataDir);
+                if (localCertBlobs.Count > 0)
+                {
+                    cfgGenRows.Add(new Dictionary<string, object> { { "clave", "arca_certs_bundle" }, { "valor", localCertBlobs }, { "updated_at", DateTime.UtcNow.ToString("o") } });
+                }
                 ok = UpsertRowsBatched(PosSupabaseUrl, "pos_config_general", "clave", cfgGenRows, PosSupabaseKey, 20) && ok;
 
                 var razones = SharedLocalDatabase.GetObjList(arca, "razonesSociales");
@@ -2063,6 +2086,16 @@ namespace SistemaVentasPos
                     string prId = SharedLocalDatabase.Str(p, "id", "").Trim();
                     if (string.IsNullOrEmpty(prId)) return true;
                     HttpJson(PosSupabaseUrl + "/rest/v1/pos_promociones?id=eq." + Uri.EscapeDataString(prId), "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
+                    return true;
+                }
+
+                if (actionType == "ARTICULO_RENOMBRAR_CODIGO")
+                {
+                    string oldCode = SharedLocalDatabase.Str(p, "oldCodigoInterno", "").Trim();
+                    if (string.IsNullOrEmpty(oldCode)) return true;
+                    string esc = Uri.EscapeDataString(oldCode);
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?codigo_interno=eq." + esc, "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos?codigo_interno=eq." + esc, "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
                     return true;
                 }
 

@@ -224,6 +224,17 @@
       });
     }
 
+    async function hashOfflineCred(user, pass) {
+      const raw = 'MIGNANI-ADMIN-OFFLINE-v4|' + String(user || '').trim().toLowerCase() + '|' + String(pass || '');
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      let h = 2166136261;
+      for (let i = 0; i < raw.length; i++) { h ^= raw.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return 'fnv:' + (h >>> 0).toString(16);
+    }
+
     async function handleInternalLogin(e) {
       e.preventDefault();
       const errEl = document.getElementById('login-err');
@@ -234,26 +245,48 @@
         const username = document.getElementById('l-user').value.trim();
         const password = document.getElementById('l-pass').value;
         const remember = document.getElementById('l-remember').checked;
+        let loggedUser = null;
+        let offlineMode = false;
 
-        const { data, error } = await sb.rpc('autenticar_usuario_interno', {
-          p_username: username,
-          p_password: password
-        });
-        if (error) throw error;
-        if (!data || !data.ok) {
-          errEl.textContent = (data && data.error) || 'Credenciales inválidas.';
-          errEl.classList.remove('hidden');
-          return;
+        try {
+          const { data, error } = await sb.rpc('autenticar_usuario_interno', {
+            p_username: username,
+            p_password: password
+          });
+          if (error) throw error;
+          if (!data || !data.ok) {
+            errEl.textContent = (data && data.error) || 'Credenciales inválidas.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+          loggedUser = data.user;
+          try {
+            const cache = JSON.parse(localStorage.getItem('mignani_offline_auth_v1') || '{}');
+            cache[username.toLowerCase()] = { hash: await hashOfflineCred(username, password), user: loggedUser, savedAt: new Date().toISOString() };
+            localStorage.setItem('mignani_offline_auth_v1', JSON.stringify(cache));
+          } catch (_) {}
+        } catch (netErr) {
+          // Respaldo sin conexión: validar contra credenciales cacheadas del último inicio online en esta PC
+          const cache = JSON.parse(localStorage.getItem('mignani_offline_auth_v1') || '{}');
+          const rec = cache[username.toLowerCase()];
+          const h = await hashOfflineCred(username, password);
+          if (rec && rec.hash === h && rec.user) {
+            loggedUser = rec.user;
+            offlineMode = true;
+          } else {
+            throw netErr;
+          }
         }
 
         await fetch('/api/suite/auth-login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user: data.user, remember })
+          body: JSON.stringify({ user: loggedUser, remember })
         });
-        currentUser = data.user;
+        currentUser = loggedUser;
         document.getElementById('l-pass').value = '';
         showDashboard();
+        if (offlineMode) showToast('Modo sin conexión: sesión iniciada con credenciales locales');
       } catch (err) {
         errEl.textContent = err.message || 'Error al iniciar sesión.';
         errEl.classList.remove('hidden');

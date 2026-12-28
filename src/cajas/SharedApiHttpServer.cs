@@ -271,7 +271,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "3.6.0";
+            return "4.0.0";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
@@ -280,6 +280,7 @@ namespace SistemaVentasPos
             var copy = new Dictionary<string, object>();
             foreach (var kv in snap)
             {
+                if (string.Equals(kv.Key, "offlineInternalUsers", StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(kv.Key, "usuarios", StringComparison.OrdinalIgnoreCase) && kv.Value is IEnumerable && !(kv.Value is string))
                 {
                     var safeUsers = new List<object>();
@@ -310,9 +311,11 @@ namespace SistemaVentasPos
                     var arcaCfgPing = SharedLocalDatabase.GetDict(snap, "arcaConfig");
                     var pcPing = _db.GetPcSettings();
                     string defSucPing = SharedLocalDatabase.Str(pcPing, "sucursalDefault", "");
-                    bool arcaConfPing = SharedLocalDatabase.IsArcaConfigurada(snap, defSucPing);
+                    bool arcaConfPing = SharedLocalDatabase.IsArcaConfigurada(snap, defSucPing, _db.AppDataDir);
                     var rsPing = SharedLocalDatabase.GetRazonSocialForSucursal(snap, defSucPing);
                     int pendArca = CountPendingArcaInSnapshot(snap);
+                    int pcPvPing = SharedLocalDatabase.IntVal(pcPing, "puntoVentaFiscal");
+                    var pvListPing = SharedLocalDatabase.GetPuntosVentaForSucursal(snap, defSucPing);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
                     r["revision"] = snap.ContainsKey("revision") ? snap["revision"] : 1;
@@ -322,6 +325,11 @@ namespace SistemaVentasPos
                     r["arcaOnline"] = arcaConfPing && IsArcaOnline(rsPing ?? arcaCfgPing);
                     r["arcaColaPendientes"] = pendArca;
                     r["razonSocialActiva"] = rsPing;
+                    r["puntosVentaSucursal"] = pvListPing;
+                    r["puntoVentaActivo"] = SharedLocalDatabase.GetPuntoVentaForSucursal(snap, defSucPing, pcPvPing);
+                    r["cloudOnline"] = _cloudSync == null || _cloudSync.IsCloudOnline;
+                    r["cloudHydrated"] = _cloudSync == null || _cloudSync.HasCompletedInitialCloudPull;
+                    r["colaNubePendienteCount"] = SharedLocalDatabase.GetObjList(snap, "colaNubePendiente").Count;
                     return r;
                 }
 
@@ -331,8 +339,10 @@ namespace SistemaVentasPos
                     var arcaCfgBoot = SharedLocalDatabase.GetDict(snap, "arcaConfig");
                     var pcBoot = _db.GetPcSettings();
                     string defSucBoot = SharedLocalDatabase.Str(pcBoot, "sucursalDefault", "");
-                    bool arcaConfBoot = SharedLocalDatabase.IsArcaConfigurada(snap, defSucBoot);
+                    bool arcaConfBoot = SharedLocalDatabase.IsArcaConfigurada(snap, defSucBoot, _db.AppDataDir);
                     var rsBoot = SharedLocalDatabase.GetRazonSocialForSucursal(snap, defSucBoot);
+                    int pcPvBoot = SharedLocalDatabase.IntVal(pcBoot, "puntoVentaFiscal");
+                    var pvListBoot = SharedLocalDatabase.GetPuntosVentaForSucursal(snap, defSucBoot);
                     var r = new Dictionary<string, object>();
                     r["ok"] = true;
                     r["appVersion"] = ReadInstalledAppVersion();
@@ -343,6 +353,11 @@ namespace SistemaVentasPos
                     r["arcaOnline"] = arcaConfBoot && IsArcaOnline(rsBoot ?? arcaCfgBoot);
                     r["arcaColaPendientes"] = CountPendingArcaInSnapshot(snap);
                     r["razonSocialActiva"] = rsBoot;
+                    r["puntosVentaSucursal"] = pvListBoot;
+                    r["puntoVentaActivo"] = SharedLocalDatabase.GetPuntoVentaForSucursal(snap, defSucBoot, pcPvBoot);
+                    r["cloudOnline"] = _cloudSync == null || _cloudSync.IsCloudOnline;
+                    r["cloudHydrated"] = _cloudSync == null || _cloudSync.HasCompletedInitialCloudPull;
+                    r["colaNubePendienteCount"] = SharedLocalDatabase.GetObjList(snap, "colaNubePendiente").Count;
                     return r;
                 }
 
@@ -414,6 +429,7 @@ namespace SistemaVentasPos
 
                 if (path == "/api/arca/estado-conexion") return ApiSetEstadoConexionArca(body);
                 if (path == "/api/arca/procesar-cola") return ProcessPendingArcaQueue();
+                if (path == "/api/arca/probar-conexion") return ApiProbarConexionArca(body);
 
                 if (path == "/api/clientes/guardar") return ApiGuardarCliente(body);
                 if (path == "/api/clientes/pago-ctacte") return ApiPagoCtaCte(body);
@@ -503,20 +519,77 @@ namespace SistemaVentasPos
                 }
             }
 
-            // Autenticación unificada contra sistema_usuarios del Panel Administrativo Unificado
-            if (_cloudSync != null && !string.IsNullOrEmpty(userIdOrName) && !string.IsNullOrEmpty(pinOrSecret))
+            // Autenticación unificada contra sistema_usuarios del Panel Administrativo Unificado (con caché segura offline)
+            if (!string.IsNullOrEmpty(userIdOrName) && !string.IsNullOrEmpty(pinOrSecret))
             {
-                var cloudUser = _cloudSync.TryAuthenticateInternalUser(userIdOrName, pinOrSecret);
-                if (cloudUser != null)
+                if (_cloudSync != null)
                 {
-                    var rCloud = new Dictionary<string, object>();
-                    rCloud["ok"] = true;
-                    rCloud["user"] = cloudUser;
-                    return rCloud;
+                    var cloudUser = _cloudSync.TryAuthenticateInternalUser(userIdOrName, pinOrSecret);
+                    if (cloudUser != null)
+                    {
+                        CacheOfflineInternalUser(userIdOrName, pinOrSecret, cloudUser);
+                        var rCloud = new Dictionary<string, object>();
+                        rCloud["ok"] = true;
+                        rCloud["user"] = cloudUser;
+                        return rCloud;
+                    }
+                }
+
+                // Fallback 100% offline: validar contra hash SHA-256 cacheado del último login online en esta PC
+                var offlineUser = TryVerifyOfflineInternalUser(snap, userIdOrName, pinOrSecret);
+                if (offlineUser != null)
+                {
+                    var rOff = new Dictionary<string, object>();
+                    rOff["ok"] = true;
+                    rOff["offlineLogin"] = true;
+                    rOff["user"] = offlineUser;
+                    return rOff;
                 }
             }
 
             return ErrorResp("Usuario, PIN o clave incorrectos.");
+        }
+
+        private void CacheOfflineInternalUser(string username, string secret, Dictionary<string, object> userObj)
+        {
+            try
+            {
+                string key = (username ?? "").Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(key) || userObj == null) return;
+                string hash = SharedLocalDatabase.HashSecretSha256(key, secret);
+                _db.Mutate(db =>
+                {
+                    var cache = SharedLocalDatabase.GetDict(db, "offlineInternalUsers");
+                    var rec = new Dictionary<string, object>();
+                    rec["hash"] = hash;
+                    rec["user"] = userObj;
+                    rec["cachedAt"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    cache[key] = rec;
+                    return null;
+                });
+            }
+            catch { }
+        }
+
+        private static Dictionary<string, object> TryVerifyOfflineInternalUser(Dictionary<string, object> snap, string username, string secret)
+        {
+            try
+            {
+                if (snap == null || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(secret)) return null;
+                var cache = SharedLocalDatabase.GetDict(snap, "offlineInternalUsers");
+                string key = username.Trim().ToLowerInvariant();
+                if (!cache.ContainsKey(key)) return null;
+                var rec = cache[key] as Dictionary<string, object>;
+                if (rec == null) return null;
+                string expected = SharedLocalDatabase.Str(rec, "hash", "");
+                string actual = SharedLocalDatabase.HashSecretSha256(key, secret);
+                if (!string.IsNullOrEmpty(expected) && string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                {
+                    return rec.ContainsKey("user") ? rec["user"] as Dictionary<string, object> : null;
+                }
+            }
+            catch { }
+            return null;
         }
 
         private Dictionary<string, object> ApiVerifySupervisor(Dictionary<string, object> body)
@@ -640,14 +713,26 @@ namespace SistemaVentasPos
                     break;
                 }
             }
-            if (adminUser == null && _cloudSync != null)
+            if (adminUser == null)
             {
                 string admUser = SharedLocalDatabase.Str(body, "adminUsername", "admin");
                 string admPass = secret;
                 int cIdx = secret.IndexOf(':');
                 if (cIdx > 0) { admUser = secret.Substring(0, cIdx).Trim(); admPass = secret.Substring(cIdx + 1); }
-                var cu = _cloudSync.TryAuthenticateInternalUser(admUser, admPass);
-                if (cu != null && SharedLocalDatabase.Str(cu, "rol", "") == "ADMIN") adminUser = cu;
+                if (_cloudSync != null)
+                {
+                    var cu = _cloudSync.TryAuthenticateInternalUser(admUser, admPass);
+                    if (cu != null && SharedLocalDatabase.Str(cu, "rol", "") == "ADMIN")
+                    {
+                        CacheOfflineInternalUser(admUser, admPass, cu);
+                        adminUser = cu;
+                    }
+                }
+                if (adminUser == null)
+                {
+                    var offAdm = TryVerifyOfflineInternalUser(snap, admUser, admPass);
+                    if (offAdm != null && SharedLocalDatabase.Str(offAdm, "rol", "") == "ADMIN") adminUser = offAdm;
+                }
             }
             if (adminUser == null)
                 return ErrorResp("Se requiere clave o PIN de ADMINISTRADOR del sistema para cambiar la sucursal asignada a esta PC.");
@@ -656,16 +741,22 @@ namespace SistemaVentasPos
             if (SharedLocalDatabase.IsCentroReceptorName(targetSucName))
                 return ErrorResp(targetSucName + " es un centro receptor/producción y no puede asignarse como punto de venta al público.");
 
+            int pvFiscalSel = SharedLocalDatabase.IntVal(body, "puntoVentaFiscal");
+            var availPvs = SharedLocalDatabase.GetPuntosVentaForSucursal(snap, sucId);
+            if (pvFiscalSel <= 0 && availPvs.Count > 0) pvFiscalSel = availPvs[0];
+
             var patch = new Dictionary<string, object>();
             patch["sucursalDefault"] = sucId;
             patch["cajaNumero"] = cajaNumero;
+            patch["puntoVentaFiscal"] = pvFiscalSel;
             patch["puestoAsignadoPorAdmin"] = true;
             var saved = _db.SavePcSettings(patch);
 
             _db.Mutate(db =>
             {
+                string pvInfo = pvFiscalSel > 0 ? (" · PV Fiscal " + pvFiscalSel.ToString("D4")) : "";
                 SharedLocalDatabase.AddAudit(db, SharedLocalDatabase.Str(adminUser, "nombre", "Admin"), "ASIGNACION_PUESTO_PC", "Configuración PC",
-                    string.Format("Asignó esta terminal a {0} ({1})", GetSucursalName(db, sucId), cajaNumero), null);
+                    string.Format("Asignó esta terminal a {0} ({1}{2})", GetSucursalName(db, sucId), cajaNumero, pvInfo), null);
                 return null;
             });
 
@@ -1447,12 +1538,17 @@ namespace SistemaVentasPos
                 var arcaGlobal = SharedLocalDatabase.GetDict(db, "arcaConfig");
                 var rsActiva = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId);
                 var emisorCfg = rsActiva ?? arcaGlobal;
-                int pvFiscalReal = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                var pcCfgNow = _db.GetPcSettings();
+                int pcPv = SharedLocalDatabase.IntVal(body, "puntoVentaFiscal");
+                if (pcPv <= 0) pcPv = SharedLocalDatabase.IntVal(pcCfgNow, "puntoVentaFiscal");
+                int pvFiscalReal = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId, pcPv);
                 if (pvFiscalReal > 0) pv = pvFiscalReal;
+
+                var ivaBreakdown = ArcaWsClient.ComputeItemsIvaBreakdown(ventaItemsIn, total);
 
                 if (tipoComp == "FACTURA_ARCA" || tipoComp == "FACTURA_A" || tipoComp == "FACTURA_B" || tipoComp == "FACTURA_C")
                 {
-                    if (!SharedLocalDatabase.IsArcaConfigurada(db, sucId))
+                    if (!SharedLocalDatabase.IsArcaConfigurada(db, sucId, _db.AppDataDir))
                     {
                         return ErrorResp("La facturación fiscal ARCA aún no está configurada legalmente (falta razón social asignada, certificado, clave privada o punto de venta fiscal para esta sucursal). Emita el comprobante como Presupuesto.");
                     }
@@ -1462,25 +1558,45 @@ namespace SistemaVentasPos
 
                     if (IsArcaOnline(emisorCfg))
                     {
-                        tipoComp = "FACTURA_" + letra;
-                        int nroFiscal = SharedLocalDatabase.NextSeq(db, "arca_F" + letra + "_" + pv, letra == "A" ? 120 : 450);
-                        numeroFormateado = string.Format("{0:D4}-{1:D8}", pv, nroFiscal);
-                        nroCorto = nroFiscal;
-                        arcaData = BuildArcaFiscalData(emisorCfg, letra, pv, nroFiscal, total);
-                        arcaEstado = "AUTORIZADA";
+                        var caeRes = ArcaWsClient.SolicitarCaeReal(_db.AppDataDir, emisorCfg, pv, letra, cliCuit, cliIva, total, ivaBreakdown);
+                        if (caeRes.ok)
+                        {
+                            tipoComp = "FACTURA_" + letra;
+                            nroCorto = caeRes.nroFiscal;
+                            numeroFormateado = string.Format("{0:D4}-{1:D8}", pv, caeRes.nroFiscal);
+                            arcaData = BuildArcaFiscalDataFromRealCae(emisorCfg, caeRes);
+                            arcaEstado = "AUTORIZADA";
+                        }
+                        else if (caeRes.networkError)
+                        {
+                            // Sin internet o ARCA no responde: emite sin número fiscal y queda en cola para emisión automática
+                            tipoComp = "CONTINGENCIA_ARCA";
+                            arcaEstado = "PENDIENTE_COLA";
+                            arcaLetraPendiente = letra;
+                            numeroProvisorio = "";
+                            numeroFormateado = "PENDIENTE SIN CONEXION";
+
+                            SharedLocalDatabase.AddAudit(db, SharedLocalDatabase.Str(body, "cajero", "Cajero"), "ARCA_CONTINGENCIA_COLA", "POS / ARCA",
+                                string.Format("Sin conexión con ARCA: comprobante en cola ($ {0:N2}) para Factura {1} PV {2:D4}",
+                                total, letra, pv), null);
+                        }
+                        else
+                        {
+                            return ErrorResp("ARCA rechazó el comprobante: " + (caeRes.error ?? "Verifique certificado, CUIT y punto de venta."));
+                        }
                     }
                     else
                     {
-                        // Contingencia Offline / ARCA caído: sigue cobrando y emitiendo ticket provisorio, encolando para emisión e impresión automática
+                        // Contingencia Offline / ARCA sin conexión: imprime SIN número de factura y con aviso legal en cola
                         tipoComp = "CONTINGENCIA_ARCA";
                         arcaEstado = "PENDIENTE_COLA";
                         arcaLetraPendiente = letra;
-                        numeroProvisorio = "PROV-" + numeroFormateado;
-                        numeroFormateado = numeroProvisorio;
+                        numeroProvisorio = "";
+                        numeroFormateado = "PENDIENTE SIN CONEXION";
 
                         SharedLocalDatabase.AddAudit(db, SharedLocalDatabase.Str(body, "cajero", "Cajero"), "ARCA_CONTINGENCIA_COLA", "POS / ARCA",
-                            string.Format("Sin conexión con ARCA: emitido ticket provisorio {0} ($ {1:N2}) en cola para Factura {2}",
-                            numeroProvisorio, total, letra), null);
+                            string.Format("Sin conexión con ARCA: comprobante en cola ($ {0:N2}) para Factura {1} PV {2:D4}",
+                            total, letra, pv), null);
                     }
                 }
 
@@ -1604,8 +1720,10 @@ namespace SistemaVentasPos
                 vta["emisorCuit"] = SharedLocalDatabase.Str(emisorCfg, "cuit", "");
                 vta["emisorCondicionIva"] = SharedLocalDatabase.Str(emisorCfg, "condicionIva", "IVA Responsable Inscripto");
                 vta["emisorIngresosBrutos"] = SharedLocalDatabase.Str(emisorCfg, "ingresosBrutos", "");
+                vta["emisorInicioActividades"] = SharedLocalDatabase.Str(emisorCfg, "inicioActividades", "");
                 vta["emisorDomicilioFiscal"] = SharedLocalDatabase.Str(emisorCfg, "domicilioFiscal", "");
                 vta["emisorPuntoVenta"] = pv;
+                vta["ivaBreakdown"] = ivaBreakdown;
                 if (!string.IsNullOrEmpty(arcaLetraPendiente)) vta["arcaLetraPendiente"] = arcaLetraPendiente;
                 if (!string.IsNullOrEmpty(numeroProvisorio)) vta["numeroProvisorio"] = numeroProvisorio;
                 if (arcaData != null) vta["arca"] = arcaData;
@@ -1803,12 +1921,61 @@ namespace SistemaVentasPos
             return _db.Mutate(db =>
             {
                 var articulos = SharedLocalDatabase.GetObjList(db, "articulos");
+                string ciOriginal = SharedLocalDatabase.Str(body, "codigoInternoOriginal", "").Trim().ToUpperInvariant();
                 string ci = SharedLocalDatabase.Str(body, "codigoInterno", "").Trim().ToUpperInvariant();
+                if (string.IsNullOrEmpty(ci) && !string.IsNullOrEmpty(ciOriginal)) ci = ciOriginal;
                 string nombre = SharedLocalDatabase.Str(body, "nombre", "").Trim();
                 if (string.IsNullOrEmpty(nombre)) return ErrorResp("El nombre del artículo es obligatorio.");
 
                 string rubro = SharedLocalDatabase.Str(body, "rubro", "ALMACEN").Trim().ToUpperInvariant();
-                if (string.IsNullOrEmpty(ci))
+
+                // Buscar artículo existente (por codigoInternoOriginal primero si se está editando)
+                Dictionary<string, object> existing = null;
+                string lookupCode = !string.IsNullOrEmpty(ciOriginal) ? ciOriginal : ci;
+                if (!string.IsNullOrEmpty(lookupCode))
+                {
+                    foreach (object o in articulos)
+                    {
+                        var d = o as Dictionary<string, object>;
+                        if (d != null && string.Equals(SharedLocalDatabase.Str(d, "codigoInterno", ""), lookupCode, StringComparison.OrdinalIgnoreCase))
+                        {
+                            existing = d;
+                            break;
+                        }
+                    }
+                }
+
+                string oldCodeToCleanup = "";
+                bool codigoReasignado = false;
+                if (existing != null)
+                {
+                    string oldCi = SharedLocalDatabase.Str(existing, "codigoInterno", "").Trim().ToUpperInvariant();
+                    string oldRubro = SharedLocalDatabase.Str(existing, "rubro", "ALMACEN").Trim().ToUpperInvariant();
+                    string oldPref = SharedLocalDatabase.GetSectorPrefix(oldRubro);
+                    string newPref = SharedLocalDatabase.GetSectorPrefix(rubro);
+                    if (!string.Equals(oldPref, newPref, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Cambio de sector: reasignar código correlativo libre del nuevo sector y liberar el hueco anterior
+                        string newCi = SharedLocalDatabase.NextArticleCodeForSector(db, rubro);
+                        existing["codigoInterno"] = newCi;
+                        oldCodeToCleanup = oldCi;
+                        ci = newCi;
+                        codigoReasignado = true;
+
+                        // Actualizar promociones que apuntaban al código interno anterior
+                        foreach (object po in SharedLocalDatabase.GetObjList(db, "promociones"))
+                        {
+                            var pd = po as Dictionary<string, object>;
+                            if (pd != null && string.Equals(SharedLocalDatabase.Str(pd, "codigoInterno", ""), oldCi, StringComparison.OrdinalIgnoreCase))
+                                pd["codigoInterno"] = newCi;
+                        }
+                    }
+                    else
+                    {
+                        ci = oldCi;
+                    }
+                }
+                else if (string.IsNullOrEmpty(ci))
                 {
                     ci = SharedLocalDatabase.NextArticleCodeForSector(db, rubro);
                 }
@@ -1828,22 +1995,12 @@ namespace SistemaVentasPos
                         if (other == null) continue;
                         string otherCi = SharedLocalDatabase.Str(other, "codigoInterno", "");
                         if (string.Equals(otherCi, ci, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!string.IsNullOrEmpty(oldCodeToCleanup) && string.Equals(otherCi, oldCodeToCleanup, StringComparison.OrdinalIgnoreCase)) continue;
                         string otherCb = SharedLocalDatabase.Str(other, "codigoBarras", "").Trim();
                         if (!string.IsNullOrEmpty(otherCb) && string.Equals(otherCb, cbInput, StringComparison.OrdinalIgnoreCase))
                         {
                             return ErrorResp("El código de barras " + cbInput + " ya está asignado a \"" + SharedLocalDatabase.Str(other, "nombre", otherCi) + "\" (" + otherCi + "). No se pueden repetir códigos de barra.");
                         }
-                    }
-                }
-
-                Dictionary<string, object> existing = null;
-                foreach (object o in articulos)
-                {
-                    var d = o as Dictionary<string, object>;
-                    if (d != null && string.Equals(SharedLocalDatabase.Str(d, "codigoInterno", ""), ci, StringComparison.OrdinalIgnoreCase))
-                    {
-                        existing = d;
-                        break;
                     }
                 }
 
@@ -1880,7 +2037,9 @@ namespace SistemaVentasPos
                 existing["rubro"] = rubro;
                 existing["sector"] = SharedLocalDatabase.NormalizeSectorLabel(rubro);
                 existing["esPesable"] = SharedLocalDatabase.Bool(body, "esPesable", false);
-                existing["iva"] = SharedLocalDatabase.Num(body, "iva") > 0 ? SharedLocalDatabase.Num(body, "iva") : 21.0;
+                double ivaIn = SharedLocalDatabase.Num(body, "iva");
+                existing["iva"] = (Math.Abs(ivaIn - 10.5) < 0.2) ? 10.5 : 21.0;
+                existing["unidad"] = SharedLocalDatabase.Bool(body, "esPesable", false) ? "KG" : "UN";
                 // Si viene desde una sucursal (POS), precioBase queda en 0 para que las otras sucursales arranquen en $0
                 if (!string.IsNullOrEmpty(sucOrigenId) && isNew)
                     existing["precioBase"] = 0.0;
@@ -1921,13 +2080,28 @@ namespace SistemaVentasPos
                     }
                 }
 
-                SharedLocalDatabase.AddAudit(db, actor, isNew ? "ALTA_ARTICULO" : "EDICION_ARTICULO", "Artículos",
-                    string.Format("{0} — {1} (Sector {2})", ci, nombre, existing["sector"]), null);
+                string auditDet = codigoReasignado
+                    ? string.Format("{0} -> {1} — {2} (Cambio de sector a {3})", oldCodeToCleanup, ci, nombre, existing["sector"])
+                    : string.Format("{0} — {1} (Sector {2}, IVA {3}%, {4})", ci, nombre, existing["sector"], existing["iva"], existing["unidad"]);
+                SharedLocalDatabase.AddAudit(db, actor, isNew ? "ALTA_ARTICULO" : "EDICION_ARTICULO", "Artículos", auditDet, null);
 
-                if (_cloudSync != null) _cloudSync.PushPosStateAsync(false, false, false, true, false);
+                if (_cloudSync != null)
+                {
+                    if (codigoReasignado && !string.IsNullOrEmpty(oldCodeToCleanup))
+                    {
+                        _cloudSync.EnqueueOrExecuteCloudAction("ARTICULO_RENOMBRAR_CODIGO", new Dictionary<string, object>
+                        {
+                            { "oldCodigoInterno", oldCodeToCleanup },
+                            { "newCodigoInterno", ci }
+                        });
+                    }
+                    _cloudSync.PushPosStateAsync(false, false, false, true, false);
+                }
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;
                 r["articulo"] = existing;
+                r["codigoReasignado"] = codigoReasignado;
+                if (codigoReasignado) r["codigoAnterior"] = oldCodeToCleanup;
                 return r;
             });
         }
@@ -2457,6 +2631,72 @@ namespace SistemaVentasPos
             return count;
         }
 
+        private static Dictionary<string, object> BuildArcaFiscalDataFromRealCae(Dictionary<string, object> arcaCfg, ArcaWsClient.ArcaCaeResponse caeRes)
+        {
+            var arcaData = new Dictionary<string, object>();
+            arcaData["letra"] = caeRes.letra;
+            arcaData["puntoVenta"] = caeRes.puntoVenta;
+            arcaData["nroFiscal"] = caeRes.nroFiscal;
+            arcaData["cbteTipo"] = caeRes.cbteTipo;
+            arcaData["cae"] = caeRes.cae;
+            arcaData["vtoCae"] = caeRes.vtoCae;
+            arcaData["modo"] = SharedLocalDatabase.Str(arcaCfg, "modo", "HOMOLOGACION");
+            arcaData["qrUrl"] = caeRes.qrUrl;
+            arcaData["inicioActividades"] = SharedLocalDatabase.Str(arcaCfg, "inicioActividades", "");
+            arcaData["observaciones"] = caeRes.observaciones ?? "";
+            return arcaData;
+        }
+
+        private Dictionary<string, object> ApiProbarConexionArca(Dictionary<string, object> body)
+        {
+            var snap = _db.ReadDbSnapshot();
+            string rsId = SharedLocalDatabase.Str(body, "razonSocialId", SharedLocalDatabase.Str(body, "id", "")).Trim();
+            Dictionary<string, object> rs = null;
+            if (!string.IsNullOrEmpty(rsId))
+            {
+                rs = FindById(SharedLocalDatabase.GetRazonesSociales(snap), rsId);
+            }
+            if (rs == null)
+            {
+                string sucId = SharedLocalDatabase.Str(body, "sucursalId", "").Trim();
+                if (!string.IsNullOrEmpty(sucId))
+                    rs = SharedLocalDatabase.GetRazonSocialForSucursal(snap, sucId);
+            }
+            if (rs == null)
+                return ErrorResp("Primero guarde la Razón Social con su CUIT, puntos de venta y certificado digital para probar la conexión con ARCA.");
+
+            var pvs = new List<int>();
+            var pvsMap = SharedLocalDatabase.GetDict(rs, "puntosVentaPorSucursal");
+            foreach (var kv in pvsMap)
+            {
+                foreach (int pvN in SharedLocalDatabase.ParsePvList(kv.Value))
+                    if (!pvs.Contains(pvN)) pvs.Add(pvN);
+            }
+
+            var verifyRes = ArcaWsClient.VerifyArcaConnection(_db.AppDataDir, rs, pvs);
+            bool vOk = SharedLocalDatabase.Bool(verifyRes, "ok", false);
+            string vMsg = SharedLocalDatabase.Str(verifyRes, "message", "");
+            string vAt = SharedLocalDatabase.Str(verifyRes, "checkedAt", DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss"));
+
+            _db.Mutate(db =>
+            {
+                var rsMut = FindById(SharedLocalDatabase.GetRazonesSociales(db), SharedLocalDatabase.Str(rs, "id", ""));
+                if (rsMut != null)
+                {
+                    rsMut["arcaVerificadoOk"] = vOk;
+                    rsMut["arcaVerificadoFecha"] = vAt;
+                    rsMut["arcaVerificadoMensaje"] = vMsg;
+                    if (verifyRes.ContainsKey("certNotAfter")) rsMut["certificadoVencimiento"] = verifyRes["certNotAfter"];
+                }
+                SharedLocalDatabase.AddAudit(db, SharedLocalDatabase.Str(body, "usuario", "Administrador"), "PRUEBA_CONEXION_ARCA", "Facturación ARCA",
+                    string.Format("{0}: {1}", SharedLocalDatabase.Str(rs, "razonSocial", ""), vMsg), null);
+                return null;
+            });
+            if (_cloudSync != null) _cloudSync.PushPosStateAsync(true, false, false, false, false);
+
+            return verifyRes;
+        }
+
         private static Dictionary<string, object> BuildArcaFiscalData(Dictionary<string, object> arcaCfg, string letra, int pv, int nroFiscal, double total)
         {
             string cae = GenerateHomologacionCae(pv, nroFiscal);
@@ -2549,10 +2789,12 @@ namespace SistemaVentasPos
 
                         string sucId = SharedLocalDatabase.Str(vta, "sucursalId", "SUC-01");
                         var rsCola = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId) ?? arcaCfg;
-                        int pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                        int pv = SharedLocalDatabase.IntVal(vta, "emisorPuntoVenta");
+                        if (pv <= 0) pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
                         if (pv <= 0) pv = GetSucursalPv(db, sucId);
                         if (!IsArcaOnline(rsCola)) continue;
                         string cliIva = SharedLocalDatabase.Str(vta, "clienteCondicionIva", "Consumidor Final");
+                        string cliCuit = SharedLocalDatabase.Str(vta, "clienteCuit", "");
                         string letra = SharedLocalDatabase.Str(vta, "arcaLetraPendiente", "");
                         if (string.IsNullOrEmpty(letra))
                         {
@@ -2562,11 +2804,23 @@ namespace SistemaVentasPos
                         }
 
                         double total = SharedLocalDatabase.Num(vta, "total");
-                        int nroFiscal = SharedLocalDatabase.NextSeq(db, "arca_F" + letra + "_" + pv, letra == "A" ? 120 : 450);
-                        string numOficial = string.Format("{0:D4}-{1:D8}", pv, nroFiscal);
-                        string provNum = SharedLocalDatabase.Str(vta, "numeroProvisorio", SharedLocalDatabase.Str(vta, "numero", ""));
+                        var ivaBd = vta.ContainsKey("ivaBreakdown") && vta["ivaBreakdown"] is Dictionary<string, object>
+                            ? (Dictionary<string, object>)vta["ivaBreakdown"]
+                            : ArcaWsClient.ComputeItemsIvaBreakdown(vta.ContainsKey("items") ? vta["items"] as IEnumerable : null, total);
 
-                        var arcaData = BuildArcaFiscalData(rsCola, letra, pv, nroFiscal, total);
+                        var caeRes = ArcaWsClient.SolicitarCaeReal(_db.AppDataDir, rsCola, pv, letra, cliCuit, cliIva, total, ivaBd);
+                        if (!caeRes.ok)
+                        {
+                            vta["arcaUltimoError"] = caeRes.error ?? "Error al autorizar en ARCA";
+                            if (caeRes.networkError) { onlineNow = false; break; }
+                            continue;
+                        }
+
+                        int nroFiscal = caeRes.nroFiscal;
+                        string numOficial = string.Format("{0:D4}-{1:D8}", pv, nroFiscal);
+                        string provNum = SharedLocalDatabase.Str(vta, "numeroProvisorio", "");
+
+                        var arcaData = BuildArcaFiscalDataFromRealCae(rsCola, caeRes);
                         vta["tipoComprobante"] = "FACTURA_" + letra;
                         vta["numero"] = numOficial;
                         vta["nroCorto"] = nroFiscal;
@@ -2574,10 +2828,12 @@ namespace SistemaVentasPos
                         vta["arca"] = arcaData;
                         vta["arcaEstado"] = "EMITIDA_DESDE_COLA";
                         vta["arcaEmitidaHora"] = DateTime.Now.ToString("HH:mm:ss");
+                        vta["ivaBreakdown"] = ivaBd;
                         vta["emisorRazonSocial"] = SharedLocalDatabase.Str(rsCola, "razonSocial", "CARNES MIGNANI S.R.L.");
                         vta["emisorCuit"] = SharedLocalDatabase.Str(rsCola, "cuit", "");
                         vta["emisorCondicionIva"] = SharedLocalDatabase.Str(rsCola, "condicionIva", "IVA Responsable Inscripto");
                         vta["emisorIngresosBrutos"] = SharedLocalDatabase.Str(rsCola, "ingresosBrutos", "");
+                        vta["emisorInicioActividades"] = SharedLocalDatabase.Str(rsCola, "inicioActividades", "");
                         vta["emisorDomicilioFiscal"] = SharedLocalDatabase.Str(rsCola, "domicilioFiscal", "");
                         vta["emisorPuntoVenta"] = pv;
 
@@ -2585,8 +2841,8 @@ namespace SistemaVentasPos
                         procesadas++;
 
                         SharedLocalDatabase.AddAudit(db, "Cola Automática ARCA", "FACTURA_ARCA_COLA_EMITIDA", "POS / ARCA",
-                            string.Format("Reconectado con ARCA: Provisorio {0} -> FACTURA {1} N° {2} (CAE {3}) impresa automáticamente",
-                            provNum, letra, numOficial, arcaData["cae"]), null);
+                            string.Format("Reconectado con ARCA: FACTURA {0} N° {1} (CAE {2}) emitida e impresa automáticamente",
+                            letra, numOficial, arcaData["cae"]), null);
                     }
                     return null;
                 });
@@ -2642,36 +2898,73 @@ namespace SistemaVentasPos
             meta.Add("COMPROBANTE: " + SharedLocalDatabase.Str(vta, "numero", "") + "   FECHA: " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
             if (!string.IsNullOrEmpty(provNum)) meta.Add("REF. COLA SIN CONEXIÓN: " + provNum);
             meta.Add("SUCURSAL: " + SharedLocalDatabase.Str(vta, "sucursalNombre", "") + "  ·  CAJERO: " + SharedLocalDatabase.Str(vta, "cajero", ""));
-            meta.Add("CLIENTE: " + SharedLocalDatabase.Str(vta, "clienteNombre", "Consumidor Final") + " (" + SharedLocalDatabase.Str(vta, "clienteCondicionIva", "CF") + ")");
+            string cliCuit = SharedLocalDatabase.Str(vta, "clienteCuit", "");
+            meta.Add("CLIENTE: " + SharedLocalDatabase.Str(vta, "clienteNombre", "Consumidor Final") + (!string.IsNullOrEmpty(cliCuit) ? (" · CUIT/DNI: " + cliCuit) : "") + " (" + SharedLocalDatabase.Str(vta, "clienteCondicionIva", "CF") + ")");
+
+            var ivaBd = vta.ContainsKey("ivaBreakdown") && vta["ivaBreakdown"] is Dictionary<string, object>
+                ? (Dictionary<string, object>)vta["ivaBreakdown"]
+                : ArcaWsClient.ComputeItemsIvaBreakdown(vta.ContainsKey("items") ? vta["items"] as IEnumerable : null, SharedLocalDatabase.Num(vta, "total"));
 
             var totals = new List<object>();
             double descM = SharedLocalDatabase.Num(vta, "descuentoMonto");
             if (descM > 0.01)
             {
-                var tSub = new Dictionary<string, object>(); tSub["label"] = "SUBTOTAL:"; tSub["value"] = ThermalPrinterEngine.FmtMoney(SharedLocalDatabase.Num(vta, "subtotal")); tSub["highlight"] = false;
-                var tDes = new Dictionary<string, object>(); tDes["label"] = "DESCUENTO:"; tDes["value"] = "-" + ThermalPrinterEngine.FmtMoney(descM); tDes["highlight"] = false;
-                totals.Add(tSub);
-                totals.Add(tDes);
+                totals.Add(new Dictionary<string, object> { { "label", "SUBTOTAL:" }, { "value", ThermalPrinterEngine.FmtMoney(SharedLocalDatabase.Num(vta, "subtotal")) }, { "highlight", false } });
+                totals.Add(new Dictionary<string, object> { { "label", "DESCUENTO:" }, { "value", "-" + ThermalPrinterEngine.FmtMoney(descM) }, { "highlight", false } });
             }
-            var tTot = new Dictionary<string, object>();
-            tTot["label"] = "TOTAL:";
-            tTot["value"] = ThermalPrinterEngine.FmtMoney(SharedLocalDatabase.Num(vta, "total"));
-            tTot["highlight"] = true;
-            totals.Add(tTot);
+            if (letra == "A")
+            {
+                double n21 = SharedLocalDatabase.Num(ivaBd, "neto21");
+                double i21 = SharedLocalDatabase.Num(ivaBd, "iva21");
+                double n105 = SharedLocalDatabase.Num(ivaBd, "neto105");
+                double i105 = SharedLocalDatabase.Num(ivaBd, "iva105");
+                if (n21 > 0.004)
+                {
+                    totals.Add(new Dictionary<string, object> { { "label", "NETO GRAVADO 21%:" }, { "value", ThermalPrinterEngine.FmtMoney(n21) }, { "highlight", false } });
+                    totals.Add(new Dictionary<string, object> { { "label", "IVA 21%:" }, { "value", ThermalPrinterEngine.FmtMoney(i21) }, { "highlight", false } });
+                }
+                if (n105 > 0.004)
+                {
+                    totals.Add(new Dictionary<string, object> { { "label", "NETO GRAVADO 10,5%:" }, { "value", ThermalPrinterEngine.FmtMoney(n105) }, { "highlight", false } });
+                    totals.Add(new Dictionary<string, object> { { "label", "IVA 10,5%:" }, { "value", ThermalPrinterEngine.FmtMoney(i105) }, { "highlight", false } });
+                }
+            }
+            totals.Add(new Dictionary<string, object> { { "label", "TOTAL:" }, { "value", ThermalPrinterEngine.FmtMoney(SharedLocalDatabase.Num(vta, "total")) }, { "highlight", true } });
+
+            string iibb = SharedLocalDatabase.Str(arcaCfg, "ingresosBrutos", "");
+            string iniAct = SharedLocalDatabase.Str(arcaCfg, "inicioActividades", "");
+            var subParts = new List<string>();
+            subParts.Add("CUIT: " + SharedLocalDatabase.Str(arcaCfg, "cuit", "") + " · " + SharedLocalDatabase.Str(arcaCfg, "condicionIva", "IVA Resp. Inscripto"));
+            if (!string.IsNullOrEmpty(iibb) || !string.IsNullOrEmpty(iniAct))
+            {
+                string l2 = (!string.IsNullOrEmpty(iibb) ? ("IIBB: " + iibb) : "");
+                if (!string.IsNullOrEmpty(iniAct)) l2 += (string.IsNullOrEmpty(l2) ? "" : " · ") + "Inicio Act.: " + iniAct;
+                subParts.Add(l2);
+            }
+            string domF = SharedLocalDatabase.Str(arcaCfg, "domicilioFiscal", "");
+            if (!string.IsNullOrEmpty(domF)) subParts.Add(domF);
 
             var p = new Dictionary<string, object>();
             p["format"] = "THERMAL";
             p["docLetra"] = letra;
             p["docCodigo"] = codArca;
             p["empresa"] = SharedLocalDatabase.Str(arcaCfg, "razonSocial", "CARNES MIGNANI S.R.L.");
-            p["subEmpresa"] = "CUIT: " + SharedLocalDatabase.Str(arcaCfg, "cuit", "") + " · " + SharedLocalDatabase.Str(arcaCfg, "condicionIva", "IVA Resp. Inscripto") + "\n" + SharedLocalDatabase.Str(arcaCfg, "domicilioFiscal", "");
+            p["subEmpresa"] = string.Join("\n", subParts.ToArray());
             p["banner"] = tipoTxt + " (EMITIDA AL RECONECTAR ARCA)";
             p["metaLines"] = meta;
             p["items"] = vta.ContainsKey("items") ? vta["items"] : new List<object>();
             p["totals"] = totals;
-            p["barcode"] = SharedLocalDatabase.Str(vta, "numero", "").Replace("-", "");
+            if (letra == "B")
+            {
+                p["transparenciaFiscal"] = new Dictionary<string, object>
+                {
+                    { "ivaContenido", SharedLocalDatabase.Num(ivaBd, "ivaTotal") },
+                    { "otrosImpuestos", 0.0 }
+                };
+            }
             p["arcaCae"] = SharedLocalDatabase.Str(arcaData, "cae", "");
             p["arcaVto"] = SharedLocalDatabase.Str(arcaData, "vtoCae", "");
+            p["arcaQrUrl"] = SharedLocalDatabase.Str(arcaData, "qrUrl", "");
             p["footer"] = "Comprobante fiscal emitido automáticamente al restablecer conexión con ARCA";
             return p;
         }
@@ -3845,12 +4138,95 @@ namespace SistemaVentasPos
                 target["domicilioFiscal"] = SharedLocalDatabase.Str(body, "domicilioFiscal", "").Trim();
                 target["modo"] = SharedLocalDatabase.Str(body, "modo", "NO_CONFIGURADO").Trim().ToUpperInvariant();
                 target["habilitadoFiscal"] = SharedLocalDatabase.Bool(body, "habilitadoFiscal", false);
-                string certRuta = SharedLocalDatabase.Str(body, "certificadoRuta", "").Trim();
-                string claveRuta = SharedLocalDatabase.Str(body, "clavePrivadaRuta", "").Trim();
-                target["certificadoRuta"] = certRuta;
-                target["certificadoCargado"] = SharedLocalDatabase.Bool(body, "certificadoCargado", false) || !string.IsNullOrEmpty(certRuta);
-                target["clavePrivadaRuta"] = claveRuta;
-                target["clavePrivadaCargada"] = SharedLocalDatabase.Bool(body, "clavePrivadaCargada", false) || !string.IsNullOrEmpty(claveRuta);
+                // Procesar carga de certificado digital (.crt + .key PEM o .pfx/.p12) cifrado en nube y caché local
+                string rsIdFinal = SharedLocalDatabase.Str(target, "id", "");
+                string certPemIn = SharedLocalDatabase.Str(body, "certPemContent", "").Trim();
+                string keyPemIn = SharedLocalDatabase.Str(body, "keyPemContent", "").Trim();
+                string pfxB64In = SharedLocalDatabase.Str(body, "pfxBase64Content", "").Trim();
+                string pfxPassIn = SharedLocalDatabase.Str(body, "pfxPassword", "");
+
+                if (!string.IsNullOrEmpty(pfxB64In))
+                {
+                    try
+                    {
+                        byte[] pfxBytes = Convert.FromBase64String(pfxB64In);
+                        using (var testCert = new System.Security.Cryptography.X509Certificates.X509Certificate2(pfxBytes, pfxPassIn, System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.Exportable | System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.UserKeySet))
+                        {
+                            if (!testCert.HasPrivateKey) return ErrorResp("El archivo .pfx no contiene una clave privada válida.");
+                            var bundle = new ArcaWsClient.ArcaCertBundleItem
+                            {
+                                razonSocialId = rsIdFinal,
+                                tipo = "PFX",
+                                certFileName = SharedLocalDatabase.Str(body, "pfxFileName", "certificado.pfx"),
+                                pfxBase64 = pfxB64In,
+                                pfxPassword = pfxPassIn,
+                                subject = testCert.Subject,
+                                notBefore = testCert.NotBefore.ToString("dd/MM/yyyy"),
+                                notAfter = testCert.NotAfter.ToString("dd/MM/yyyy"),
+                                thumbprint = testCert.Thumbprint,
+                                updatedAt = DateTime.UtcNow.ToString("o")
+                            };
+                            ArcaWsClient.SaveLocalCertBundle(_db.AppDataDir, bundle);
+                            target["certificadoRuta"] = bundle.certFileName;
+                            target["clavePrivadaRuta"] = "(incluida en PFX)";
+                            target["certificadoCargado"] = true;
+                            target["clavePrivadaCargada"] = true;
+                            target["certificadoVencimiento"] = bundle.notAfter;
+                            target["certificadoTitular"] = bundle.subject;
+                        }
+                    }
+                    catch (Exception exCert)
+                    {
+                        return ErrorResp("Certificado .pfx inválido o contraseña incorrecta: " + exCert.Message);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(certPemIn) || !string.IsNullOrEmpty(keyPemIn))
+                {
+                    if (string.IsNullOrEmpty(certPemIn) || string.IsNullOrEmpty(keyPemIn))
+                        return ErrorResp("Debe cargar ambos archivos: el certificado (.crt/.pem) y su clave privada (.key/.pem).");
+                    try
+                    {
+                        using (var testCert = ArcaWsClient.BuildCertFromPemStrings(certPemIn, keyPemIn))
+                        {
+                            var bundle = new ArcaWsClient.ArcaCertBundleItem
+                            {
+                                razonSocialId = rsIdFinal,
+                                tipo = "PEM",
+                                certFileName = SharedLocalDatabase.Str(body, "certFileName", "certificado.crt"),
+                                keyFileName = SharedLocalDatabase.Str(body, "keyFileName", "privada.key"),
+                                certPem = certPemIn,
+                                keyPem = keyPemIn,
+                                subject = testCert.Subject,
+                                notBefore = testCert.NotBefore.ToString("dd/MM/yyyy"),
+                                notAfter = testCert.NotAfter.ToString("dd/MM/yyyy"),
+                                thumbprint = testCert.Thumbprint,
+                                updatedAt = DateTime.UtcNow.ToString("o")
+                            };
+                            ArcaWsClient.SaveLocalCertBundle(_db.AppDataDir, bundle);
+                            target["certificadoRuta"] = bundle.certFileName;
+                            target["clavePrivadaRuta"] = bundle.keyFileName;
+                            target["certificadoCargado"] = true;
+                            target["clavePrivadaCargada"] = true;
+                            target["certificadoVencimiento"] = bundle.notAfter;
+                            target["certificadoTitular"] = bundle.subject;
+                        }
+                    }
+                    catch (Exception exPem)
+                    {
+                        return ErrorResp("Error validando certificado/clave privada: " + exPem.Message);
+                    }
+                }
+                else
+                {
+                    string certRuta = SharedLocalDatabase.Str(body, "certificadoRuta", SharedLocalDatabase.Str(target, "certificadoRuta", "")).Trim();
+                    string claveRuta = SharedLocalDatabase.Str(body, "clavePrivadaRuta", SharedLocalDatabase.Str(target, "clavePrivadaRuta", "")).Trim();
+                    bool hasVault = ArcaWsClient.HasUsableCertificate(_db.AppDataDir, target);
+                    target["certificadoRuta"] = certRuta;
+                    target["certificadoCargado"] = hasVault || SharedLocalDatabase.Bool(body, "certificadoCargado", false) || !string.IsNullOrEmpty(certRuta);
+                    target["clavePrivadaRuta"] = claveRuta;
+                    target["clavePrivadaCargada"] = hasVault || SharedLocalDatabase.Bool(body, "clavePrivadaCargada", false) || !string.IsNullOrEmpty(claveRuta);
+                }
+
                 target["simularSinConexion"] = SharedLocalDatabase.Bool(body, "simularSinConexion", false);
                 target["sucursalesAsignadas"] = cleanAsig;
 
@@ -3861,8 +4237,17 @@ namespace SistemaVentasPos
                 foreach (object ao in cleanAsig)
                 {
                     string sid = Convert.ToString(ao);
-                    int pvVal = SharedLocalDatabase.IntVal(pvsIn, sid);
-                    cleanPvs[sid] = pvVal;
+                    var pvList = pvsIn.ContainsKey(sid) ? SharedLocalDatabase.ParsePvList(pvsIn[sid]) : new List<int>();
+                    if (pvList.Count > 1)
+                    {
+                        var arr = new List<object>();
+                        foreach (int pvN in pvList) arr.Add(pvN);
+                        cleanPvs[sid] = arr;
+                    }
+                    else
+                    {
+                        cleanPvs[sid] = pvList.Count == 1 ? pvList[0] : 0;
+                    }
                 }
                 target["puntosVentaPorSucursal"] = cleanPvs;
 
@@ -3932,7 +4317,7 @@ namespace SistemaVentasPos
                 {
                     sucToRs[sid] = rs;
                     if (pvsRs.ContainsKey(sid))
-                        globalPvs[sid] = SharedLocalDatabase.IntVal(pvsRs, sid);
+                        globalPvs[sid] = pvsRs[sid];
                 }
             }
             arca["puntosVentaPorSucursal"] = globalPvs;
@@ -3946,15 +4331,20 @@ namespace SistemaVentasPos
                 {
                     var rs = sucToRs[sid];
                     var pvsRs = SharedLocalDatabase.GetDict(rs, "puntosVentaPorSucursal");
+                    var pvList = pvsRs.ContainsKey(sid) ? SharedLocalDatabase.ParsePvList(pvsRs[sid]) : new List<int>();
+                    var pvArr = new List<object>();
+                    foreach (int pvn in pvList) pvArr.Add(pvn);
                     s["razonSocialId"] = SharedLocalDatabase.Str(rs, "id", "");
                     s["razonSocialNombre"] = SharedLocalDatabase.Str(rs, "razonSocial", "");
-                    s["puntoVentaArca"] = SharedLocalDatabase.IntVal(pvsRs, sid);
+                    s["puntoVentaArca"] = pvList.Count > 0 ? pvList[0] : 0;
+                    s["puntosVentaArca"] = pvArr;
                 }
                 else if (razones.Count > 0)
                 {
                     s["razonSocialId"] = "";
                     s["razonSocialNombre"] = "";
                     s["puntoVentaArca"] = 0;
+                    s["puntosVentaArca"] = new List<object>();
                 }
             }
         }

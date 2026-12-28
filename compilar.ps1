@@ -59,6 +59,8 @@ $Sources = @(
     (Join-Path $SrcDir "StaticModuleServer.cs"),
     (Join-Path $SrcDir "MayoristasService.cs"),
     (Join-Path $SrcDir "InterpasesService.cs"),
+    (Join-Path $SrcDir "cajas\QrCodeEncoder.cs"),
+    (Join-Path $SrcDir "cajas\ArcaWsClient.cs"),
     (Join-Path $SrcDir "cajas\ThermalPrinterEngine.cs"),
     (Join-Path $SrcDir "cajas\SharedLocalDatabase.cs"),
     (Join-Path $SrcDir "cajas\UnifiedCloudSync.cs"),
@@ -75,6 +77,8 @@ Write-Host "Compilando PanelAdministrativoUnificado.exe..."
     "/out:$AppExe" `
     /r:System.Windows.Forms.dll `
     /r:System.Drawing.dll `
+    /r:System.Security.dll `
+    /r:System.Xml.dll `
     /r:System.Net.Http.dll `
     /r:System.Web.Extensions.dll `
     "/r:$LibDir\Microsoft.Web.WebView2.Core.dll" `

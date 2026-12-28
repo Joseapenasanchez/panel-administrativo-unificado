@@ -22,6 +22,9 @@ namespace SistemaVentasPos
         private Dictionary<string, object> _cachedDb = null;
         private DateTime _lastDiskWriteUtc = DateTime.MinValue;
 
+        public string AppDataDir { get { return _appDataDir; } }
+        public bool WasFreshInstall { get; private set; }
+
         public SharedLocalDatabase(string appDataDir, string baseCatalogPath, string appRole)
         {
             _appDataDir = appDataDir;
@@ -64,6 +67,7 @@ namespace SistemaVentasPos
             {
                 if (!File.Exists(_dbPath))
                 {
+                    WasFreshInstall = true;
                     var initial = BuildInitialDatabase(false);
                     initial["unifiedDbMigrated"] = true;
                     WriteDbUnsafe(initial);
@@ -379,7 +383,7 @@ namespace SistemaVentasPos
         public static string NextArticleCodeForSector(Dictionary<string, object> db, string rubroOrSector)
         {
             string pref = GetSectorPrefix(rubroOrSector);
-            int maxNum = 0;
+            var used = new HashSet<int>();
             if (db != null)
             {
                 var arts = GetObjList(db, "articulos");
@@ -397,10 +401,13 @@ namespace SistemaVentasPos
                     }
                     if (!allDigits) continue;
                     int num;
-                    if (int.TryParse(rest, out num) && num > maxNum) maxNum = num;
+                    if (int.TryParse(rest, out num) && num > 0) used.Add(num);
                 }
             }
-            return pref + (maxNum + 1).ToString("D4");
+            // Buscar el menor número disponible >= 1 para rellenar huecos dejados por cambios de sector sin tocar otros artículos
+            int candidate = 1;
+            while (used.Contains(candidate)) candidate++;
+            return pref + candidate.ToString("D4");
         }
 
         public static void GetBalanzaRangeForSector(string rubroOrSector, out int minPlu, out int maxPlu)
@@ -502,30 +509,88 @@ namespace SistemaVentasPos
             return res;
         }
 
-        public static int GetPuntoVentaForSucursal(Dictionary<string, object> db, string sucursalId)
+        public static List<int> ParsePvList(object raw)
         {
-            if (db == null || string.IsNullOrWhiteSpace(sucursalId)) return 0;
+            var res = new List<int>();
+            if (raw == null) return res;
+            var seen = new HashSet<int>();
+            if (raw is IEnumerable && !(raw is string))
+            {
+                foreach (object item in (IEnumerable)raw)
+                {
+                    int n;
+                    if (item != null && int.TryParse(Convert.ToString(item).Trim(), out n) && n > 0 && seen.Add(n))
+                        res.Add(n);
+                }
+                return res;
+            }
+            string s = Convert.ToString(raw).Trim();
+            if (string.IsNullOrEmpty(s)) return res;
+            string[] parts = s.Split(new char[] { ',', ';', ' ', '/', '|' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string pt in parts)
+            {
+                int n;
+                if (int.TryParse(pt.Trim(), out n) && n > 0 && seen.Add(n))
+                    res.Add(n);
+            }
+            return res;
+        }
+
+        public static List<int> GetPuntosVentaForSucursal(Dictionary<string, object> db, string sucursalId)
+        {
+            var res = new List<int>();
+            if (db == null || string.IsNullOrWhiteSpace(sucursalId)) return res;
             var rs = GetRazonSocialForSucursal(db, sucursalId);
             if (rs != null)
             {
                 var pvsRs = GetDict(rs, "puntosVentaPorSucursal");
-                int pvRs = IntVal(pvsRs, sucursalId);
-                if (pvRs > 0) return pvRs;
+                if (pvsRs.ContainsKey(sucursalId))
+                {
+                    var parsed = ParsePvList(pvsRs[sucursalId]);
+                    if (parsed.Count > 0) return parsed;
+                }
             }
             var arca = GetDict(db, "arcaConfig");
             var pvs = GetDict(arca, "puntosVentaPorSucursal");
-            int pv = IntVal(pvs, sucursalId);
-            if (pv > 0) return pv;
+            if (pvs.ContainsKey(sucursalId))
+            {
+                var parsed = ParsePvList(pvs[sucursalId]);
+                if (parsed.Count > 0) return parsed;
+            }
             foreach (object o in GetObjList(db, "sucursales"))
             {
                 var s = o as Dictionary<string, object>;
                 if (s != null && string.Equals(Str(s, "id", ""), sucursalId, StringComparison.OrdinalIgnoreCase))
-                    return IntVal(s, "puntoVentaArca");
+                {
+                    if (s.ContainsKey("puntosVentaArca"))
+                    {
+                        var parsed = ParsePvList(s["puntosVentaArca"]);
+                        if (parsed.Count > 0) return parsed;
+                    }
+                    int single = IntVal(s, "puntoVentaArca");
+                    if (single > 0) res.Add(single);
+                    return res;
+                }
             }
-            return 0;
+            return res;
         }
 
-        public static bool IsArcaConfigurada(Dictionary<string, object> db, string sucursalId)
+        public static int GetPuntoVentaForSucursal(Dictionary<string, object> db, string sucursalId, int preferredPcPv)
+        {
+            var list = GetPuntosVentaForSucursal(db, sucursalId);
+            if (preferredPcPv > 0)
+            {
+                if (list.Count == 0 || list.Contains(preferredPcPv)) return preferredPcPv;
+            }
+            return list.Count > 0 ? list[0] : 0;
+        }
+
+        public static int GetPuntoVentaForSucursal(Dictionary<string, object> db, string sucursalId)
+        {
+            return GetPuntoVentaForSucursal(db, sucursalId, 0);
+        }
+
+        public static bool IsArcaConfigurada(Dictionary<string, object> db, string sucursalId, string appDataDir)
         {
             if (db == null) return false;
             var arca = GetDict(db, "arcaConfig");
@@ -541,10 +606,11 @@ namespace SistemaVentasPos
                 if (modoRs != "HOMOLOGACION" && modoRs != "PRODUCCION") return false;
                 string cuitRs = Str(rs, "cuit", "").Replace("-", "").Trim();
                 if (cuitRs.Length != 11) return false;
-                string certRs = Str(rs, "certificadoRuta", Str(rs, "certificadoAlias", "")).Trim();
-                if (string.IsNullOrEmpty(certRs)) return false;
-                if (!Bool(rs, "clavePrivadaCargada", false)) return false;
-                return GetPuntoVentaForSucursal(db, sucursalId) > 0;
+                bool hasCert = Bool(rs, "certificadoCargado", false) && Bool(rs, "clavePrivadaCargada", false);
+                if (!hasCert && !string.IsNullOrEmpty(appDataDir))
+                    hasCert = ArcaWsClient.HasUsableCertificate(appDataDir, rs);
+                if (!hasCert) return false;
+                return GetPuntosVentaForSucursal(db, sucursalId).Count > 0;
             }
 
             // Compatibilidad legacy cuando aún no se cargaron razonesSociales
@@ -559,9 +625,26 @@ namespace SistemaVentasPos
 
             if (!string.IsNullOrEmpty(sucursalId))
             {
-                if (GetPuntoVentaForSucursal(db, sucursalId) <= 0) return false;
+                if (GetPuntosVentaForSucursal(db, sucursalId).Count == 0) return false;
             }
             return true;
+        }
+
+        public static bool IsArcaConfigurada(Dictionary<string, object> db, string sucursalId)
+        {
+            return IsArcaConfigurada(db, sucursalId, null);
+        }
+
+        public static string HashSecretSha256(string username, string secret)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes("MIGNANI-OFFLINE-v4|" + (username ?? "").Trim().ToLowerInvariant() + "|" + (secret ?? ""));
+                byte[] hash = sha.ComputeHash(bytes);
+                var sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
         }
 
         // ==================== SEED INITIAL DATABASE ====================
