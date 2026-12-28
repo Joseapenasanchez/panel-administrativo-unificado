@@ -420,10 +420,15 @@
     let selectedBranchKey = null;
     let activeTab = 'sucursales';
 
-    document.getElementById('f-mes').value = new Date().toISOString().slice(0, 7);
+    function localYmNow() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    }
+
+    document.getElementById('f-mes').value = localYmNow();
 
     function getPeriodRange() {
-      const ym = document.getElementById('f-mes').value || new Date().toISOString().slice(0, 7);
+      const ym = document.getElementById('f-mes').value || localYmNow();
       const per = (document.getElementById('f-periodo') && document.getElementById('f-periodo').value) || 'mes';
       const [y, m] = ym.split('-').map(Number);
       const mm = String(m).padStart(2, '0');
@@ -497,7 +502,7 @@
       banner.classList.add('hidden');
 
       try {
-        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posVentasList, posGastosList] = await Promise.all([
+        const [branchesList, sectorsList, cR, vdR, vLegR, intData, intOverrides, intLiveR, fSalR, fProdR, fMetaR, ctaTiques, vOvMap, posVentasList, posGastosList] = await Promise.all([
           window.SuiteMaster ? window.SuiteMaster.getBranches(sb) : sb.from('compras_sucursales').select('*').eq('activa', true).order('nombre').then(r => r.data || []),
           window.SuiteMaster ? window.SuiteMaster.getSectors(sb) : Promise.resolve(SECTORES),
           sb.from('compras_comprobantes').select('*').eq('estado', 'activa').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
@@ -505,6 +510,7 @@
           sb.from('sistema_config').select('valor').eq('clave', 'cierre_ventas_' + ym).maybeSingle(),
           fetchInterpasesData(forceRefresh),
           window.SuiteMaster && window.SuiteMaster.getInterpasesOverrides ? window.SuiteMaster.getInterpasesOverrides(sb) : Promise.resolve({}),
+          sb.from('sistema_config').select('valor').eq('clave', 'interpases_live_feed').maybeSingle(),
           sb.from('frigo_salidas_diarias').select('*').gte('fecha', start).lte('fecha', end).order('fecha', { ascending: false }),
           sb.from('products').select('id, name, category'),
           sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
@@ -555,9 +561,27 @@
           rawFrigoItems = [];
         }
 
+        let baseInterpases = (intData && Array.isArray(intData.interpases)) ? intData.interpases.slice() : [];
+        try {
+          if (intLiveR && intLiveR.data && intLiveR.data.valor) {
+            const parsedLive = JSON.parse(intLiveR.data.valor);
+            const liveItems = Array.isArray(parsedLive && parsedLive.items) ? parsedLive.items : [];
+            if (liveItems.length) {
+              const iMap = new Map();
+              baseInterpases.forEach(x => { if (x && x.id) iMap.set(String(x.id), x); });
+              liveItems.forEach(lv => {
+                if (!lv || !lv.id) return;
+                const key = String(lv.id);
+                iMap.set(key, iMap.has(key) ? Object.assign({}, iMap.get(key), lv) : lv);
+              });
+              baseInterpases = Array.from(iMap.values());
+            }
+          }
+        } catch {}
+
         const mergedInterpases = (window.SuiteMaster && window.SuiteMaster.applyInterpasesOverrides)
-          ? window.SuiteMaster.applyInterpasesOverrides(intData && Array.isArray(intData.interpases) ? intData.interpases : [], intOverrides)
-          : (intData && Array.isArray(intData.interpases) ? intData.interpases : []);
+          ? window.SuiteMaster.applyInterpasesOverrides(baseInterpases, intOverrides)
+          : baseInterpases;
 
         rawInterpases = mergedInterpases.filter(it => {
           const st = String(it.estado || '').toUpperCase();

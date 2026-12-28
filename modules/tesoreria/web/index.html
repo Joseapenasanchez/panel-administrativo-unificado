@@ -17,8 +17,18 @@
     body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     @media print {
+      @page { size: A4 portrait; margin: 7mm 8mm; }
+      html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .no-print { display: none !important; }
-      #print-area { display: block !important; }
+      #print-area { display: block !important; padding: 0 !important; margin: 0 !important; width: 100% !important; max-width: none !important; }
+      .tes-print-table { width: 100%; border-collapse: collapse; font-size: 9px; line-height: 1.25; }
+      .tes-print-table thead { display: table-header-group; }
+      .tes-print-table tr { break-inside: avoid; page-break-inside: avoid; }
+      .tes-print-table th, .tes-print-table td { border: 1px solid #cbd5e1; padding: 2px 5px; vertical-align: top; }
+      .tes-print-table th { background: #f1f5f9 !important; font-weight: 700; text-transform: uppercase; font-size: 8px; color: #334155; }
+      .tes-print-sec-title { break-after: avoid; page-break-after: avoid; font-weight: 800; text-transform: uppercase; font-size: 9.5px; color: #0f172a; border-bottom: 1.5px solid #0f172a; padding-bottom: 1.5px; margin: 7px 0 3px 0; display: flex; justify-content: space-between; align-items: baseline; }
+      .tes-print-sub-title { break-after: avoid; page-break-after: avoid; font-weight: 700; font-size: 8.8px; color: #334155; margin: 4px 0 2px 0; display: flex; justify-content: space-between; }
+      .tes-print-avoid { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>
@@ -792,7 +802,7 @@
   </div>
 
   <!-- Área Imprimible A4 -->
-  <div id="print-area" class="hidden p-8 bg-white text-slate-900"></div>
+  <div id="print-area" class="hidden bg-white text-slate-900"></div>
 
   <script>
     const sb = window.supabase.createClient(
@@ -843,7 +853,10 @@
     const TES_SESION_KEY = 'tesoreria_caja_sesion';
     const TES_LINKS_KEY = 'tesoreria_mov_links';
 
-    const todayISO = () => new Date().toISOString().slice(0, 10);
+    const todayISO = () => {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const isChequeSalida = (m) => m && (m.categoria === 'salida_cheque_propio' || m.categoria === 'salida_cheque_tercero');
@@ -2060,8 +2073,12 @@
       }
     }
 
+    let movEnCurso = false;
+
     async function saveMovimiento(e) {
       e.preventDefault();
+      if (movEnCurso) return;
+      const submitBtn = e.target && e.target.querySelector ? e.target.querySelector('button[type="submit"]') : null;
       const tipo = document.getElementById('m-tipo').value;
       const cat = document.getElementById('m-categoria').value;
       const fecha = document.getElementById('m-fecha').value;
@@ -2070,6 +2087,8 @@
       const motivo = document.getElementById('m-motivo').value.trim();
       const resp = document.getElementById('m-resp').value.trim() || (window.SuiteContext ? window.SuiteContext.getUserName() : null);
       const obs = document.getElementById('m-obs').value.trim() || null;
+
+      if (!(monto > 0) || !isFinite(monto)) { alert('Ingrese un importe válido mayor a cero.'); return; }
 
       let sucursalRef = null;
       if (cat === 'retiro_caja') {
@@ -2109,6 +2128,9 @@
         }
       }
 
+      movEnCurso = true;
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Guardando...'; }
+      try {
       const { data: mov, error } = await sb.from('tesoreria_movimientos').insert({
         fecha, tipo, categoria: cat, medio_pago: medio, monto, motivo,
         cliente_modulo: clienteModulo, cliente_id: clienteId, cliente_nombre: clienteNombre,
@@ -2226,6 +2248,10 @@
       }
       closeMovModal();
       await loadAll();
+      } finally {
+        movEnCurso = false;
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Guardar'; }
+      }
     }
 
     async function anularMov(id) {
@@ -2542,90 +2568,93 @@
 
       const el = document.getElementById('print-area');
       el.innerHTML = `
-        <div class="max-w-3xl mx-auto space-y-5 text-xs">
-          <div class="flex justify-between items-start border-b-2 border-slate-900 pb-3">
+        <div style="width:100%; font-size:9.5px; line-height:1.25; color:#0f172a;">
+          <!-- Encabezado compacto A4 -->
+          <div style="display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2px solid #0f172a; padding-bottom:4px; margin-bottom:6px;">
             <div>
-              <h1 class="text-lg font-bold">PLANILLA DE TESORERÍA Y CIERRE DE CAJA</h1>
-              <p class="text-slate-600">${cierre ? 'Cierre N° ' + cierre.numero_cierre + ' · Fecha: ' + cierre.fecha : 'Caja Abierta (Parcial) · ' + todayISO()}</p>
+              <div style="font-size:13px; font-weight:800; letter-spacing:-0.01em;">PLANILLA DE TESORERÍA Y CIERRE DE CAJA</div>
+              <div style="font-size:9.5px; color:#475569;">${cierre ? 'Cierre N° ' + cierre.numero_cierre + ' · Fecha: ' + cierre.fecha : 'Caja Abierta (Parcial) · ' + todayISO()} · ${movs.length} mov.</div>
             </div>
-            <div class="text-right">
-              <div><strong>Responsable:</strong> ${esc(cierre?.responsable || 'Administración')}</div>
-              <div class="text-slate-500">Emitido: ${new Date().toLocaleString('es-AR')}</div>
+            <div style="text-align:right; font-size:9px; color:#334155;">
+              <div><strong>Resp.:</strong> ${esc(cierre?.responsable || 'Administración')}</div>
+              <div>Emitido: ${new Date().toLocaleString('es-AR')}</div>
             </div>
+          </div>
+
+          <!-- Franja Resumen Compacta (1 sola fila) -->
+          <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; margin-bottom:6px; border:1px solid #cbd5e1; border-radius:4px; padding:4px 6px; background:#f8fafc;">
+            <div><div style="font-size:7.5px; text-transform:uppercase; color:#64748b; font-weight:700;">Saldo Inicial</div><div style="font-size:10.5px; font-weight:800;" class="tabular-nums">${fmtMoney(sIni)}</div></div>
+            <div><div style="font-size:7.5px; text-transform:uppercase; color:#047857; font-weight:700;">Ingresos Efvo.</div><div style="font-size:10.5px; font-weight:800; color:#047857;" class="tabular-nums">+ ${fmtMoney(ingEf)}</div></div>
+            <div><div style="font-size:7.5px; text-transform:uppercase; color:#be123c; font-weight:700;">Egresos Efvo.</div><div style="font-size:10.5px; font-weight:800; color:#be123c;" class="tabular-nums">- ${fmtMoney(egrEf)}</div></div>
+            <div><div style="font-size:7.5px; text-transform:uppercase; color:#0f172a; font-weight:700;">Saldo Teórico</div><div style="font-size:10.5px; font-weight:800;" class="tabular-nums">${fmtMoney(sFin)}</div></div>
+            <div><div style="font-size:7.5px; text-transform:uppercase; color:#4338ca; font-weight:700;">${cierre ? 'Arqueo / Dif.' : 'Cheques'}</div><div style="font-size:10px; font-weight:800;" class="tabular-nums">${cierre ? `${fmtMoney(cierre.arqueo_real)} (${fmtMoney(cierre.diferencia)})` : fmtMoney(totChq)}</div></div>
           </div>
 
           <!-- I. INGRESOS -->
-          <div class="space-y-3">
-            <h2 class="font-bold uppercase text-slate-900 border-b border-slate-300 pb-1">I. INGRESOS — TOTAL: ${fmtMoney(totIng)}</h2>
+          <div class="tes-print-sec-title"><span>I. INGRESOS (${retiros.length + otrosIng.length})</span><span class="tabular-nums">TOTAL: ${fmtMoney(totIng)}</span></div>
 
-            <div>
-              <h3 class="font-bold text-slate-700 mb-1">1. Retiros de Caja de Sucursales (${retiros.length}) — Subtotal: ${fmtMoney(totRet)}</h3>
-              <table class="w-full border-collapse border border-slate-300">
-                <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Sucursal</th><th class="border border-slate-300 px-2 py-1 text-left">Cajero / Entrega</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
-                <tbody>
-                  ${retiros.length ? retiros.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1 font-semibold">${esc(m.comprobante_ref || '-')}</td><td class="border border-slate-300 px-2 py-1">${esc(m.responsable || '-')}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin retiros de caja</td></tr>'}
-                </tbody>
-              </table>
-            </div>
+          <div class="tes-print-sub-title"><span>1. Retiros de Caja de Sucursales (${retiros.length})</span><span class="tabular-nums">Subtotal: ${fmtMoney(totRet)}</span></div>
+          ${retiros.length ? `
+            <table class="tes-print-table">
+              <thead><tr><th style="width:66px;text-align:left;">Fecha</th><th style="width:125px;text-align:left;">Sucursal</th><th style="width:110px;text-align:left;">Entrega / Cajero</th><th style="text-align:left;">Detalle / Obs.</th><th style="width:52px;text-align:center;">Medio</th><th style="width:82px;text-align:right;">Importe</th></tr></thead>
+              <tbody>
+                ${retiros.map(m => `<tr><td class="tabular-nums" style="white-space:nowrap;">${esc(m.fecha)}</td><td style="font-weight:700;">${esc(m.comprobante_ref || '-')}</td><td>${esc(m.responsable || '-')}</td><td>${esc(m.motivo || '')}${m.observaciones ? ' · ' + esc(m.observaciones) : ''}</td><td style="text-align:center;text-transform:uppercase;font-size:8px;">${esc((m.medio_pago || '').slice(0,6))}</td><td class="tabular-nums" style="text-align:right;font-weight:700;white-space:nowrap;">${fmtMoney(m.monto)}</td></tr>`).join('')}
+              </tbody>
+            </table>` : '<div style="font-size:8.5px;color:#64748b;padding:2px 0;">Sin retiros de caja registrados.</div>'}
 
-            <div>
-              <h3 class="font-bold text-slate-700 mb-1">2. Otros Ingresos y Cobros de Clientes (${otrosIng.length}) — Subtotal: ${fmtMoney(totOtros)}</h3>
-              <table class="w-full border-collapse border border-slate-300">
-                <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Concepto</th><th class="border border-slate-300 px-2 py-1 text-left">Motivo / Cliente</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
-                <tbody>
-                  ${otrosIng.length ? otrosIng.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1">${esc(getCatLabel('ingreso', m.categoria))}</td><td class="border border-slate-300 px-2 py-1">${esc(m.motivo)}${m.cliente_nombre ? ' (' + esc(m.cliente_nombre) + ')' : ''}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin otros ingresos</td></tr>'}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <div class="tes-print-sub-title"><span>2. Otros Ingresos y Cobros de Clientes (${otrosIng.length})</span><span class="tabular-nums">Subtotal: ${fmtMoney(totOtros)}</span></div>
+          ${otrosIng.length ? `
+            <table class="tes-print-table">
+              <thead><tr><th style="width:66px;text-align:left;">Fecha</th><th style="width:120px;text-align:left;">Concepto</th><th style="text-align:left;">Motivo / Cliente</th><th style="width:52px;text-align:center;">Medio</th><th style="width:82px;text-align:right;">Importe</th></tr></thead>
+              <tbody>
+                ${otrosIng.map(m => `<tr><td class="tabular-nums" style="white-space:nowrap;">${esc(m.fecha)}</td><td>${esc(getCatLabel('ingreso', m.categoria))}</td><td>${esc(m.motivo)}${m.cliente_nombre ? ' <strong>(' + esc(m.cliente_nombre) + ')</strong>' : ''}${m.observaciones ? ' · ' + esc(m.observaciones) : ''}</td><td style="text-align:center;text-transform:uppercase;font-size:8px;">${esc((m.medio_pago || '').slice(0,6))}</td><td class="tabular-nums" style="text-align:right;font-weight:700;white-space:nowrap;">${fmtMoney(m.monto)}</td></tr>`).join('')}
+              </tbody>
+            </table>` : '<div style="font-size:8.5px;color:#64748b;padding:2px 0;">Sin otros ingresos registrados.</div>'}
 
           <!-- II. EGRESOS -->
-          <div class="space-y-3">
-            <h2 class="font-bold uppercase text-slate-900 border-b border-slate-300 pb-1">II. EGRESOS DE CAJA POR TIPO — TOTAL: ${fmtMoney(totEgr)}</h2>
+          <div class="tes-print-sec-title"><span>II. EGRESOS DE CAJA (${egr.length})</span><span class="tabular-nums">TOTAL: ${fmtMoney(totEgr)}</span></div>
 
-            ${egrGroups.length ? `
-              <table class="w-full border-collapse border border-slate-300">
-                <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Tipo de Egreso</th><th class="border border-slate-300 px-2 py-1 text-center">Movimientos</th><th class="border border-slate-300 px-2 py-1 text-right">Subtotal</th></tr></thead>
-                <tbody>
-                  ${egrGroups.map(g => `<tr><td class="border border-slate-300 px-2 py-1 font-semibold">${esc(g.label)}</td><td class="border border-slate-300 px-2 py-1 text-center">${g.count}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(g.total)}</td></tr>`).join('')}
-                </tbody>
-              </table>
-            ` : ''}
+          ${egrGroups.length ? `
+            <div style="display:flex; flex-wrap:wrap; gap:3px 6px; margin-bottom:4px; font-size:8.3px;">
+              ${egrGroups.map(g => `<span style="border:1px solid #cbd5e1; border-radius:3px; padding:1px 5px; background:#f8fafc;"><strong>${esc(g.label)}</strong> (${g.count}): <span class="tabular-nums" style="font-weight:700;">${fmtMoney(g.total)}</span></span>`).join('')}
+            </div>` : ''}
 
-            <table class="w-full border-collapse border border-slate-300">
-              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Tipo de Egreso</th><th class="border border-slate-300 px-2 py-1 text-left">Sucursal / Detalle</th><th class="border border-slate-300 px-2 py-1 text-left">Medio</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+          ${egr.length ? `
+            <table class="tes-print-table">
+              <thead><tr><th style="width:66px;text-align:left;">Fecha</th><th style="width:115px;text-align:left;">Tipo</th><th style="text-align:left;">Sucursal / Detalle / Ref.</th><th style="width:52px;text-align:center;">Medio</th><th style="width:82px;text-align:right;">Importe</th></tr></thead>
               <tbody>
-                ${egr.length ? egr.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1 font-semibold">${esc(getCatLabel('egreso', m.categoria))}</td><td class="border border-slate-300 px-2 py-1">${m.comprobante_ref ? '[' + esc(m.comprobante_ref) + '] ' : ''}${esc(m.motivo)}</td><td class="border border-slate-300 px-2 py-1 uppercase">${esc(m.medio_pago)}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin egresos de caja</td></tr>'}
+                ${egr.map(m => `<tr><td class="tabular-nums" style="white-space:nowrap;">${esc(m.fecha)}</td><td style="font-weight:700;">${esc(getCatLabel('egreso', m.categoria))}</td><td>${m.comprobante_ref ? '<strong>[' + esc(m.comprobante_ref) + ']</strong> ' : ''}${esc(m.motivo)}${m.cliente_nombre ? ' (' + esc(m.cliente_nombre) + ')' : ''}${m.observaciones ? ' · ' + esc(m.observaciones) : ''}</td><td style="text-align:center;text-transform:uppercase;font-size:8px;">${esc((m.medio_pago || '').slice(0,6))}</td><td class="tabular-nums" style="text-align:right;font-weight:700;white-space:nowrap;">${fmtMoney(m.monto)}</td></tr>`).join('')}
               </tbody>
-            </table>
-          </div>
+            </table>` : '<div style="font-size:8.5px;color:#64748b;padding:2px 0;">Sin egresos de caja registrados.</div>'}
 
           <!-- III. SALIDAS DE CHEQUES -->
-          <div class="space-y-2">
-            <h2 class="font-bold uppercase text-slate-900 border-b border-slate-300 pb-1">III. SALIDAS DE CHEQUES (PROPIOS Y DE TERCEROS) — TOTAL: ${fmtMoney(totChq)}</h2>
-            <div class="text-[11px] text-slate-700">Cheques Propios: <strong>${fmtMoney(totChqProp)}</strong> · Cheques de Terceros: <strong>${fmtMoney(totChqTerc)}</strong> (${cheques.length} cheque/s)</div>
-            <table class="w-full border-collapse border border-slate-300">
-              <thead><tr class="bg-slate-100"><th class="border border-slate-300 px-2 py-1 text-left">Fecha</th><th class="border border-slate-300 px-2 py-1 text-left">Tipo</th><th class="border border-slate-300 px-2 py-1 text-left">N° Cheque</th><th class="border border-slate-300 px-2 py-1 text-left">Destinatario / Concepto / Banco / Emisor</th><th class="border border-slate-300 px-2 py-1 text-right">Importe</th></tr></thead>
+          <div class="tes-print-sec-title"><span>III. SALIDAS DE CHEQUES (${cheques.length} · Propios ${fmtMoney(totChqProp)} / Terceros ${fmtMoney(totChqTerc)})</span><span class="tabular-nums">TOTAL: ${fmtMoney(totChq)}</span></div>
+          ${cheques.length ? `
+            <table class="tes-print-table">
+              <thead><tr><th style="width:66px;text-align:left;">Fecha</th><th style="width:52px;text-align:left;">Tipo</th><th style="width:74px;text-align:left;">N° Cheque</th><th style="text-align:left;">Destinatario / Concepto / Banco / Librador</th><th style="width:82px;text-align:right;">Importe</th></tr></thead>
               <tbody>
-                ${cheques.length ? cheques.map(m => `<tr><td class="border border-slate-300 px-2 py-1">${esc(m.fecha)}</td><td class="border border-slate-300 px-2 py-1 font-semibold">${m.categoria === 'salida_cheque_propio' ? 'Propio' : 'Terceros'}</td><td class="border border-slate-300 px-2 py-1 font-mono font-bold">${esc((m.comprobante_ref || '-').replace(/^CHQ\s*/i, ''))}</td><td class="border border-slate-300 px-2 py-1"><strong>${esc(m.motivo)}</strong>${m.observaciones ? ' · ' + esc(m.observaciones) : ''}${m.cliente_nombre ? ' · Librador: ' + esc(m.cliente_nombre) : ''}</td><td class="border border-slate-300 px-2 py-1 text-right font-semibold">${fmtMoney(m.monto)}</td></tr>`).join('') : '<tr><td colspan="5" class="border border-slate-300 px-2 py-2 text-center text-slate-400">Sin salidas de cheques</td></tr>'}
+                ${cheques.map(m => `<tr><td class="tabular-nums" style="white-space:nowrap;">${esc(m.fecha)}</td><td style="font-weight:700;">${m.categoria === 'salida_cheque_propio' ? 'Propio' : 'Terc.'}</td><td style="font-family:Consolas,monospace;font-weight:700;">${esc((m.comprobante_ref || '-').replace(/^CHQ\s*/i, ''))}</td><td><strong>${esc(m.motivo)}</strong>${m.observaciones ? ' · ' + esc(m.observaciones) : ''}${m.cliente_nombre ? ' · Libr.: ' + esc(m.cliente_nombre) : ''}</td><td class="tabular-nums" style="text-align:right;font-weight:700;white-space:nowrap;">${fmtMoney(m.monto)}</td></tr>`).join('')}
               </tbody>
-            </table>
-          </div>
+            </table>` : '<div style="font-size:8.5px;color:#64748b;padding:2px 0;">Sin salidas de cheques registradas.</div>'}
 
-          <div class="border-2 border-slate-900 rounded-lg p-4 space-y-1.5 text-sm">
-            <div class="flex justify-between"><span>Saldo Inicial (Efectivo):</span><strong>${fmtMoney(sIni)}</strong></div>
-            <div class="flex justify-between"><span>+ Retiros de Caja de Sucursales:</span><strong>+ ${fmtMoney(totRet)}</strong></div>
-            <div class="flex justify-between"><span>+ Otros Ingresos y Cobros:</span><strong>+ ${fmtMoney(totOtros)}</strong></div>
-            <div class="flex justify-between border-t border-slate-200 pt-1"><span>Total Ingresos (Efectivo):</span><strong>+ ${fmtMoney(ingEf)}</strong></div>
-            <div class="flex justify-between"><span>Total Egresos (Efectivo):</span><strong>- ${fmtMoney(egrEf)}</strong></div>
-            <div class="flex justify-between border-t border-slate-300 pt-1.5 text-base"><span>SALDO FINAL EN EFECTIVO:</span><strong>${fmtMoney(sFin)}</strong></div>
-            ${cierre ? `<div class="flex justify-between"><span>Arqueo Real Contado:</span><strong>${fmtMoney(cierre.arqueo_real)}</strong></div><div class="flex justify-between"><span>Diferencia:</span><strong>${fmtMoney(cierre.diferencia)}</strong></div>` : ''}
-            <div class="flex justify-between border-t border-slate-200 pt-1.5 text-xs text-slate-700"><span>Total Salidas de Cheques (Propios ${fmtMoney(totChqProp)} / Terceros ${fmtMoney(totChqTerc)}):</span><strong>${fmtMoney(totChq)}</strong></div>
-          </div>
+          <!-- Resumen Final + Firmas (nunca se corta entre dos hojas) -->
+          <div class="tes-print-avoid" style="margin-top:8px;">
+            <div style="border:1.5px solid #0f172a; border-radius:4px; padding:6px 8px; display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; font-size:9.5px;">
+              <div style="display:flex;justify-content:space-between;"><span>Saldo Inicial (Efectivo):</span><strong class="tabular-nums">${fmtMoney(sIni)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>Total Egresos (Efectivo):</span><strong class="tabular-nums">- ${fmtMoney(egrEf)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>+ Retiros de Caja Sucursales:</span><strong class="tabular-nums">+ ${fmtMoney(totRet)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>SALDO TEÓRICO EN EFECTIVO:</span><strong class="tabular-nums" style="font-size:10.5px;">${fmtMoney(sFin)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>+ Otros Ingresos y Cobros:</span><strong class="tabular-nums">+ ${fmtMoney(totOtros)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>${cierre ? 'Arqueo Real Contado:' : 'Total Ingresos (Efectivo):'}</span><strong class="tabular-nums" style="font-size:10.5px;">${cierre ? fmtMoney(cierre.arqueo_real) : '+ ' + fmtMoney(ingEf)}</strong></div>
+              <div style="display:flex;justify-content:space-between; border-top:1px solid #cbd5e1; padding-top:2px;"><span>Salidas de Cheques (P+T):</span><strong class="tabular-nums">${fmtMoney(totChq)}</strong></div>
+              <div style="display:flex;justify-content:space-between; border-top:1px solid #cbd5e1; padding-top:2px;"><span>${cierre ? 'Diferencia de Arqueo:' : 'Obs.:'}</span><strong class="tabular-nums">${cierre ? fmtMoney(cierre.diferencia) : esc(cierre?.observaciones || 'Parcial')}</strong></div>
+            </div>
+            ${cierre && cierre.observaciones ? `<div style="margin-top:3px;font-size:8.5px;color:#334155;"><strong>Observaciones:</strong> ${esc(cierre.observaciones)}</div>` : ''}
 
-          <div class="pt-10 grid grid-cols-2 gap-12 text-center">
-            <div class="border-t border-slate-400 pt-2">Firma Responsable de Caja</div>
-            <div class="border-t border-slate-400 pt-2">Firma Administración / Control</div>
+            <div style="margin-top:24px; display:grid; grid-template-columns:1fr 1fr; gap:36px; text-align:center; font-size:9px;">
+              <div style="border-top:1px solid #475569; padding-top:3px;">Firma Responsable de Caja</div>
+              <div style="border-top:1px solid #475569; padding-top:3px;">Firma Administración / Control</div>
+            </div>
           </div>
         </div>
       `;

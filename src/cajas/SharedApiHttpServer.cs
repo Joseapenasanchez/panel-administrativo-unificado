@@ -266,7 +266,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "3.4.0";
+            return "3.5.0";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
@@ -1060,6 +1060,26 @@ namespace SistemaVentasPos
                     string empNombre = GetEmpleadoName(db, empId);
                     bool esMerc = (tipo == "MERCADERIA_EMPLEADO");
 
+                    if (esMerc)
+                    {
+                        var mercItems = body.ContainsKey("itemsMercaderia") ? body["itemsMercaderia"] as IEnumerable : null;
+                        int mercCount = 0;
+                        if (mercItems != null)
+                        {
+                            foreach (object mo in mercItems)
+                            {
+                                var md = mo as Dictionary<string, object>;
+                                if (md == null) continue;
+                                mercCount++;
+                                double mPu = SharedLocalDatabase.Num(md, "precioUnitario");
+                                double mSub = SharedLocalDatabase.Num(md, "subtotal");
+                                if (mPu <= 0 || mSub <= 0)
+                                    return ErrorResp("No puede salir mercadería en $0 (" + SharedLocalDatabase.Str(md, "nombre", "artículo") + "). Cargue el precio antes de registrar.");
+                            }
+                        }
+                        if (mercCount == 0) return ErrorResp("Agregue al menos un artículo con precio mayor a $0.");
+                    }
+
                     mov["id"] = "EGR-" + nro;
                     mov["numero"] = nro;
                     mov["grupo"] = "EGRESO";
@@ -1334,6 +1354,26 @@ namespace SistemaVentasPos
                 bool esDelivery = SharedLocalDatabase.Bool(body, "esDelivery", false);
                 double total = SharedLocalDatabase.Num(body, "total");
                 if (total <= 0) return ErrorResp("El total del comprobante debe ser mayor a cero.");
+
+                var ventaItemsIn = body.ContainsKey("items") ? body["items"] as IEnumerable : null;
+                int validItemsCnt = 0;
+                if (ventaItemsIn != null)
+                {
+                    foreach (object vio in ventaItemsIn)
+                    {
+                        var vid = vio as Dictionary<string, object>;
+                        if (vid == null) continue;
+                        validItemsCnt++;
+                        double vQty = SharedLocalDatabase.Num3(vid, "cantidad");
+                        double vPu = SharedLocalDatabase.Num(vid, "precioUnitario");
+                        double vSub = SharedLocalDatabase.Num(vid, "subtotal");
+                        if (vQty <= 0 || vPu <= 0 || vSub <= 0)
+                        {
+                            return ErrorResp("No puede salir mercadería en $0 (" + SharedLocalDatabase.Str(vid, "nombre", "artículo") + "). Asigne un precio antes de vender.");
+                        }
+                    }
+                }
+                if (validItemsCnt == 0) return ErrorResp("El comprobante debe incluir al menos un artículo con precio mayor a $0.");
 
                 string cliId = SharedLocalDatabase.Str(body, "clienteId", "CLI-CF");
                 var cliObj = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
@@ -2908,6 +2948,12 @@ namespace SistemaVentasPos
                 double totM, totKg, totUn;
                 var itemsEnv = NormalizeInterpaseItems(body.ContainsKey("items") ? body["items"] : (body.ContainsKey("itemsEnviados") ? body["itemsEnviados"] : null), out totM, out totKg, out totUn);
                 if (itemsEnv.Count == 0) return ErrorResp("Agregue al menos un artículo al interpase.");
+                foreach (object io in itemsEnv)
+                {
+                    var idict = io as Dictionary<string, object>;
+                    if (idict != null && (SharedLocalDatabase.Num(idict, "precioUnitario") <= 0 || SharedLocalDatabase.Num(idict, "subtotal") <= 0))
+                        return ErrorResp("No puede salir mercadería en $0 (" + SharedLocalDatabase.Str(idict, "nombre", "artículo") + "). Cargue el precio antes de emitir el interpase.");
+                }
 
                 string nowFull = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
                 var it = new Dictionary<string, object>();
@@ -2968,6 +3014,7 @@ namespace SistemaVentasPos
                 {
                     _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_CREAR", new Dictionary<string, object>
                     {
+                        { "localId", it["id"] },
                         { "tipo", tipo },
                         { "sector", it["sector"] },
                         { "cajero", it["cajero"] },
@@ -2976,7 +3023,8 @@ namespace SistemaVentasPos
                         { "destinoNombre", it["destinoNombre"] },
                         { "destinoCodigo", destId },
                         { "observaciones", it["observaciones"] },
-                        { "items", itemsEnv }
+                        { "items", itemsEnv },
+                        { "interpaseSnapshot", it }
                     });
                 }
 
@@ -3078,13 +3126,13 @@ namespace SistemaVentasPos
                 {
                     _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_RECIBIR", new Dictionary<string, object>
                     {
-                        { "id", id }, { "usuario", actor }, { "observaciones", obsRec }
+                        { "id", id }, { "usuario", actor }, { "observaciones", obsRec }, { "interpaseSnapshot", it }
                     });
                     if (diffs.Count > 0 && it.ContainsKey("itemsRecibidos"))
                     {
                         _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_EDITAR", new Dictionary<string, object>
                         {
-                            { "id", id }, { "usuario", actor }, { "motivo", obsRec }, { "items", it["itemsRecibidos"] }
+                            { "id", id }, { "usuario", actor }, { "motivo", obsRec }, { "items", it["itemsRecibidos"] }, { "interpaseSnapshot", it }
                         });
                     }
                 }
@@ -3108,6 +3156,12 @@ namespace SistemaVentasPos
                 double totDev, kgDev, unDev;
                 var itemsDev = NormalizeInterpaseItems(body.ContainsKey("itemsDevueltos") ? body["itemsDevueltos"] : null, out totDev, out kgDev, out unDev);
                 if (itemsDev.Count == 0) return ErrorResp("Cargue al menos un artículo devuelto ya producido.");
+                foreach (object io in itemsDev)
+                {
+                    var idict = io as Dictionary<string, object>;
+                    if (idict != null && (SharedLocalDatabase.Num(idict, "precioUnitario") <= 0 || SharedLocalDatabase.Num(idict, "subtotal") <= 0))
+                        return ErrorResp("No puede salir mercadería producida en $0 (" + SharedLocalDatabase.Str(idict, "nombre", "artículo") + "). Cargue el precio antes de completar.");
+                }
 
                 string actor = SharedLocalDatabase.Str(body, "usuario", "Producción");
                 string obsProd = SharedLocalDatabase.Str(body, "observacionesProduccion", "");
@@ -3130,7 +3184,7 @@ namespace SistemaVentasPos
                 {
                     _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_PRODUCCION", new Dictionary<string, object>
                     {
-                        { "id", id }, { "itemsDevueltos", itemsDev }, { "usuario", actor }, { "observaciones", obsProd }
+                        { "id", id }, { "itemsDevueltos", itemsDev }, { "usuario", actor }, { "observaciones", obsProd }, { "interpaseSnapshot", it }
                     });
                 }
 
@@ -3158,6 +3212,12 @@ namespace SistemaVentasPos
                 double totM, totKg, totUn;
                 var nuevosItems = NormalizeInterpaseItems(body.ContainsKey("items") ? body["items"] : null, out totM, out totKg, out totUn);
                 if (nuevosItems.Count == 0) return ErrorResp("El interpase debe conservar al menos un producto (o anúlelo).");
+                foreach (object io in nuevosItems)
+                {
+                    var idict = io as Dictionary<string, object>;
+                    if (idict != null && (SharedLocalDatabase.Num(idict, "precioUnitario") <= 0 || SharedLocalDatabase.Num(idict, "subtotal") <= 0))
+                        return ErrorResp("No puede guardar mercadería en $0 (" + SharedLocalDatabase.Str(idict, "nombre", "artículo") + ").");
+                }
 
                 it["items"] = nuevosItems;
                 it["itemsEnviados"] = nuevosItems;
@@ -3185,7 +3245,7 @@ namespace SistemaVentasPos
                     _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_EDITAR", new Dictionary<string, object>
                     {
                         { "id", id }, { "motivo", motivo }, { "usuario", actor },
-                        { "itemsEnviados", nuevosItems }, { "totalEnviado", totM }
+                        { "itemsEnviados", nuevosItems }, { "totalEnviado", totM }, { "interpaseSnapshot", it }
                     });
                 }
 
@@ -3225,7 +3285,7 @@ namespace SistemaVentasPos
                 {
                     _cloudSync.EnqueueOrExecuteCloudAction("INTERPASE_ANULAR", new Dictionary<string, object>
                     {
-                        { "id", id }, { "motivo", motivo }, { "usuario", actor }
+                        { "id", id }, { "motivo", motivo }, { "usuario", actor }, { "interpaseSnapshot", it }
                     });
                 }
 

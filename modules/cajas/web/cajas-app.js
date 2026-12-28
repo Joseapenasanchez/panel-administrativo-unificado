@@ -38,7 +38,7 @@
     cajasSucFilter: 'TODAS',
     cajasCajeroFilter: '',
     ventasSucFilter: 'TODAS',
-    ventasFechaFilter: new Date().toISOString().slice(0, 10),
+    ventasFechaFilter: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
     ventasCanalFilter: 'TODOS',
     ventasSearch: '',
     secTab: 'auditoria',
@@ -48,7 +48,10 @@
     cloudOnline: true,
     currentA4Payload: null,
 
-    todayISO() { return new Date().toISOString().slice(0, 10); },
+    todayISO(d = new Date()) {
+      const dt = d instanceof Date ? d : new Date(d);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    },
     fmtMoney(n) { return '$ ' + fmtAr.format(Number(n) || 0); },
     fmtQty(q, u) {
       const n = Number(q) || 0;
@@ -1222,7 +1225,7 @@
     yesterdayISO() {
       const d = new Date();
       d.setDate(d.getDate() - 1);
-      return d.toISOString().slice(0, 10);
+      return this.todayISO(d);
     },
 
     isFiscalSale(v) {
@@ -1718,7 +1721,7 @@
       const ws = window.XLSX.utils.json_to_sheet(rows);
       const wb = window.XLSX.utils.book_new();
       window.XLSX.utils.book_append_sheet(wb, ws, 'Articulos');
-      window.XLSX.writeFile(wb, `Lista_Articulos_Precios_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      window.XLSX.writeFile(wb, `Lista_Articulos_Precios_${this.todayISO()}.xlsx`);
       this.toast(`Exportados ${rows.length} artículos a Excel`);
     },
 
@@ -1729,7 +1732,7 @@
       const targetSuc = branches.find(b => b.id === targetSucId);
       const targetName = targetSuc ? targetSuc.nombre : 'Sucursal';
       const safeName = targetName.replace(/[^a-zA-Z0-9_-]+/g, '_');
-      const fecha = new Date().toISOString().slice(0, 10);
+      const fecha = this.todayISO();
 
       const inferTipoCod = (a) => {
         const cb = String(a.codigoBarras || '').trim();

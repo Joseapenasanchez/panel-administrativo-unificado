@@ -1180,7 +1180,7 @@
 
       const nowIso = new Date().toISOString();
       const snapshot = {
-        version: "3.4.0",
+        version: "3.5.0",
         clave,
         fecha: dateStr,
         created_at: nowIso,

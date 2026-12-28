@@ -1515,9 +1515,10 @@
         toast('Seleccioná una sucursal de origen y otra de destino válidas.', 'warning');
         return;
       }
-      const sinPrecio = state.cart.filter(x => !x.precioUnitario || x.precioUnitario <= 0);
+      const sinPrecio = state.cart.filter(x => !(Number(x.cantidad) > 0) || !(Number(x.precioUnitario) > 0));
       if (sinPrecio.length > 0) {
-        if (!confirm(`Hay ${sinPrecio.length} artículo(s) con precio $0. ¿Deseás continuar igual?`)) return;
+        toast(`No puede salir mercadería en $0 (${sinPrecio.map(x => x.nombre).slice(0, 3).join(', ')}). Cargá el precio de todos los artículos.`, 'error');
+        return;
       }
 
       const payload = {
@@ -1939,8 +1940,11 @@
         toast('Debés cargar al menos un producto devuelto ya producido antes de cerrar e imprimir.', 'warning');
         return;
       }
-      const sinPrecio = state.devolucionCart.filter(x => !x.precioUnitario || x.precioUnitario <= 0);
-      if (sinPrecio.length && !confirm(`Hay ${sinPrecio.length} producto(s) devuelto(s) con precio $0. ¿Continuar igual?`)) return;
+      const sinPrecio = state.devolucionCart.filter(x => !(Number(x.cantidad) > 0) || !(Number(x.precioUnitario) > 0));
+      if (sinPrecio.length) {
+        toast(`No puede salir mercadería en $0 (${sinPrecio.map(x => x.nombre).slice(0, 3).join(', ')}). Cargá el precio de todos los artículos.`, 'error');
+        return;
+      }
 
       const recPor = (document.getElementById('dev-recibido-por').value || state.usuario.nombre).trim();
       const obs = (document.getElementById('dev-obs').value || '').trim();
@@ -2144,7 +2148,7 @@
     // =========================================================================
     function initReportesDefaults() {
       const today = new Date(), firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-      const iso = d => d.toISOString().slice(0, 10);
+      const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       document.getElementById('rep-desde').value = iso(firstDay);
       document.getElementById('rep-hasta').value = iso(today);
       const sucs = state.sucursales.filter(s => s.rol !== 'ADMIN');

@@ -323,8 +323,8 @@ namespace SistemaVentasPos
                 }
                 List<object> syncClientsFallback = SafeGetList(MainSupabaseUrl + "/rest/v1/mayoristas_clientes_sync?select=client_id,nombre,razon_social,cuit_dni,activo&order=nombre", MainSupabaseKey, MainSupabaseKey);
 
-                // 6. Claves administrativas de Interpases en sistema_config + Retiros pendientes relacionales
-                List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=eq.interpases_correcciones&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
+                // 6. Claves administrativas de Interpases en sistema_config (correcciones + feed en tiempo real) + Retiros pendientes relacionales
+                List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.(interpases_correcciones,interpases_live_feed)&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
                 var cfgMap = new Dictionary<string, Dictionary<string, object>>();
                 if (posCfgRows != null)
                 {
@@ -786,11 +786,100 @@ namespace SistemaVentasPos
                         cierresReconciliados = ReconcileTesoreriaRetiros(local, mappedRetirosPend);
                     }
 
-                    // Interpases desde Apps Script + correcciones auditadas de sistema_config
-                    if (appsScriptData != null && appsScriptData.ContainsKey("interpases"))
+                    // Interpases desde Apps Script + feed live de Supabase + correcciones auditadas + pendientes locales
+                    var overrides = cfgMap.ContainsKey("interpases_correcciones") ? cfgMap["interpases_correcciones"] : new Dictionary<string, object>();
+                    List<object> liveFeedItems = null;
+                    if (cfgMap.ContainsKey("interpases_live_feed"))
                     {
-                        var overrides = cfgMap.ContainsKey("interpases_correcciones") ? cfgMap["interpases_correcciones"] : new Dictionary<string, object>();
-                        local["interpases"] = MapAppsScriptInterpases(appsScriptData["interpases"] as IEnumerable, overrides, mappedBranches);
+                        var lf = cfgMap["interpases_live_feed"];
+                        if (lf != null && lf.ContainsKey("items") && lf["items"] is IEnumerable && !(lf["items"] is string))
+                        {
+                            liveFeedItems = new List<object>();
+                            foreach (object lo in (IEnumerable)lf["items"]) liveFeedItems.Add(lo);
+                        }
+                    }
+                    bool hasAppsInt = appsScriptData != null && appsScriptData.ContainsKey("interpases");
+                    if (hasAppsInt || (liveFeedItems != null && liveFeedItems.Count > 0))
+                    {
+                        var baseMapped = hasAppsInt
+                            ? MapAppsScriptInterpases(appsScriptData["interpases"] as IEnumerable, overrides, mappedBranches)
+                            : SharedLocalDatabase.GetObjList(local, "interpases");
+                        var mergedById = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                        var orderedIds = new List<string>();
+                        foreach (object bo in baseMapped)
+                        {
+                            var bd = bo as Dictionary<string, object>;
+                            if (bd == null) continue;
+                            string bid = SharedLocalDatabase.Str(bd, "id", "").Trim();
+                            if (string.IsNullOrEmpty(bid)) continue;
+                            if (!mergedById.ContainsKey(bid)) orderedIds.Add(bid);
+                            mergedById[bid] = bd;
+                        }
+                        if (liveFeedItems != null && liveFeedItems.Count > 0)
+                        {
+                            var liveMapped = MapAppsScriptInterpases(liveFeedItems, overrides, mappedBranches);
+                            foreach (object lo in liveMapped)
+                            {
+                                var ld = lo as Dictionary<string, object>;
+                                if (ld == null) continue;
+                                string lid = SharedLocalDatabase.Str(ld, "id", "").Trim();
+                                if (string.IsNullOrEmpty(lid)) continue;
+                                if (!mergedById.ContainsKey(lid))
+                                {
+                                    orderedIds.Insert(0, lid);
+                                    mergedById[lid] = ld;
+                                }
+                                else
+                                {
+                                    // Mantener la versión más avanzada de estado/ítems
+                                    string curSt = SharedLocalDatabase.Str(mergedById[lid], "estado", "");
+                                    string liveSt = SharedLocalDatabase.Str(ld, "estado", "");
+                                    if ((curSt == "ENVIADO" || curSt == "EN_TRANSITO" || curSt == "EN_PRODUCCION") && (liveSt == "RECIBIDO" || liveSt == "COMPLETADO" || liveSt == "ANULADO"))
+                                    {
+                                        mergedById[lid] = ld;
+                                    }
+                                }
+                            }
+                        }
+                        // Preservar interpases locales pendientes de subir en la cola offline para evitar parpadeos
+                        var pendingLocalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var queue = SharedLocalDatabase.GetObjList(local, "syncQueue");
+                        foreach (object qo in queue)
+                        {
+                            var qd = qo as Dictionary<string, object>;
+                            if (qd == null) continue;
+                            string qt = SharedLocalDatabase.Str(qd, "actionType", "");
+                            if (!qt.StartsWith("INTERPASE_", StringComparison.OrdinalIgnoreCase)) continue;
+                            var qp = SharedLocalDatabase.GetDict(qd, "payload");
+                            string qid = SharedLocalDatabase.Str(qp, "localId", SharedLocalDatabase.Str(qp, "id", ""));
+                            if (!string.IsNullOrEmpty(qid)) pendingLocalIds.Add(qid);
+                        }
+                        if (pendingLocalIds.Count > 0)
+                        {
+                            var prevLocal = SharedLocalDatabase.GetObjList(local, "interpases");
+                            foreach (object po in prevLocal)
+                            {
+                                var pd = po as Dictionary<string, object>;
+                                if (pd == null) continue;
+                                string pid = SharedLocalDatabase.Str(pd, "id", "").Trim();
+                                if (!string.IsNullOrEmpty(pid) && pendingLocalIds.Contains(pid) && !mergedById.ContainsKey(pid))
+                                {
+                                    orderedIds.Insert(0, pid);
+                                    mergedById[pid] = pd;
+                                }
+                            }
+                        }
+                        var finalList = new List<object>();
+                        foreach (string idKey in orderedIds) finalList.Add(mergedById[idKey]);
+                        finalList.Sort((a, b) =>
+                        {
+                            var da = a as Dictionary<string, object>;
+                            var db2 = b as Dictionary<string, object>;
+                            string fa = SharedLocalDatabase.Str(da, "fechaHora", SharedLocalDatabase.Str(da, "fechaCreacion", SharedLocalDatabase.Str(da, "fecha", "")));
+                            string fb = SharedLocalDatabase.Str(db2, "fechaHora", SharedLocalDatabase.Str(db2, "fechaCreacion", SharedLocalDatabase.Str(db2, "fecha", "")));
+                            return string.Compare(fb, fa, StringComparison.Ordinal);
+                        });
+                        local["interpases"] = finalList;
                     }
 
                     return null;
@@ -1097,10 +1186,12 @@ namespace SistemaVentasPos
                 string fecha = fc.Length >= 10 ? fc.Substring(0, 10) : DateTime.Now.ToString("yyyy-MM-dd");
                 string hora = fc.Length >= 16 ? fc.Substring(11, 5) : "";
 
-                var itemsEnv = MapInterpaseItems(ov != null && ov.ContainsKey("itemsEnviados") ? ov["itemsEnviados"] : (raw.ContainsKey("itemsEnviados") ? raw["itemsEnviados"] : null));
+                var itemsEnv = MapInterpaseItems(ov != null && ov.ContainsKey("itemsEnviados") ? ov["itemsEnviados"] : (raw.ContainsKey("itemsEnviados") ? raw["itemsEnviados"] : (raw.ContainsKey("items") ? raw["items"] : null)));
                 var itemsDev = MapInterpaseItems(ov != null && ov.ContainsKey("itemsDevueltos") ? ov["itemsDevueltos"] : (raw.ContainsKey("itemsDevueltos") ? raw["itemsDevueltos"] : null));
 
-                double totEnv = ov != null && ov.ContainsKey("totalEnviado") ? SharedLocalDatabase.Num(ov, "totalEnviado") : SharedLocalDatabase.Num(raw, "totalEnviado");
+                double totEnv = ov != null && ov.ContainsKey("totalEnviado")
+                    ? SharedLocalDatabase.Num(ov, "totalEnviado")
+                    : (raw.ContainsKey("totalEnviado") ? SharedLocalDatabase.Num(raw, "totalEnviado") : SharedLocalDatabase.Num(raw, "total"));
                 double totDev = ov != null && ov.ContainsKey("totalDevuelto") ? SharedLocalDatabase.Num(ov, "totalDevuelto") : SharedLocalDatabase.Num(raw, "totalDevuelto");
                 string estado = ov != null && !string.IsNullOrEmpty(SharedLocalDatabase.Str(ov, "estado", ""))
                     ? SharedLocalDatabase.Str(ov, "estado", "")
@@ -1119,13 +1210,16 @@ namespace SistemaVentasPos
                 d["fecha"] = fecha;
                 d["hora"] = hora;
                 d["fechaHora"] = fc;
+                d["fechaCreacion"] = string.IsNullOrEmpty(fc) ? (fecha + (string.IsNullOrEmpty(hora) ? "" : " " + hora)) : fc;
                 d["creadoPor"] = SharedLocalDatabase.Str(raw, "cajero", "");
+                d["cajero"] = SharedLocalDatabase.Str(raw, "cajero", "");
                 d["usuario"] = SharedLocalDatabase.Str(raw, "cajero", "");
                 d["estado"] = estado.ToUpperInvariant();
                 d["observaciones"] = ov != null && ov.ContainsKey("observaciones") ? SharedLocalDatabase.Str(ov, "observaciones", "") : SharedLocalDatabase.Str(raw, "observaciones", "");
                 d["recibidoPor"] = SharedLocalDatabase.Str(raw, "recibidoPor", "");
                 d["fechaRecepcion"] = SharedLocalDatabase.Str(raw, "fechaRecepcion", "");
                 d["items"] = itemsEnv;
+                d["itemsEnviados"] = itemsEnv;
                 d["itemsDevueltos"] = itemsDev;
                 d["totalEnviado"] = totEnv;
                 d["total"] = totEnv;
@@ -2390,12 +2484,30 @@ namespace SistemaVentasPos
 
         private bool ExecuteInterpaseCloudAction(string actionType, Dictionary<string, object> p)
         {
+            var snapObj = (p.ContainsKey("interpaseSnapshot") && p["interpaseSnapshot"] is Dictionary<string, object>)
+                ? (Dictionary<string, object>)p["interpaseSnapshot"]
+                : null;
+
             if (actionType == "INTERPASE_CREAR")
             {
-                var asData = CallAppsScript("refrescarDatos", new object[] { "ADMIN" });
+                string localId = SharedLocalDatabase.Str(p, "localId", "");
+                string origNom = SharedLocalDatabase.Str(p, "origenNombre", "");
+                string destNom = SharedLocalDatabase.Str(p, "destinoNombre", "");
                 string tipo = SharedLocalDatabase.Str(p, "tipo", "SUCURSAL").ToUpperInvariant();
-                string origAsId = ResolveAppsScriptBranchId(asData, SharedLocalDatabase.Str(p, "origenNombre", ""), SharedLocalDatabase.Str(p, "origenCodigo", "SUC-01"), false);
-                string destAsId = ResolveAppsScriptBranchId(asData, SharedLocalDatabase.Str(p, "destinoNombre", ""), SharedLocalDatabase.Str(p, "destinoCodigo", "SUC-02"), tipo == "PRODUCCION");
+
+                // Publicar inmediatamente en interpases_live_feed para que el panel administrativo lo vea en vivo
+                if (snapObj != null)
+                {
+                    UpsertInterpaseLiveFeed("CREADO", BuildLiveInterpaseItem(snapObj, localId), "");
+                }
+
+                var asData = CallAppsScript("refrescarDatos", new object[] { "ADMIN" });
+                if (asData == null) return false;
+
+                string origAsId = EnsureAppsScriptBranchId(ref asData, origNom, SharedLocalDatabase.Str(p, "origenCodigo", "SUC-01"), false);
+                string destAsId = EnsureAppsScriptBranchId(ref asData, destNom, SharedLocalDatabase.Str(p, "destinoCodigo", "SUC-02"), tipo == "PRODUCCION");
+                if (string.IsNullOrEmpty(origAsId) || string.IsNullOrEmpty(destAsId) || string.Equals(origAsId, destAsId, StringComparison.OrdinalIgnoreCase))
+                    return false;
 
                 var arg = new Dictionary<string, object>();
                 arg["tipo"] = tipo;
@@ -2405,13 +2517,26 @@ namespace SistemaVentasPos
                 arg["destinoId"] = destAsId;
                 arg["observaciones"] = SharedLocalDatabase.Str(p, "observaciones", "");
                 arg["items"] = p.ContainsKey("items") ? p["items"] : new List<object>();
+
                 var res = CallAppsScript("crearInterpase", new object[] { arg });
-                if (res != null)
+                if (res != null && SharedLocalDatabase.Bool(res, "ok", false))
                 {
-                    string createdId = "";
-                    if (res.ContainsKey("interpase") && res["interpase"] is Dictionary<string, object>)
-                        createdId = SharedLocalDatabase.Str((Dictionary<string, object>)res["interpase"], "id", "");
-                    PublishInterpaseLiveEvent("CREADO", createdId, SharedLocalDatabase.Str(p, "origenNombre", ""), SharedLocalDatabase.Str(p, "destinoNombre", ""));
+                    var createdObj = (res.ContainsKey("interpase") && res["interpase"] is Dictionary<string, object>)
+                        ? (Dictionary<string, object>)res["interpase"]
+                        : null;
+                    string createdId = createdObj != null ? SharedLocalDatabase.Str(createdObj, "id", "") : "";
+                    if (!string.IsNullOrEmpty(createdId) && !string.IsNullOrEmpty(localId) && createdId != localId)
+                    {
+                        RemapLocalInterpaseId(localId, createdId);
+                    }
+                    if (createdObj != null)
+                    {
+                        UpsertInterpaseLiveFeed("CREADO", createdObj, localId);
+                    }
+                    else if (snapObj != null)
+                    {
+                        UpsertInterpaseLiveFeed("CREADO", BuildLiveInterpaseItem(snapObj, string.IsNullOrEmpty(createdId) ? localId : createdId), localId);
+                    }
                     return true;
                 }
                 return false;
@@ -2419,15 +2544,19 @@ namespace SistemaVentasPos
             if (actionType == "INTERPASE_RECIBIR")
             {
                 string id = SharedLocalDatabase.Str(p, "id", "");
+                if (snapObj != null) UpsertInterpaseLiveFeed("RECIBIDO", BuildLiveInterpaseItem(snapObj, id), "");
                 var res = CallAppsScript("confirmarRecepcion", new object[]
                 {
                     id,
                     SharedLocalDatabase.Str(p, "usuario", ""),
                     SharedLocalDatabase.Str(p, "observaciones", "")
                 });
-                if (res != null)
+                if (res != null && SharedLocalDatabase.Bool(res, "ok", false))
                 {
-                    PublishInterpaseLiveEvent("RECIBIDO", id, "", "");
+                    var updated = (res.ContainsKey("interpase") && res["interpase"] is Dictionary<string, object>)
+                        ? (Dictionary<string, object>)res["interpase"]
+                        : (snapObj != null ? BuildLiveInterpaseItem(snapObj, id) : null);
+                    if (updated != null) UpsertInterpaseLiveFeed("RECIBIDO", updated, "");
                     return true;
                 }
                 return false;
@@ -2435,6 +2564,7 @@ namespace SistemaVentasPos
             if (actionType == "INTERPASE_PRODUCCION")
             {
                 string id = SharedLocalDatabase.Str(p, "id", "");
+                if (snapObj != null) UpsertInterpaseLiveFeed("COMPLETADO", BuildLiveInterpaseItem(snapObj, id), "");
                 var res = CallAppsScript("completarProduccion", new object[]
                 {
                     id,
@@ -2442,9 +2572,12 @@ namespace SistemaVentasPos
                     SharedLocalDatabase.Str(p, "usuario", ""),
                     SharedLocalDatabase.Str(p, "observaciones", "")
                 });
-                if (res != null)
+                if (res != null && SharedLocalDatabase.Bool(res, "ok", false))
                 {
-                    PublishInterpaseLiveEvent("COMPLETADO", id, "", "");
+                    var updated = (res.ContainsKey("interpase") && res["interpase"] is Dictionary<string, object>)
+                        ? (Dictionary<string, object>)res["interpase"]
+                        : (snapObj != null ? BuildLiveInterpaseItem(snapObj, id) : null);
+                    if (updated != null) UpsertInterpaseLiveFeed("COMPLETADO", updated, "");
                     return true;
                 }
                 return false;
@@ -2456,7 +2589,7 @@ namespace SistemaVentasPos
                 string usuario = SharedLocalDatabase.Str(p, "usuario", "");
                 CallAppsScript("anularInterpase", new object[] { id, motivo, usuario });
                 SaveInterpaseOverrideInCloud(id, new Dictionary<string, object> { { "estado", "ANULADO" } }, "ANULACIÓN", motivo, usuario);
-                PublishInterpaseLiveEvent("ANULADO", id, "", "");
+                if (snapObj != null) UpsertInterpaseLiveFeed("ANULADO", BuildLiveInterpaseItem(snapObj, id), "");
                 return true;
             }
             if (actionType == "INTERPASE_EDITAR")
@@ -2489,25 +2622,179 @@ namespace SistemaVentasPos
                 }
                 if (p.ContainsKey("totalEnviado")) patch["totalEnviado"] = p["totalEnviado"];
                 bool ok = SaveInterpaseOverrideInCloud(id, patch, "EDICIÓN SUCURSAL", motivo, usuario);
-                if (ok) PublishInterpaseLiveEvent("MODIFICADO", id, "", "");
+                if (ok && snapObj != null) UpsertInterpaseLiveFeed("MODIFICADO", BuildLiveInterpaseItem(snapObj, id), "");
                 return ok;
             }
             return true;
         }
 
-        private void PublishInterpaseLiveEvent(string action, string id, string origen, string destino)
+        private static long NowUnixMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
+        private static Dictionary<string, object> BuildLiveInterpaseItem(Dictionary<string, object> src, string overrideId)
+        {
+            var copy = new Dictionary<string, object>();
+            if (src != null)
+            {
+                foreach (var kv in src) copy[kv.Key] = kv.Value;
+            }
+            if (!string.IsNullOrEmpty(overrideId)) copy["id"] = overrideId;
+            if (!copy.ContainsKey("itemsEnviados") && copy.ContainsKey("items")) copy["itemsEnviados"] = copy["items"];
+            if (!copy.ContainsKey("totalEnviado") && copy.ContainsKey("total")) copy["totalEnviado"] = copy["total"];
+            if (!copy.ContainsKey("fechaCreacion") && copy.ContainsKey("fecha"))
+                copy["fechaCreacion"] = SharedLocalDatabase.Str(copy, "fecha", "") + " " + SharedLocalDatabase.Str(copy, "hora", "00:00");
+            if (!copy.ContainsKey("totalKgEnviado") || !copy.ContainsKey("totalUnidEnviado"))
+            {
+                double kg = 0, un = 0;
+                if (copy.ContainsKey("itemsEnviados") && copy["itemsEnviados"] is IEnumerable && !(copy["itemsEnviados"] is string))
+                {
+                    foreach (object io in (IEnumerable)copy["itemsEnviados"])
+                    {
+                        var idict = io as Dictionary<string, object>;
+                        if (idict == null) continue;
+                        string u = SharedLocalDatabase.Str(idict, "unidad", "KG").ToUpperInvariant();
+                        double q = SharedLocalDatabase.Num3(idict, "cantidad");
+                        if (u.Contains("KG")) kg += q; else un += q;
+                    }
+                }
+                copy["totalKgEnviado"] = Math.Round(kg, 3);
+                copy["totalUnidEnviado"] = Math.Round(un, 3);
+            }
+            return copy;
+        }
+
+        private void RemapLocalInterpaseId(string localId, string officialId)
         {
             try
             {
-                var ev = new Dictionary<string, object>();
-                ev["action"] = action;
-                ev["id"] = id ?? "";
-                ev["origenNombre"] = origen ?? "";
-                ev["destinoNombre"] = destino ?? "";
-                ev["ts"] = DateTime.UtcNow.ToString("o");
-                UpsertSistemaConfigJson("interpases_live_events", ev);
+                _db.Mutate(db =>
+                {
+                    var list = SharedLocalDatabase.GetObjList(db, "interpases");
+                    foreach (object o in list)
+                    {
+                        var d = o as Dictionary<string, object>;
+                        if (d != null && string.Equals(SharedLocalDatabase.Str(d, "id", ""), localId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            d["id"] = officialId;
+                            d["localTempId"] = localId;
+                            break;
+                        }
+                    }
+                    return null;
+                });
             }
             catch { }
+        }
+
+        private void UpsertInterpaseLiveFeed(string action, Dictionary<string, object> interpaseObj, string replaceOldId)
+        {
+            try
+            {
+                if (interpaseObj == null) return;
+                string newId = SharedLocalDatabase.Str(interpaseObj, "id", "").Trim();
+                if (string.IsNullOrEmpty(newId)) return;
+
+                long nowMs = NowUnixMs();
+                var current = ReadSistemaConfigJson("interpases_live_feed") ?? new Dictionary<string, object>();
+                var feed = new List<object>();
+
+                var clean = new Dictionary<string, object>();
+                foreach (var kv in interpaseObj) clean[kv.Key] = kv.Value;
+                clean["_liveAction"] = action;
+                clean["_liveTs"] = nowMs;
+                feed.Add(clean);
+
+                if (current.ContainsKey("items") && current["items"] is IEnumerable && !(current["items"] is string))
+                {
+                    foreach (object itemObj in (IEnumerable)current["items"])
+                    {
+                        var d = itemObj as Dictionary<string, object>;
+                        if (d == null) continue;
+                        string eid = SharedLocalDatabase.Str(d, "id", "").Trim();
+                        if (string.IsNullOrEmpty(eid)) continue;
+                        if (string.Equals(eid, newId, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!string.IsNullOrEmpty(replaceOldId) && string.Equals(eid, replaceOldId, StringComparison.OrdinalIgnoreCase)) continue;
+                        feed.Add(d);
+                        if (feed.Count >= 120) break;
+                    }
+                }
+
+                var payload = new Dictionary<string, object>();
+                payload["ts"] = nowMs;
+                payload["lastId"] = newId;
+                payload["lastAction"] = action;
+                payload["items"] = feed;
+                UpsertSistemaConfigJson("interpases_live_feed", payload);
+            }
+            catch { }
+        }
+
+        private string EnsureAppsScriptBranchId(ref Dictionary<string, object> asData, string branchName, string fallbackId, bool preferProduccion)
+        {
+            string matched = FindAppsScriptBranchIdExact(asData, branchName, preferProduccion);
+            if (!string.IsNullOrEmpty(matched)) return matched;
+
+            if (!string.IsNullOrWhiteSpace(branchName))
+            {
+                try
+                {
+                    var sucArg = new Dictionary<string, object>();
+                    sucArg["id"] = "";
+                    sucArg["nombre"] = branchName.Trim();
+                    sucArg["esProduccion"] = preferProduccion || NormalizeKey(branchName).Contains("produccion") || NormalizeKey(branchName).Contains("cocina") || NormalizeKey(branchName).Contains("frigorifico") || NormalizeKey(branchName).Contains("decomiso");
+                    sucArg["rol"] = "SUCURSAL";
+                    sucArg["pin"] = "1234";
+                    sucArg["activa"] = true;
+                    CallAppsScript("guardarSucursal", new object[] { sucArg });
+                    var fresh = CallAppsScript("refrescarDatos", new object[] { "ADMIN" });
+                    if (fresh != null)
+                    {
+                        asData = fresh;
+                        matched = FindAppsScriptBranchIdExact(asData, branchName, preferProduccion);
+                        if (!string.IsNullOrEmpty(matched)) return matched;
+                    }
+                }
+                catch { }
+            }
+
+            return ResolveAppsScriptBranchId(asData, branchName, fallbackId, preferProduccion);
+        }
+
+        private static string FindAppsScriptBranchIdExact(Dictionary<string, object> asData, string branchName, bool preferProduccion)
+        {
+            if (asData == null || !asData.ContainsKey("sucursales") || !(asData["sucursales"] is IEnumerable)) return "";
+            string target = NormalizeKey(branchName);
+            string digits = "";
+            foreach (char ch in target) if (char.IsDigit(ch)) digits += ch;
+            string subMatch = "";
+            string digitMatch = "";
+            string prodMatch = "";
+
+            foreach (object so in (IEnumerable)asData["sucursales"])
+            {
+                var sd = so as Dictionary<string, object>;
+                if (sd == null) continue;
+                string sid = SharedLocalDatabase.Str(sd, "id", "");
+                if (string.IsNullOrEmpty(sid) || string.Equals(SharedLocalDatabase.Str(sd, "rol", ""), "ADMIN", StringComparison.OrdinalIgnoreCase)) continue;
+                string snm = NormalizeKey(SharedLocalDatabase.Str(sd, "nombre", ""));
+                if (SharedLocalDatabase.Bool(sd, "esProduccion", false) || snm.Contains("produccion") || snm.Contains("cocina") || snm.Contains("frigorifico"))
+                    if (string.IsNullOrEmpty(prodMatch)) prodMatch = sid;
+                if (!string.IsNullOrEmpty(target) && snm == target) return sid;
+                if (string.IsNullOrEmpty(subMatch) && !string.IsNullOrEmpty(target) && !string.IsNullOrEmpty(snm) && (snm.Contains(target) || target.Contains(snm)))
+                    subMatch = sid;
+                if (string.IsNullOrEmpty(digitMatch) && !string.IsNullOrEmpty(digits))
+                {
+                    string sDigits = "";
+                    foreach (char ch in snm) if (char.IsDigit(ch)) sDigits += ch;
+                    if (sDigits == digits) digitMatch = sid;
+                }
+            }
+            if (!string.IsNullOrEmpty(subMatch)) return subMatch;
+            if (!string.IsNullOrEmpty(digitMatch)) return digitMatch;
+            if (preferProduccion && !string.IsNullOrEmpty(prodMatch)) return prodMatch;
+            return "";
         }
 
         private bool SaveInterpaseOverrideInCloud(string id, Dictionary<string, object> patch, string accion, string motivo, string usuario)

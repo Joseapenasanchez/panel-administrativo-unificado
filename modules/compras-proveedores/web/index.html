@@ -449,7 +449,8 @@
 
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const fmtMoney = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(n || 0));
-    const todayISO = () => new Date().toISOString().slice(0, 10);
+    const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const todayISO = () => localISO(new Date());
 
     function parseCompraSector(c) {
       if (window.SuiteMaster && window.SuiteMaster.parseSectorDetalle) {
@@ -494,7 +495,7 @@
 
     (function init() {
       const now = new Date();
-      document.getElementById('f-desde').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+      document.getElementById('f-desde').value = localISO(new Date(now.getFullYear(), now.getMonth(), 1));
       document.getElementById('f-hasta').value = todayISO();
       populateRubroSelects();
       populateSectorSelects();

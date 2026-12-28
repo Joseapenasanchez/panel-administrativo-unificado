@@ -423,7 +423,7 @@
     (function initDates() {
       const now = new Date();
       const first = new Date(now.getFullYear(), now.getMonth(), 1);
-      document.getElementById('f-desde').value = first.toISOString().slice(0, 10);
+      document.getElementById('f-desde').value = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-${String(first.getDate()).padStart(2, '0')}`;
       document.getElementById('f-hasta').value = todayISO();
       document.getElementById('arca-fecha').value = todayISO();
     })();

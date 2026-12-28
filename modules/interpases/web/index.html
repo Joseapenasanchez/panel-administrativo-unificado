@@ -846,6 +846,13 @@
         errEl.classList.remove('hidden');
         return;
       }
+      const sinPrecioEnv = editState.env.filter(x => !(parseNum(x.cantidad) > 0) || !(parseNum(x.precioUnitario) > 0));
+      const sinPrecioDev = editState.dev.filter(x => !(parseNum(x.cantidad) > 0) || !(parseNum(x.precioUnitario) > 0));
+      if (sinPrecioEnv.length || sinPrecioDev.length) {
+        errEl.textContent = 'No puede quedar mercadería con cantidad o precio en $0. Corrija todos los ítems antes de guardar.';
+        errEl.classList.remove('hidden');
+        return;
+      }
       errEl.classList.add('hidden');
       const btn = document.getElementById('btn-save-edit');
       btn.disabled = true;

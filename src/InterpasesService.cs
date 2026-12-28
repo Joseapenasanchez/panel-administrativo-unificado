@@ -90,6 +90,7 @@ namespace PanelAdministrativoUnificado
         private string _uiHtml = "";
         private Dictionary<string, object> _localDb;
         private Dictionary<string, object> _cloudCache = null;
+        private DateTime _lastCloudRefreshUtc = DateTime.MinValue;
         private int _sessionVersion = 1;
         private bool _cloudRefreshing = false;
 
@@ -642,7 +643,7 @@ namespace PanelAdministrativoUnificado
                     }
                     string bodyText = Encoding.UTF8.GetString(bodyMs.ToArray());
 
-                    await RouteRequestAsync(stream, method, path, bodyText);
+                    await RouteRequestAsync(stream, method, path, rawUrl, bodyText);
                 }
                 catch (Exception ex)
                 {
@@ -651,7 +652,7 @@ namespace PanelAdministrativoUnificado
             }
         }
 
-        private async Task RouteRequestAsync(NetworkStream stream, string method, string path, string bodyText)
+        private async Task RouteRequestAsync(NetworkStream stream, string method, string path, string rawUrl, string bodyText)
         {
             if (method == "OPTIONS")
             {
@@ -694,22 +695,29 @@ namespace PanelAdministrativoUnificado
             }
             if (path.StartsWith("/api/admin/interpases-data", StringComparison.OrdinalIgnoreCase))
             {
-                bool forceRefresh = path.IndexOf("refresh=1", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool forceRefresh = !string.IsNullOrEmpty(rawUrl) && rawUrl.IndexOf("refresh=1", StringComparison.OrdinalIgnoreCase) >= 0;
                 Dictionary<string, object> src = null;
+                bool staleCache = false;
                 lock (_dbLock)
                 {
                     src = !string.IsNullOrWhiteSpace(_settings.appsScriptUrl) ? _cloudCache : _localDb;
+                    staleCache = (DateTime.UtcNow - _lastCloudRefreshUtc).TotalSeconds > 25;
                 }
-                if (forceRefresh || src == null || !src.ContainsKey("interpases"))
+                if (forceRefresh || staleCache || src == null || !src.ContainsKey("interpases"))
                 {
                     if (!string.IsNullOrWhiteSpace(_settings.appsScriptUrl))
                     {
-                        var fresh = await ForwardToAppsScriptAsync("refrescarDatos", new object[] { "ADMIN" });
-                        if (fresh != null && Bool(fresh, "ok"))
+                        try
                         {
-                            SaveCloudCache(fresh);
-                            src = fresh;
+                            var fresh = await ForwardToAppsScriptAsync("refrescarDatos", new object[] { "ADMIN" });
+                            if (fresh != null && Bool(fresh, "ok"))
+                            {
+                                SaveCloudCache(fresh);
+                                _lastCloudRefreshUtc = DateTime.UtcNow;
+                                src = fresh;
+                            }
                         }
+                        catch { }
                     }
                 }
                 if (src == null) src = _localDb ?? new Dictionary<string, object>();
@@ -1868,23 +1876,23 @@ namespace PanelAdministrativoUnificado
             float w = Math.Max(215f, maxSafe - 12f);
             float y = 4f;
 
-            var fEmpresa = new Font("Arial", 14f, FontStyle.Bold);
-            var fEmpSub = new Font("Arial", 8.5f, FontStyle.Bold);
-            var fBanner = new Font("Arial", 13.5f, FontStyle.Bold);
-            var fTitle = new Font("Arial", 12f, FontStyle.Bold);
-            var fMeta = new Font("Arial", 10f, FontStyle.Bold);
-            var fSec = new Font("Arial", 10.5f, FontStyle.Bold);
-            var fProd = new Font("Arial", 10.5f, FontStyle.Bold);
-            var fQty = new Font("Arial", 9.5f, FontStyle.Bold);
-            var fSub = new Font("Arial", 10.5f, FontStyle.Bold);
-            var fTotal = new Font("Arial", 13f, FontStyle.Bold);
-            var fTotalSm = new Font("Arial", 11.5f, FontStyle.Bold);
-            var fSmall = new Font("Arial", 9f, FontStyle.Bold);
+            var fEmpresa = new Font("Arial", 12f, FontStyle.Bold);
+            var fEmpSub = new Font("Arial", 8f, FontStyle.Regular);
+            var fBanner = new Font("Arial", 11.5f, FontStyle.Bold);
+            var fTitle = new Font("Arial", 10.5f, FontStyle.Bold);
+            var fMeta = new Font("Arial", 9f, FontStyle.Bold);
+            var fSec = new Font("Arial", 9.5f, FontStyle.Bold);
+            var fProd = new Font("Arial", 9.5f, FontStyle.Bold);
+            var fQty = new Font("Arial", 8.5f, FontStyle.Regular);
+            var fSub = new Font("Arial", 9f, FontStyle.Bold);
+            var fTotal = new Font("Arial", 11.5f, FontStyle.Bold);
+            var fTotalSm = new Font("Arial", 9.5f, FontStyle.Bold);
+            var fSmall = new Font("Arial", 8.2f, FontStyle.Bold);
 
             var sfCenter = new StringFormat { Alignment = StringAlignment.Center };
             var sfRight = new StringFormat { Alignment = StringAlignment.Far };
-            var penSolid = new Pen(Color.Black, 1.6f);
-            var penDash = new Pen(Color.Black, 1.1f) { DashStyle = DashStyle.Dash };
+            var penSolid = new Pen(Color.Black, 1.4f);
+            var penDash = new Pen(Color.Black, 1.0f) { DashStyle = DashStyle.Dash };
 
             var empSize = g.MeasureString(empresa.ToUpper(), fEmpresa, (int)w);
             g.DrawString(empresa.ToUpper(), fEmpresa, Brushes.Black, new RectangleF(pad, y, w, empSize.Height + 2), sfCenter);
@@ -1908,17 +1916,23 @@ namespace PanelAdministrativoUnificado
                 }
             }
 
-            g.FillRectangle(Brushes.Black, pad, y, w, 28);
-            g.DrawString("*** " + etiqueta + " ***", fBanner, Brushes.White, new RectangleF(pad, y + 3, w, 24), sfCenter);
-            y += 33;
+            string banTxt = "*** " + etiqueta + " ***";
+            var banSz = g.MeasureString(banTxt, fBanner, (int)(w - 8f));
+            float banH = Math.Max(24f, banSz.Height + 8f);
+            g.FillRectangle(Brushes.Black, pad, y, w, banH);
+            g.DrawString(banTxt, fBanner, Brushes.White, new RectangleF(pad + 4f, y + (banH - banSz.Height) / 2f, w - 8f, banSz.Height + 2f), sfCenter);
+            y += banH + 5f;
 
             string id = InterpasesService.Str(it, "id");
             string tipo = InterpasesService.Str(it, "tipo", "SUCURSAL");
             string sector = InterpasesService.Str(it, "sector", "GENERAL");
-            g.DrawString("INTERPASE " + id, fTitle, Brushes.Black, new RectangleF(pad, y, w, 22), sfCenter);
-            y += 22;
-            g.DrawString((tipo == "PRODUCCION" ? "PRODUCCIÓN" : "SUCURSALES") + " · SECTOR: " + sector, fSmall, Brushes.Black, new RectangleF(pad, y, w, 18), sfCenter);
-            y += 20;
+            var idSz = g.MeasureString("INTERPASE " + id, fTitle, (int)w);
+            g.DrawString("INTERPASE " + id, fTitle, Brushes.Black, new RectangleF(pad, y, w, idSz.Height + 2), sfCenter);
+            y += idSz.Height + 2;
+            string secLine = (tipo == "PRODUCCION" ? "PRODUCCIÓN" : "SUCURSALES") + " · SECTOR: " + sector;
+            var secSz = g.MeasureString(secLine, fSmall, (int)w);
+            g.DrawString(secLine, fSmall, Brushes.Black, new RectangleF(pad, y, w, secSz.Height + 2), sfCenter);
+            y += secSz.Height + 4;
 
             g.DrawLine(penSolid, pad, y, pad + w, y);
             y += 5;
@@ -1984,10 +1998,23 @@ namespace PanelAdministrativoUnificado
                 y += 18;
 
                 string totStr = FmtMoney(totM);
-                Font useTotF = (g.MeasureString("TOTAL: " + totStr, fTotal).Width <= w) ? fTotal : fTotalSm;
-                g.DrawString("TOTAL:", useTotF, Brushes.Black, pad, y);
-                g.DrawString(totStr, useTotF, Brushes.Black, new RectangleF(pad, y, w, 24), sfRight);
-                y += 26;
+                Font useTotF = (g.MeasureString("TOTAL: " + totStr, fTotal).Width + 8f <= w) ? fTotal : fTotalSm;
+                float tLblW = g.MeasureString("TOTAL:", useTotF).Width;
+                float tValW = g.MeasureString(totStr, useTotF).Width;
+                float tH = Math.Max(g.MeasureString("TOTAL:", useTotF).Height, g.MeasureString(totStr, useTotF).Height);
+                if (tLblW + tValW + 8f <= w)
+                {
+                    g.DrawString("TOTAL:", useTotF, Brushes.Black, pad, y);
+                    g.DrawString(totStr, useTotF, Brushes.Black, new RectangleF(pad, y, w, tH + 2f), sfRight);
+                    y += tH + 5f;
+                }
+                else
+                {
+                    g.DrawString("TOTAL:", useTotF, Brushes.Black, pad, y);
+                    y += tH + 1f;
+                    g.DrawString(totStr, useTotF, Brushes.Black, new RectangleF(pad, y, w, tH + 2f), sfRight);
+                    y += tH + 5f;
+                }
             };
 
             drawBlock(

@@ -1714,8 +1714,11 @@
       const origenId = document.getElementById('nuevo-origen').value;
       const destinoId = document.getElementById('nuevo-destino').value;
       const sector = document.getElementById('nuevo-sector').value || 'GENERAL';
-      const sinPrecio = state.cart.filter(x => !x.precioUnitario || x.precioUnitario <= 0);
-      if (sinPrecio.length && !confirm(`Hay ${sinPrecio.length} producto(s) con precio $0. ¿Continuar?`)) return;
+      const sinPrecio = state.cart.filter(x => !(Number(x.cantidad) > 0) || !(Number(x.precioUnitario) > 0) || !(Math.round((Number(x.cantidad) || 0) * (Number(x.precioUnitario) || 0) * 100) / 100 > 0));
+      if (sinPrecio.length) {
+        toast(`No puede salir mercadería en $0 (${sinPrecio.map(x => x.nombre).slice(0, 3).join(', ')}). Cargá el precio de todos los artículos.`, 'error');
+        return;
+      }
 
       showLoader('Guardando interpase...');
       try {
@@ -2086,6 +2089,11 @@
 
     async function completarProduccionActual() {
       if (!state.devolucionCart.length) { toast('Cargá los productos devueltos ya producidos.', 'warning'); return; }
+      const sinPrecioDev = state.devolucionCart.filter(x => !(Number(x.cantidad) > 0) || !(Number(x.precioUnitario) > 0) || !(Math.round((Number(x.cantidad) || 0) * (Number(x.precioUnitario) || 0) * 100) / 100 > 0));
+      if (sinPrecioDev.length) {
+        toast(`No puede salir mercadería en $0 (${sinPrecioDev.map(x => x.nombre).slice(0, 3).join(', ')}). Cargá el precio de todos los artículos.`, 'error');
+        return;
+      }
       const id = state.activeDetalleId;
       const obs = (document.getElementById('dev-obs')?.value || '').trim();
       showLoader('Guardando devolución...');
@@ -2297,6 +2305,12 @@
         errEl.classList.remove('hidden');
         return;
       }
+      const sinPrecioEd = editSucState.items.filter(x => !(Number(x.cantidad) > 0) || !(Number(x.precioUnitario) > 0) || !(Math.round((Number(x.cantidad) || 0) * (Number(x.precioUnitario) || 0) * 100) / 100 > 0));
+      if (sinPrecioEd.length) {
+        errEl.textContent = `No puede salir mercadería en $0 (${sinPrecioEd.map(x => x.nombre).slice(0, 3).join(', ')}). Cargá el precio de todos los artículos.`;
+        errEl.classList.remove('hidden');
+        return;
+      }
       errEl.classList.add('hidden');
       const btn = document.getElementById('btn-eds-save');
       btn.disabled = true;
@@ -2478,7 +2492,7 @@
     // =========================================================================
     function initReportesDefaults() {
       const today = new Date(), first = new Date(today.getFullYear(), today.getMonth(), 1);
-      const iso = d => d.toISOString().slice(0, 10);
+      const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       document.getElementById('rep-desde').value = iso(first);
       document.getElementById('rep-hasta').value = iso(today);
       const opts = '<option value="TODAS">Todas las sucursales (separadas)</option>' +
