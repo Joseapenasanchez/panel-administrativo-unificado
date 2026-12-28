@@ -2059,7 +2059,11 @@
           type: "update",
           confirmText: "Aceptar",
         });
-        await fetch(HUB_URL + "/api/suite/apply-update", { method: "POST" });
+        const r = await fetch(HUB_ORIGIN + "/api/suite/apply-update", { method: "POST" });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.ok === false) {
+          throw new Error(d.error || "No se pudo iniciar la actualización.");
+        }
       } catch (e) {
         window.SuiteDialog.alert("No se pudo iniciar la actualización: " + (e.message || e), { type: "error" });
       }
@@ -2091,7 +2095,7 @@
 
     async poll() {
       try {
-        const r = await fetch(HUB_URL + "/api/suite/update-status", { cache: "no-store" });
+        const r = await fetch(HUB_ORIGIN + "/api/suite/update-status", { cache: "no-store" });
         if (!r.ok) return;
         const d = await r.json();
         if (d && d.updateAvailable) {

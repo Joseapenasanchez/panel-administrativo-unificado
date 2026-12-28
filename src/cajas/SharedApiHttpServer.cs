@@ -271,7 +271,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "4.0.0";
+            return "4.0.1";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
@@ -1856,17 +1856,37 @@ namespace SistemaVentasPos
                 if (eraFiscal)
                 {
                     string sucId = SharedLocalDatabase.Str(vta, "sucursalId", "SUC-01");
-                    int pv = GetSucursalPv(db, sucId);
+                    var rsNc = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId) ?? SharedLocalDatabase.GetDict(db, "arcaConfig");
+                    int pv = SharedLocalDatabase.IntVal(vta, "emisorPuntoVenta");
+                    if (pv <= 0) pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                    if (pv <= 0) pv = GetSucursalPv(db, sucId);
                     string letra = tipoOrig.Replace("FACTURA_", "");
-                    int nroNc = SharedLocalDatabase.NextSeq(db, "arca_NC_" + pv, 15);
-                    string numNc = string.Format("{0:D4}-{1:D8}", pv, nroNc);
-                    string caeNc = GenerateHomologacionCae(pv, nroNc + 9000);
+                    int origNro = SharedLocalDatabase.IntVal(vta, "nroCorto");
+                    double totVta = SharedLocalDatabase.Num(vta, "total");
+                    var ivaBd = vta.ContainsKey("ivaBreakdown") && vta["ivaBreakdown"] is Dictionary<string, object>
+                        ? (Dictionary<string, object>)vta["ivaBreakdown"]
+                        : ArcaWsClient.ComputeItemsIvaBreakdown(vta.ContainsKey("items") ? vta["items"] as IEnumerable : null, totVta);
 
+                    var ncRes = ArcaWsClient.SolicitarNotaCreditoReal(
+                        _db.AppDataDir, rsNc, pv, letra, pv, origNro,
+                        SharedLocalDatabase.Str(vta, "clienteCuit", ""),
+                        SharedLocalDatabase.Str(vta, "clienteCondicionIva", "Consumidor Final"),
+                        totVta, ivaBd);
+
+                    if (!ncRes.ok)
+                    {
+                        vta["estado"] = "ACTIVA";
+                        return ErrorResp("ARCA rechazó la Nota de Crédito electrónica: " + (ncRes.error ?? "Verifique conexión y certificado."));
+                    }
+
+                    string numNc = string.Format("{0:D4}-{1:D8}", pv, ncRes.nroFiscal);
                     notaCredito = new Dictionary<string, object>();
                     notaCredito["numero"] = numNc;
                     notaCredito["tipo"] = "NOTA_CREDITO_" + letra;
-                    notaCredito["cae"] = caeNc;
-                    notaCredito["vtoCae"] = DateTime.Now.AddDays(10).ToString("dd/MM/yyyy");
+                    notaCredito["cae"] = ncRes.cae;
+                    notaCredito["vtoCae"] = ncRes.vtoCae;
+                    notaCredito["qrUrl"] = ncRes.qrUrl;
+                    notaCredito["modo"] = SharedLocalDatabase.Str(rsNc, "modo", "HOMOLOGACION");
                     notaCredito["fechaHora"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
                     vta["notaCredito"] = notaCredito;
                 }
@@ -2965,6 +2985,7 @@ namespace SistemaVentasPos
             p["arcaCae"] = SharedLocalDatabase.Str(arcaData, "cae", "");
             p["arcaVto"] = SharedLocalDatabase.Str(arcaData, "vtoCae", "");
             p["arcaQrUrl"] = SharedLocalDatabase.Str(arcaData, "qrUrl", "");
+            p["arcaModo"] = SharedLocalDatabase.Str(arcaData, "modo", "");
             p["footer"] = "Comprobante fiscal emitido automáticamente al restablecer conexión con ARCA";
             return p;
         }

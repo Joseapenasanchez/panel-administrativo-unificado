@@ -777,7 +777,9 @@ namespace SistemaVentasPos
                 }
 
                 int condIvaRecId = MapCondicionIvaReceptorId(clienteCondicionIva, letra);
-                string fechaHoy = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+                DateTime nowAr = DateTime.Now;
+                string fechaHoy = nowAr.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+                string fechaIso = nowAr.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
                 double impTotal = Math.Round(total, 2);
                 double impNeto = impTotal;
@@ -879,7 +881,7 @@ namespace SistemaVentasPos
                     res.vtoCaeRaw = caeVtoRaw;
                     res.nroFiscal = proximo;
                     res.observaciones = obs;
-                    res.qrUrl = BuildArcaQrUrl(cuitEmisor, ptoVta, cbteTipo, proximo, impTotal, docTipo, docNro, cae, DateTime.Now.ToString("yyyy-MM-dd"));
+                    res.qrUrl = BuildArcaQrUrl(cuitEmisor, ptoVta, cbteTipo, proximo, impTotal, docTipo, docNro, cae, fechaIso);
                     return res;
                 }
 
@@ -898,6 +900,143 @@ namespace SistemaVentasPos
                 res.error = ex.Message;
                 return res;
             }
+        }
+
+        // ==================== WSFEv1: NOTA DE CRÉDITO REAL CON CBTE ASOCIADO ====================
+        public static ArcaCaeResponse SolicitarNotaCreditoReal(
+            string appDataDir,
+            Dictionary<string, object> rsCfg,
+            int ptoVta,
+            string letra,
+            int origPtoVta,
+            int origNroCmp,
+            string clienteCuitDni,
+            string clienteCondicionIva,
+            double total,
+            Dictionary<string, object> ivaBreakdown)
+        {
+            var res = new ArcaCaeResponse { ok = false, puntoVenta = ptoVta, letra = letra };
+            try
+            {
+                string modo = SharedLocalDatabase.Str(rsCfg, "modo", "HOMOLOGACION").Trim().ToUpperInvariant();
+                if (modo != "PRODUCCION") modo = "HOMOLOGACION";
+
+                long cuitEmisor = ParseCuitLong(SharedLocalDatabase.Str(rsCfg, "cuit", ""));
+                if (cuitEmisor <= 0) { res.error = "CUIT emisor inválido."; return res; }
+
+                int cbteTipo = (letra == "A") ? 3 : (letra == "C" ? 13 : 8);
+                int origCbteTipo = (letra == "A") ? 1 : (letra == "C" ? 11 : 6);
+                res.cbteTipo = cbteTipo;
+
+                ArcaTicketAcceso ta = GetOrObtainTicketAcceso(appDataDir, rsCfg, false);
+                int ultimo = CallFeCompUltimoAutorizado(modo, ta, cuitEmisor, ptoVta, cbteTipo);
+                int proximo = ultimo + 1;
+
+                string cleanDoc = Regex.Replace(clienteCuitDni ?? "", "[^0-9]", "");
+                int docTipo = 99;
+                long docNro = 0;
+                if (cleanDoc.Length == 11) { docTipo = 80; long.TryParse(cleanDoc, out docNro); }
+                else if (cleanDoc.Length >= 7 && cleanDoc.Length <= 8) { docTipo = 96; long.TryParse(cleanDoc, out docNro); }
+
+                int condIvaRecId = MapCondicionIvaReceptorId(clienteCondicionIva, letra);
+                DateTime nowAr = DateTime.Now;
+                string fechaHoy = nowAr.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+                string fechaIso = nowAr.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+                double impTotal = Math.Round(total, 2);
+                double impNeto = impTotal;
+                double impIva = 0.0;
+                string ivaXml = "";
+
+                if (cbteTipo == 3 || cbteTipo == 8)
+                {
+                    double neto21 = ivaBreakdown != null ? SharedLocalDatabase.Num(ivaBreakdown, "neto21") : 0.0;
+                    double iva21 = ivaBreakdown != null ? SharedLocalDatabase.Num(ivaBreakdown, "iva21") : 0.0;
+                    double neto105 = ivaBreakdown != null ? SharedLocalDatabase.Num(ivaBreakdown, "neto105") : 0.0;
+                    double iva105 = ivaBreakdown != null ? SharedLocalDatabase.Num(ivaBreakdown, "iva105") : 0.0;
+                    if (neto21 + neto105 <= 0.005)
+                    {
+                        neto21 = Math.Round(impTotal / 1.21, 2);
+                        iva21 = Math.Round(impTotal - neto21, 2);
+                    }
+                    impNeto = Math.Round(neto21 + neto105, 2);
+                    impIva = Math.Round(iva21 + iva105, 2);
+                    double diffCent = Math.Round(impTotal - (impNeto + impIva), 2);
+                    if (Math.Abs(diffCent) >= 0.01 && Math.Abs(diffCent) <= 0.05)
+                    {
+                        if (neto21 > 0) neto21 = Math.Round(neto21 + diffCent, 2);
+                        else neto105 = Math.Round(neto105 + diffCent, 2);
+                        impNeto = Math.Round(neto21 + neto105, 2);
+                    }
+                    var sbIva = new StringBuilder();
+                    sbIva.Append("<Iva>");
+                    if (neto21 > 0.004)
+                        sbIva.Append("<AlicIva><Id>5</Id><BaseImp>").Append(neto21.ToString("0.00", CultureInfo.InvariantCulture)).Append("</BaseImp><Importe>").Append(iva21.ToString("0.00", CultureInfo.InvariantCulture)).Append("</Importe></AlicIva>");
+                    if (neto105 > 0.004)
+                        sbIva.Append("<AlicIva><Id>4</Id><BaseImp>").Append(neto105.ToString("0.00", CultureInfo.InvariantCulture)).Append("</BaseImp><Importe>").Append(iva105.ToString("0.00", CultureInfo.InvariantCulture)).Append("</Importe></AlicIva>");
+                    sbIva.Append("</Iva>");
+                    ivaXml = sbIva.ToString();
+                }
+
+                string asocXml = (origNroCmp > 0)
+                    ? ("<CbtesAsoc><CbteAsoc><Tipo>" + origCbteTipo + "</Tipo><PtoVta>" + (origPtoVta > 0 ? origPtoVta : ptoVta) + "</PtoVta><Nro>" + origNroCmp + "</Nro></CbteAsoc></CbtesAsoc>")
+                    : "";
+
+                string url = (modo == "PRODUCCION") ? WsfeProdUrl : WsfeHomoUrl;
+                string soap = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+                    + "<soap:Envelope xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                    + "<soap:Body><FECAESolicitar xmlns=\"http://ar.gov.afip.dif.FEV1/\">"
+                    + "<Auth><Token>" + SecurityElement.Escape(ta.token) + "</Token><Sign>" + SecurityElement.Escape(ta.sign) + "</Sign><Cuit>" + cuitEmisor + "</Cuit></Auth>"
+                    + "<FeCAEReq>"
+                    + "<FeCabReq><CantReg>1</CantReg><PtoVta>" + ptoVta + "</PtoVta><CbteTipo>" + cbteTipo + "</CbteTipo></FeCabReq>"
+                    + "<FeDetReq><FECAEDetRequest>"
+                    + "<Concepto>1</Concepto>"
+                    + "<DocTipo>" + docTipo + "</DocTipo>"
+                    + "<DocNro>" + docNro + "</DocNro>"
+                    + "<CbteDesde>" + proximo + "</CbteDesde>"
+                    + "<CbteHasta>" + proximo + "</CbteHasta>"
+                    + "<CbteFch>" + fechaHoy + "</CbteFch>"
+                    + "<ImpTotal>" + impTotal.ToString("0.00", CultureInfo.InvariantCulture) + "</ImpTotal>"
+                    + "<ImpTotConc>0.00</ImpTotConc>"
+                    + "<ImpNeto>" + impNeto.ToString("0.00", CultureInfo.InvariantCulture) + "</ImpNeto>"
+                    + "<ImpOpEx>0.00</ImpOpEx>"
+                    + "<ImpTrib>0.00</ImpTrib>"
+                    + "<ImpIVA>" + impIva.ToString("0.00", CultureInfo.InvariantCulture) + "</ImpIVA>"
+                    + "<MonId>PES</MonId>"
+                    + "<MonCotiz>1</MonCotiz>"
+                    + "<CondicionIVAReceptorId>" + condIvaRecId + "</CondicionIVAReceptorId>"
+                    + asocXml
+                    + ivaXml
+                    + "</FECAEDetRequest></FeDetReq>"
+                    + "</FeCAEReq>"
+                    + "</FECAESolicitar></soap:Body></soap:Envelope>";
+
+                string respXml = PostSoapXml(url, "http://ar.gov.afip.dif.FEV1/FECAESolicitar", soap, 18000);
+                var doc = new XmlDocument();
+                doc.LoadXml(respXml);
+                string resultado = FirstXmlText(doc, "Resultado");
+                string cae = FirstXmlText(doc, "CAE");
+                string caeVtoRaw = FirstXmlText(doc, "CAEFchVto");
+                string obs = CollectWsfeMessages(doc, "Obs");
+                string errs = CollectWsfeMessages(doc, "Err");
+
+                if (string.Equals(resultado, "A", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(cae))
+                {
+                    string vtoFmt = caeVtoRaw.Length == 8 ? (caeVtoRaw.Substring(6, 2) + "/" + caeVtoRaw.Substring(4, 2) + "/" + caeVtoRaw.Substring(0, 4)) : caeVtoRaw;
+                    res.ok = true;
+                    res.cae = cae;
+                    res.vtoCae = vtoFmt;
+                    res.vtoCaeRaw = caeVtoRaw;
+                    res.nroFiscal = proximo;
+                    res.observaciones = obs;
+                    res.qrUrl = BuildArcaQrUrl(cuitEmisor, ptoVta, cbteTipo, proximo, impTotal, docTipo, docNro, cae, fechaIso);
+                    return res;
+                }
+                res.error = !string.IsNullOrWhiteSpace(errs) ? errs : (!string.IsNullOrWhiteSpace(obs) ? obs : "ARCA rechazó la Nota de Crédito.");
+                return res;
+            }
+            catch (WebException wex) { res.networkError = true; res.error = "Error de conexión con ARCA: " + wex.Message; return res; }
+            catch (Exception ex) { res.error = ex.Message; return res; }
         }
 
         // ==================== PRUEBA REAL DE CONEXIÓN ARCA (4 PASOS VERIFICABLES) ====================
@@ -1103,7 +1242,7 @@ namespace SistemaVentasPos
             sb.Append("}");
 
             string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(sb.ToString()));
-            return "https://www.afip.gob.ar/fe/qr/?p=" + b64;
+            return "https://www.afip.gob.ar/fe/qr/?p=" + Uri.EscapeDataString(b64);
         }
 
         public static Dictionary<string, object> ComputeItemsIvaBreakdown(IEnumerable items, double totalFinal)

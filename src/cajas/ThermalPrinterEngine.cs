@@ -671,7 +671,8 @@ namespace SistemaVentasPos
                         catch { }
                     }
 
-                    string a1 = "COMPROBANTE AUTORIZADO — ARCA";
+                    string arcaModo = Str(p, "arcaModo", "").Trim().ToUpperInvariant();
+                    string a1 = (arcaModo == "HOMOLOGACION") ? "COMPROBANTE PRUEBA ARCA (HOMOLOGACIÓN)" : "COMPROBANTE AUTORIZADO — ARCA";
                     string a2 = "CAE N°: " + arcaCae;
                     string a3 = "Fecha de Vto. de CAE: " + Str(p, "arcaVto", "");
                     var s1 = g.MeasureString(a1, fSubBold, (int)(w - 8f));
