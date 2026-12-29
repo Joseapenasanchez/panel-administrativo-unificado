@@ -368,17 +368,32 @@ namespace SistemaVentasPos
                     throw new CryptographicException("La clave privada (.key) NO corresponde al certificado (.crt) cargado.");
             }
 
-            var csp = new CspParameters
+            // En .NET 4.0, SignedCms (Win32 CryptAcquireCertificatePrivateKey) requiere que la clave RSA
+            // esté asociada a un contenedor CAPI válido (PROV_RSA_AES = 24, AT_KEYEXCHANGE = 1) y luego
+            // re-importada vía PFX en memoria para que cert.PrivateKey tenga su KeyProvInfo íntegro.
+            var csp = new CspParameters(24)
             {
-                KeyContainerName = "MignaniArcaKey_" + Guid.NewGuid().ToString("N"),
-                Flags = CspProviderFlags.UseNonExportableKey
+                KeyContainerName = "MignaniArcaTmp_" + Guid.NewGuid().ToString("N"),
+                KeyNumber = (int)KeyNumber.Exchange,
+                Flags = CspProviderFlags.NoPrompt
             };
-            // Usar CSP efímero compatible con SignedCms SHA-256 / SHA-1
-            var rsa = new RSACryptoServiceProvider(new CspParameters(24)); // PROV_RSA_AES
-            rsa.PersistKeyInCsp = false;
-            rsa.ImportParameters(rsaParams);
-            cert.PrivateKey = rsa;
-            return cert;
+            using (var rsa = new RSACryptoServiceProvider(csp))
+            {
+                try
+                {
+                    rsa.PersistKeyInCsp = true;
+                    rsa.ImportParameters(rsaParams);
+                    cert.PrivateKey = rsa;
+                    string tmpPass = Guid.NewGuid().ToString("N");
+                    byte[] pfxBytes = cert.Export(X509ContentType.Pfx, tmpPass);
+                    cert.Dispose();
+                    return new X509Certificate2(pfxBytes, tmpPass, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet);
+                }
+                finally
+                {
+                    try { rsa.PersistKeyInCsp = false; rsa.Clear(); } catch { }
+                }
+            }
         }
 
         private static bool BytesEqual(byte[] a, byte[] b)
@@ -533,7 +548,14 @@ namespace SistemaVentasPos
                         string errXml = sr.ReadToEnd();
                         string fault = ExtractSoapFault(errXml);
                         if (!string.IsNullOrWhiteSpace(fault))
-                            throw new InvalidOperationException("ARCA respondió error SOAP: " + fault);
+                        {
+                            string hint = "";
+                            if (fault.IndexOf("Computador no autorizado", StringComparison.OrdinalIgnoreCase) >= 0)
+                                hint = " (Debe asociar este certificado al WebService 'Facturación Electrónica / wsfe' desde Administrador de Relaciones de Clave Fiscal en arca.gob.ar)";
+                            else if (fault.IndexOf("alreadyAuthenticated", StringComparison.OrdinalIgnoreCase) >= 0)
+                                hint = " (ARCA ya emitió un Ticket de Acceso reciente; espere 2 minutos o reintente)";
+                            throw new InvalidOperationException("ARCA respondió: " + fault + hint);
+                        }
                     }
                 }
                 throw;

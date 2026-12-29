@@ -2522,7 +2522,13 @@
           <div>Verificando conectividad, certificado digital, Ticket de Acceso y puntos de venta habilitados.</div>
         </div>`, 'max-w-lg');
       try {
-        const res = await this.api('/api/arca/probar-conexion', { razonSocialId: rsId, usuario: this.getAdminActorName() });
+        const httpRes = await fetch('/api/arca/probar-conexion', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ razonSocialId: rsId, usuario: this.getAdminActorName() })
+        });
+        const res = await httpRes.json();
+        if (res && res.error && (!res.steps || !res.steps.length)) throw new Error(res.error);
         const steps = Array.isArray(res.steps) ? res.steps : [];
         this.openModal('Resultado de Conexión Real con ARCA', `
           <div class="space-y-3 text-xs">

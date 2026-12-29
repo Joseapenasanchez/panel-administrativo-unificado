@@ -271,7 +271,7 @@ namespace SistemaVentasPos
                 }
             }
             catch { }
-            return "4.0.1";
+            return "4.0.2";
         }
 
         private static Dictionary<string, object> SanitizeSnapshotForClient(Dictionary<string, object> snap)
