@@ -2163,6 +2163,18 @@ namespace SistemaVentasPos
             });
         }
 
+        public bool ExecuteCloudActionNowOrEnqueue(string actionType, Dictionary<string, object> payload)
+        {
+            try
+            {
+                if (ExecuteSingleCloudAction(actionType, payload))
+                    return true;
+            }
+            catch { }
+            EnqueueOffline(actionType, payload);
+            return false;
+        }
+
         private void EnqueueOffline(string actionType, Dictionary<string, object> payload)
         {
             _db.Mutate(db =>
@@ -2598,112 +2610,295 @@ namespace SistemaVentasPos
 
                 if (actionType == "CTACTE_ANULAR_TIQUE")
                 {
-                    string mayClientId = ExtractMayoristaNumericId(SharedLocalDatabase.Str(p, "clienteId", ""));
-                    int cliNum;
-                    if (!int.TryParse(mayClientId, out cliNum)) return true;
-                    double monto = SharedLocalDatabase.Num(p, "monto");
-                    if (monto <= 0) return true;
-
                     string uid;
                     string tok = GetValidMayoristasToken(false, out uid);
                     if (string.IsNullOrEmpty(tok)) return false;
 
+                    int cliNum = ResolveMayoristasClientNumericId(
+                        SharedLocalDatabase.Str(p, "clienteId", ""),
+                        SharedLocalDatabase.Str(p, "clienteNombre", ""),
+                        tok);
+                    if (cliNum <= 0) return true;
+                    double monto = Math.Round(SharedLocalDatabase.Num(p, "monto"), 2);
+                    if (monto <= 0) return true;
+
+                    string ventaId = SharedLocalDatabase.Str(p, "ventaId", "").Trim();
                     string sucNom = SharedLocalDatabase.Str(p, "sucursalNombre", "");
-                    string numeroOrig = SharedLocalDatabase.Str(p, "numero", "");
-                    string numeroNc = SharedLocalDatabase.Str(p, "notaCreditoNumero", "");
+                    string numeroOrig = SharedLocalDatabase.Str(p, "numero", "").Trim();
+                    string numeroNc = SharedLocalDatabase.Str(p, "notaCreditoNumero", "").Trim();
                     string motivo = SharedLocalDatabase.Str(p, "motivo", "Anulación");
                     string desc = !string.IsNullOrEmpty(numeroNc)
                         ? ("Nota de Crédito " + numeroNc + " (Anula " + numeroOrig + ") · " + sucNom + " · " + motivo)
-                        : ("Anulación Comprobante " + numeroOrig + " · " + sucNom + " · " + motivo);
+                        : ("Anulación / Cambio pago " + numeroOrig + " · " + sucNom + " · " + motivo);
 
+                    // Si NO hay Nota de Crédito fiscal (ej. cambio de Cta. Cte. a Efectivo o anulación de presupuesto),
+                    // buscar el tique original activo en movimientos y anularlo limpiamente (evita filas falsas de pago).
+                    if (string.IsNullOrEmpty(numeroNc))
+                    {
+                        var existingTiques = SafeGetList(
+                            MaySupabaseUrl + "/rest/v1/movimientos?cliente_id=eq." + cliNum + "&tipo=eq.tique&anulado=eq.false&select=id,fecha,monto,numero_comprobante,ia_raw_json&order=id.desc&limit=40",
+                            MaySupabaseKey, tok);
+                        int matchedMovId = 0;
+                        if (existingTiques != null)
+                        {
+                            foreach (object eo in existingTiques)
+                            {
+                                var ed = eo as Dictionary<string, object>;
+                                if (ed == null) continue;
+                                double eMonto = SharedLocalDatabase.Num(ed, "monto");
+                                string eNum = SharedLocalDatabase.Str(ed, "numero_comprobante", "").Trim();
+                                var eRaw = SharedLocalDatabase.GetDict(ed, "ia_raw_json");
+                                string eVid = SharedLocalDatabase.Str(eRaw, "_pos_venta_id", "").Trim();
+                                bool matchByVid = !string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && string.Equals(eVid, ventaId, StringComparison.OrdinalIgnoreCase);
+                                bool matchByNumAmt = !string.IsNullOrEmpty(numeroOrig) && string.Equals(eNum, numeroOrig, StringComparison.OrdinalIgnoreCase) && Math.Abs(eMonto - monto) <= 0.05;
+                                if ((matchByVid && Math.Abs(eMonto - monto) <= 0.05) || matchByNumAmt)
+                                {
+                                    matchedMovId = SharedLocalDatabase.IntVal(ed, "id");
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (matchedMovId > 0)
+                        {
+                            var patchObj = new Dictionary<string, object>();
+                            patchObj["anulado"] = true;
+                            patchObj["motivo_anulacion"] = desc;
+                            try
+                            {
+                                HttpJson(MaySupabaseUrl + "/rest/v1/movimientos?id=eq." + matchedMovId, "PATCH", MaySupabaseKey, tok, _json.Serialize(patchObj), "return=minimal", 8000);
+                            }
+                            catch (WebException wex)
+                            {
+                                var wr = wex.Response as HttpWebResponse;
+                                if (wr != null && (int)wr.StatusCode == 401)
+                                {
+                                    tok = GetValidMayoristasToken(true, out uid);
+                                    if (string.IsNullOrEmpty(tok)) return false;
+                                    HttpJson(MaySupabaseUrl + "/rest/v1/movimientos?id=eq." + matchedMovId, "PATCH", MaySupabaseKey, tok, _json.Serialize(patchObj), "return=minimal", 8000);
+                                }
+                                else throw;
+                            }
+                            try
+                            {
+                                var curImp = ReadSistemaConfigJson("ctacte_tiques_imputacion") ?? new Dictionary<string, object>();
+                                string key = matchedMovId.ToString();
+                                if (curImp.ContainsKey(key) && curImp[key] is Dictionary<string, object>)
+                                {
+                                    ((Dictionary<string, object>)curImp[key])["anulado"] = true;
+                                    ((Dictionary<string, object>)curImp[key])["updated_at"] = DateTime.UtcNow.ToString("o");
+                                    UpsertSistemaConfigJson("ctacte_tiques_imputacion", curImp);
+                                }
+                            }
+                            catch { }
+                            return true;
+                        }
+                    }
+
+                    // Registrar Nota de Crédito oficial (o ajuste de crédito si no se encontró tique exacto)
+                    // Nota: en Supabase movimientos.medio_pago tiene CHECK (null | efectivo | cheque | transferencia | otro)
+                    // y tipo tiene CHECK ('tique','pago','nota_credito','devolucion','ajuste_debito','ajuste_credito','cheque_rechazado')
                     var mov = new Dictionary<string, object>();
                     mov["cliente_id"] = cliNum;
-                    mov["tipo"] = "pago";
+                    mov["tipo"] = !string.IsNullOrEmpty(numeroNc) ? "nota_credito" : "ajuste_credito";
                     mov["fecha"] = SafeDateIso(SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd")));
-                    mov["monto"] = Math.Round(monto, 2);
+                    mov["monto"] = monto;
+                    mov["numero_comprobante"] = !string.IsNullOrEmpty(numeroNc) ? numeroNc : numeroOrig;
                     mov["descripcion"] = desc;
-                    mov["medio_pago"] = "Nota de Crédito";
                     if (!string.IsNullOrEmpty(uid)) mov["user_id"] = uid;
-                    HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=minimal", 8000);
+                    try
+                    {
+                        HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=minimal", 8000);
+                    }
+                    catch (WebException wex)
+                    {
+                        var wr = wex.Response as HttpWebResponse;
+                        if (wr != null && (int)wr.StatusCode == 401)
+                        {
+                            tok = GetValidMayoristasToken(true, out uid);
+                            if (string.IsNullOrEmpty(tok)) return false;
+                            if (!string.IsNullOrEmpty(uid)) mov["user_id"] = uid;
+                            HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=minimal", 8000);
+                        }
+                        else throw;
+                    }
                     return true;
                 }
 
                 if (actionType == "CTACTE_TIQUE")
                 {
-                    string mayClientId = ExtractMayoristaNumericId(SharedLocalDatabase.Str(p, "clienteId", ""));
-                    int cliNum;
-                    if (!int.TryParse(mayClientId, out cliNum)) return true;
-
                     string uid;
                     string tok = GetValidMayoristasToken(false, out uid);
                     if (string.IsNullOrEmpty(tok)) return false;
 
+                    int cliNum = ResolveMayoristasClientNumericId(
+                        SharedLocalDatabase.Str(p, "clienteId", ""),
+                        SharedLocalDatabase.Str(p, "clienteNombre", ""),
+                        tok);
+                    if (cliNum <= 0) return true;
+
+                    double monto = Math.Round(SharedLocalDatabase.Num(p, "monto"), 2);
+                    if (monto <= 0) return true;
+
+                    string ventaId = SharedLocalDatabase.Str(p, "ventaId", "").Trim();
+                    string fechaIso = SafeDateIso(SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd")));
+                    string numeroComp = SharedLocalDatabase.Str(p, "numero", "").Trim();
                     string sucNom = SharedLocalDatabase.Str(p, "sucursalNombre", "");
                     string sector = SharedLocalDatabase.Str(p, "sector", "Carne");
+
+                    // Control idempotente anti-duplicados: si este comprobante ya fue imputado (activo) para este cliente, no duplicar
+                    int existingMovId = 0;
+                    double existingMovMonto = 0;
+                    try
+                    {
+                        var dupCheck = SafeGetList(
+                            MaySupabaseUrl + "/rest/v1/movimientos?cliente_id=eq." + cliNum + "&tipo=eq.tique&anulado=eq.false&fecha=eq." + Uri.EscapeDataString(fechaIso) + "&select=id,monto,numero_comprobante,ia_raw_json",
+                            MaySupabaseKey, tok);
+                        if (dupCheck != null)
+                        {
+                            foreach (object eo in dupCheck)
+                            {
+                                var ed = eo as Dictionary<string, object>;
+                                if (ed == null) continue;
+                                double eMonto = SharedLocalDatabase.Num(ed, "monto");
+                                string eNum = SharedLocalDatabase.Str(ed, "numero_comprobante", "").Trim();
+                                var eRaw = SharedLocalDatabase.GetDict(ed, "ia_raw_json");
+                                string eVid = SharedLocalDatabase.Str(eRaw, "_pos_venta_id", "").Trim();
+                                bool matchVid = !string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && string.Equals(eVid, ventaId, StringComparison.OrdinalIgnoreCase);
+                                bool matchNumAmt = !string.IsNullOrEmpty(numeroComp) && string.Equals(eNum, numeroComp, StringComparison.OrdinalIgnoreCase) && Math.Abs(eMonto - monto) <= 0.05;
+                                if (matchVid || matchNumAmt)
+                                {
+                                    existingMovId = SharedLocalDatabase.IntVal(ed, "id");
+                                    existingMovMonto = eMonto;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (existingMovId > 0)
+                    {
+                        // Si cambió el monto de Cta. Cte. en el mismo comprobante (ej. pago mixto -> 100% Cta. Cte.), actualizar el monto
+                        if (Math.Abs(existingMovMonto - monto) > 0.05)
+                        {
+                            var patchMonto = new Dictionary<string, object> { { "monto", monto } };
+                            HttpJson(MaySupabaseUrl + "/rest/v1/movimientos?id=eq." + existingMovId, "PATCH", MaySupabaseKey, tok, _json.Serialize(patchMonto), "return=minimal", 8000);
+                        }
+                        // Asegurar que exista su registro de imputación en Supabase Principal
+                        try
+                        {
+                            var curImp = ReadSistemaConfigJson("ctacte_tiques_imputacion") ?? new Dictionary<string, object>();
+                            var entry = new Dictionary<string, object>();
+                            entry["id"] = existingMovId.ToString();
+                            entry["cliente_id"] = cliNum;
+                            entry["cliente_nombre"] = SharedLocalDatabase.Str(p, "clienteNombre", "Cliente");
+                            entry["fecha"] = fechaIso;
+                            entry["monto"] = monto;
+                            entry["numero_comprobante"] = numeroComp;
+                            entry["sucursal_key"] = NormalizeKey(sucNom);
+                            entry["sucursal_nombre"] = sucNom;
+                            entry["sector"] = sector;
+                            entry["anulado"] = false;
+                            entry["updated_at"] = DateTime.UtcNow.ToString("o");
+                            curImp[existingMovId.ToString()] = entry;
+                            UpsertSistemaConfigJson("ctacte_tiques_imputacion", curImp);
+                        }
+                        catch { }
+                        return true;
+                    }
+
                     var rawMeta = new Dictionary<string, object>();
                     var impMeta = new Dictionary<string, object>();
                     impMeta["sucursal_key"] = NormalizeKey(sucNom);
                     impMeta["sucursal_nombre"] = sucNom;
                     impMeta["sector"] = sector;
                     rawMeta["_imputacion_ventas"] = impMeta;
+                    if (!string.IsNullOrEmpty(ventaId)) rawMeta["_pos_venta_id"] = ventaId;
 
                     var mov = new Dictionary<string, object>();
                     if (!string.IsNullOrEmpty(uid)) mov["user_id"] = uid;
                     mov["cliente_id"] = cliNum;
                     mov["tipo"] = "tique";
-                    mov["fecha"] = SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd"));
-                    mov["monto"] = SharedLocalDatabase.Num(p, "monto");
-                    mov["numero_comprobante"] = SharedLocalDatabase.Str(p, "numero", "");
-                    mov["descripcion"] = "Venta POS " + sucNom + " (" + SharedLocalDatabase.Str(p, "numero", "") + ")";
+                    mov["fecha"] = fechaIso;
+                    mov["monto"] = monto;
+                    mov["numero_comprobante"] = numeroComp;
+                    mov["descripcion"] = "Venta POS " + sucNom + " (" + numeroComp + ")";
                     mov["ia_raw_json"] = rawMeta;
 
-                    string movResp = HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=representation", 8000);
+                    string movResp;
+                    try
+                    {
+                        movResp = HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=representation", 8000);
+                    }
+                    catch (WebException wex)
+                    {
+                        var wr = wex.Response as HttpWebResponse;
+                        if (wr != null && (int)wr.StatusCode == 401)
+                        {
+                            tok = GetValidMayoristasToken(true, out uid);
+                            if (string.IsNullOrEmpty(tok)) return false;
+                            if (!string.IsNullOrEmpty(uid)) mov["user_id"] = uid;
+                            movResp = HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=representation", 8000);
+                        }
+                        else throw;
+                    }
+
                     var movArr = _json.Deserialize<List<object>>(movResp ?? "[]");
                     if (movArr != null && movArr.Count > 0)
                     {
                         var md = movArr[0] as Dictionary<string, object>;
                         int movId = SharedLocalDatabase.IntVal(md, "id");
-                        if (movId > 0 && p.ContainsKey("items") && p["items"] is IEnumerable)
+                        if (movId > 0)
                         {
-                            var tiRows = new List<object>();
-                            foreach (object io in (IEnumerable)p["items"])
+                            if (p.ContainsKey("items") && p["items"] is IEnumerable)
                             {
-                                var it = io as Dictionary<string, object>;
-                                if (it == null) continue;
-                                string pNom = SharedLocalDatabase.Str(it, "nombre", "Artículo");
-                                var tr = new Dictionary<string, object>();
-                                if (!string.IsNullOrEmpty(uid)) tr["user_id"] = uid;
-                                tr["movimiento_id"] = movId;
-                                tr["cliente_id"] = cliNum;
-                                tr["producto"] = pNom;
-                                tr["producto_normalizado"] = NormalizeKey(pNom);
-                                tr["cantidad"] = Math.Max(0.001, SharedLocalDatabase.Num3(it, "cantidad"));
-                                tr["unidad"] = SharedLocalDatabase.Str(it, "unidad", "u").ToLowerInvariant();
-                                tr["precio_unitario"] = SharedLocalDatabase.Num(it, "precioUnitario");
-                                tr["subtotal"] = SharedLocalDatabase.Num(it, "subtotal");
-                                tiRows.Add(tr);
-                            }
-                            if (tiRows.Count > 0)
-                            {
-                                HttpJson(MaySupabaseUrl + "/rest/v1/tique_items", "POST", MaySupabaseKey, tok, _json.Serialize(tiRows), "return=minimal", 8000);
+                                var tiRows = new List<object>();
+                                foreach (object io in (IEnumerable)p["items"])
+                                {
+                                    var it = io as Dictionary<string, object>;
+                                    if (it == null) continue;
+                                    string pNom = SharedLocalDatabase.Str(it, "nombre", "Artículo");
+                                    string rawUn = SharedLocalDatabase.Str(it, "unidad", "u").Trim().ToLowerInvariant();
+                                    string normUn = (rawUn == "kg" || rawUn == "kilo" || rawUn == "kilos") ? "kg" : "u";
+                                    var tr = new Dictionary<string, object>();
+                                    if (!string.IsNullOrEmpty(uid)) tr["user_id"] = uid;
+                                    tr["movimiento_id"] = movId;
+                                    tr["cliente_id"] = cliNum;
+                                    tr["producto"] = pNom;
+                                    tr["producto_normalizado"] = NormalizeKey(pNom);
+                                    tr["cantidad"] = Math.Max(0.001, SharedLocalDatabase.Num3(it, "cantidad"));
+                                    tr["unidad"] = normUn;
+                                    tr["precio_unitario"] = Math.Max(0, SharedLocalDatabase.Num(it, "precioUnitario"));
+                                    tr["subtotal"] = Math.Max(0, SharedLocalDatabase.Num(it, "subtotal"));
+                                    tiRows.Add(tr);
+                                }
+                                if (tiRows.Count > 0)
+                                {
+                                    HttpJson(MaySupabaseUrl + "/rest/v1/tique_items", "POST", MaySupabaseKey, tok, _json.Serialize(tiRows), "return=minimal", 8000);
+                                }
                             }
 
                             // Actualizar ctacte_tiques_imputacion en Supabase Principal
-                            var curImp = ReadSistemaConfigJson("ctacte_tiques_imputacion") ?? new Dictionary<string, object>();
-                            var entry = new Dictionary<string, object>();
-                            entry["id"] = movId.ToString();
-                            entry["cliente_id"] = cliNum;
-                            entry["cliente_nombre"] = SharedLocalDatabase.Str(p, "clienteNombre", "Cliente");
-                            entry["fecha"] = mov["fecha"];
-                            entry["monto"] = mov["monto"];
-                            entry["numero_comprobante"] = mov["numero_comprobante"];
-                            entry["sucursal_key"] = NormalizeKey(sucNom);
-                            entry["sucursal_nombre"] = sucNom;
-                            entry["sector"] = sector;
-                            entry["anulado"] = false;
-                            entry["updated_at"] = DateTime.UtcNow.ToString("o");
-                            curImp[movId.ToString()] = entry;
-                            UpsertSistemaConfigJson("ctacte_tiques_imputacion", curImp);
+                            try
+                            {
+                                var curImp = ReadSistemaConfigJson("ctacte_tiques_imputacion") ?? new Dictionary<string, object>();
+                                var entry = new Dictionary<string, object>();
+                                entry["id"] = movId.ToString();
+                                entry["cliente_id"] = cliNum;
+                                entry["cliente_nombre"] = SharedLocalDatabase.Str(p, "clienteNombre", "Cliente");
+                                entry["fecha"] = mov["fecha"];
+                                entry["monto"] = mov["monto"];
+                                entry["numero_comprobante"] = mov["numero_comprobante"];
+                                entry["sucursal_key"] = NormalizeKey(sucNom);
+                                entry["sucursal_nombre"] = sucNom;
+                                entry["sector"] = sector;
+                                entry["anulado"] = false;
+                                entry["updated_at"] = DateTime.UtcNow.ToString("o");
+                                curImp[movId.ToString()] = entry;
+                                UpsertSistemaConfigJson("ctacte_tiques_imputacion", curImp);
+                            }
+                            catch { }
                         }
                     }
                     return true;
@@ -3130,6 +3325,32 @@ namespace SistemaVentasPos
             if (string.IsNullOrWhiteSpace(cliId)) return "";
             if (cliId.StartsWith("MAY-", StringComparison.OrdinalIgnoreCase)) return cliId.Substring(4);
             return cliId;
+        }
+
+        private int ResolveMayoristasClientNumericId(string rawClienteId, string clienteNombre, string bearerToken)
+        {
+            string mayClientId = ExtractMayoristaNumericId(rawClienteId);
+            int cliNum;
+            if (int.TryParse(mayClientId, out cliNum) && cliNum > 0) return cliNum;
+
+            // Si vino un cliente creado localmente (ej. CLI-...) buscarlo por nombre exacto en Cuentas Corrientes
+            if (!string.IsNullOrWhiteSpace(clienteNombre) && !string.IsNullOrEmpty(bearerToken))
+            {
+                try
+                {
+                    var found = SafeGetList(
+                        MaySupabaseUrl + "/rest/v1/clientes?nombre=ilike." + Uri.EscapeDataString(clienteNombre.Trim()) + "&select=id&limit=1",
+                        MaySupabaseKey, bearerToken);
+                    if (found != null && found.Count > 0)
+                    {
+                        var fd = found[0] as Dictionary<string, object>;
+                        int fid = SharedLocalDatabase.IntVal(fd, "id");
+                        if (fid > 0) return fid;
+                    }
+                }
+                catch { }
+            }
+            return 0;
         }
 
         // ==================== HTTP HELPERS ====================

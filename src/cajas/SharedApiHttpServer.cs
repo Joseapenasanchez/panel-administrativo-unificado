@@ -1680,9 +1680,11 @@ namespace SistemaVentasPos
                         }
                     }
                     catch { dominantSector = "Carne"; }
+                    string vtaIdPre = "VTA-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4).ToUpperInvariant();
                     ctaCteCloudPayload = new Dictionary<string, object>
                     {
-                        { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
+                        { "ventaId", vtaIdPre },
+                        { "clienteId", ResolveMayoristaClientId(cliObj, cliId) },
                         { "clienteNombre", cliNom },
                         { "sucursalNombre", sucNom },
                         { "sector", dominantSector },
@@ -1699,7 +1701,9 @@ namespace SistemaVentasPos
                     && !string.Equals(UnifiedCloudSync.NormalizeKey(vtaCajero), UnifiedCloudSync.NormalizeKey(vtaCajaTitular), StringComparison.OrdinalIgnoreCase);
 
                 var vta = new Dictionary<string, object>();
-                vta["id"] = "VTA-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4).ToUpperInvariant();
+                vta["id"] = (ctaCteCloudPayload != null && ctaCteCloudPayload.ContainsKey("ventaId"))
+                    ? Convert.ToString(ctaCteCloudPayload["ventaId"])
+                    : ("VTA-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4).ToUpperInvariant());
                 vta["numero"] = numeroFormateado;
                 vta["nroCorto"] = nroCorto;
                 vta["turnoId"] = turnoId;
@@ -1861,36 +1865,59 @@ namespace SistemaVentasPos
                 if (sameClient)
                 {
                     double delta = Math.Round(newCtaCte - prevCtaCte, 2);
-                    if (cliObj != null && cliId != "CLI-CF" && Math.Abs(delta) > 0.01)
+                    if (cliObj != null && cliId != "CLI-CF")
                     {
-                        cliObj["saldoActual"] = Math.Max(0, Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") + delta, 2));
-                        if (delta > 0.01)
+                        if (Math.Abs(delta) > 0.01)
                         {
+                            cliObj["saldoActual"] = Math.Max(0, Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") + delta, 2));
+                            if (delta > 0.01)
+                            {
+                                ctacteCloudAction = "CTACTE_TIQUE";
+                                ctacteCloudPayload = new Dictionary<string, object>
+                                {
+                                    { "ventaId", ventaId },
+                                    { "clienteId", ResolveMayoristaClientId(cliObj, cliId) },
+                                    { "clienteNombre", SharedLocalDatabase.Str(cliObj, "nombre", "") },
+                                    { "sucursalNombre", sucNom },
+                                    { "sector", dominantSector },
+                                    { "fecha", vtaFecha },
+                                    { "monto", newCtaCte },
+                                    { "numero", vtaNum },
+                                    { "items", vta.ContainsKey("items") ? vta["items"] : new List<object>() }
+                                };
+                            }
+                            else if (delta < -0.01)
+                            {
+                                ctacteReversalAction = "CTACTE_ANULAR_TIQUE";
+                                ctacteReversalPayload = new Dictionary<string, object>
+                                {
+                                    { "ventaId", ventaId },
+                                    { "clienteId", ResolveMayoristaClientId(cliObj, cliId) },
+                                    { "clienteNombre", SharedLocalDatabase.Str(cliObj, "nombre", "") },
+                                    { "sucursalNombre", sucNom },
+                                    { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
+                                    { "monto", Math.Abs(delta) },
+                                    { "numero", vtaNum },
+                                    { "notaCreditoNumero", "" },
+                                    { "motivo", "Cambio medio de pago (" + anteriorResumen + " -> " + nuevoResumen + ")" }
+                                };
+                            }
+                        }
+                        else if (newCtaCte > 0.01)
+                        {
+                            // El ticket ya figuraba en Cuenta Corriente: asegurar de forma idempotente que exista en Cuentas Corrientes nube (sin duplicar ni volver a sumar saldo local)
                             ctacteCloudAction = "CTACTE_TIQUE";
                             ctacteCloudPayload = new Dictionary<string, object>
                             {
-                                { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
+                                { "ventaId", ventaId },
+                                { "clienteId", ResolveMayoristaClientId(cliObj, cliId) },
                                 { "clienteNombre", SharedLocalDatabase.Str(cliObj, "nombre", "") },
                                 { "sucursalNombre", sucNom },
                                 { "sector", dominantSector },
                                 { "fecha", vtaFecha },
-                                { "monto", delta },
+                                { "monto", newCtaCte },
                                 { "numero", vtaNum },
                                 { "items", vta.ContainsKey("items") ? vta["items"] : new List<object>() }
-                            };
-                        }
-                        else if (delta < -0.01)
-                        {
-                            ctacteReversalAction = "CTACTE_ANULAR_TIQUE";
-                            ctacteReversalPayload = new Dictionary<string, object>
-                            {
-                                { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
-                                { "sucursalNombre", sucNom },
-                                { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
-                                { "monto", Math.Abs(delta) },
-                                { "numero", vtaNum },
-                                { "notaCreditoNumero", "" },
-                                { "motivo", "Cambio medio de pago (" + anteriorResumen + " -> " + nuevoResumen + ")" }
                             };
                         }
                     }
@@ -1904,7 +1931,9 @@ namespace SistemaVentasPos
                         ctacteReversalAction = "CTACTE_ANULAR_TIQUE";
                         ctacteReversalPayload = new Dictionary<string, object>
                         {
-                            { "clienteId", SharedLocalDatabase.Str(prevCliObj, "mayoristaId", prevCliId) },
+                            { "ventaId", ventaId },
+                            { "clienteId", ResolveMayoristaClientId(prevCliObj, prevCliId) },
+                            { "clienteNombre", SharedLocalDatabase.Str(prevCliObj, "nombre", "") },
                             { "sucursalNombre", sucNom },
                             { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
                             { "monto", prevCtaCte },
@@ -1919,7 +1948,8 @@ namespace SistemaVentasPos
                         ctacteCloudAction = "CTACTE_TIQUE";
                         ctacteCloudPayload = new Dictionary<string, object>
                         {
-                            { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
+                            { "ventaId", ventaId },
+                            { "clienteId", ResolveMayoristaClientId(cliObj, cliId) },
                             { "clienteNombre", SharedLocalDatabase.Str(cliObj, "nombre", "") },
                             { "sucursalNombre", sucNom },
                             { "sector", dominantSector },
@@ -1947,12 +1977,34 @@ namespace SistemaVentasPos
             if (_cloudSync != null && SharedLocalDatabase.Bool(resp, "ok", false))
             {
                 _cloudSync.PushPosStateAsync(false, false, true, false, false);
+                bool ctacteOk = true;
+                bool ctacteAttempted = false;
                 if (ctacteReversalAction != null && ctacteReversalPayload != null)
-                    _cloudSync.EnqueueOrExecuteCloudAction(ctacteReversalAction, ctacteReversalPayload);
+                {
+                    ctacteAttempted = true;
+                    ctacteOk = _cloudSync.ExecuteCloudActionNowOrEnqueue(ctacteReversalAction, ctacteReversalPayload) && ctacteOk;
+                }
                 if (ctacteCloudAction != null && ctacteCloudPayload != null)
-                    _cloudSync.EnqueueOrExecuteCloudAction(ctacteCloudAction, ctacteCloudPayload);
+                {
+                    ctacteAttempted = true;
+                    ctacteOk = _cloudSync.ExecuteCloudActionNowOrEnqueue(ctacteCloudAction, ctacteCloudPayload) && ctacteOk;
+                }
+                if (ctacteAttempted)
+                {
+                    resp["ctacteSynced"] = ctacteOk;
+                    if (!ctacteOk) resp["ctacteWarning"] = "El pago se cambió localmente, pero no hubo conexión con Cuentas Corrientes. Quedó en cola para sincronizar automáticamente.";
+                }
             }
             return resp;
+        }
+
+        private static string ResolveMayoristaClientId(Dictionary<string, object> cliObj, string fallbackCliId)
+        {
+            string mid = cliObj != null ? SharedLocalDatabase.Str(cliObj, "mayoristaId", "").Trim() : "";
+            if (!string.IsNullOrEmpty(mid)) return mid;
+            string cid = cliObj != null ? SharedLocalDatabase.Str(cliObj, "id", "").Trim() : "";
+            if (!string.IsNullOrEmpty(cid)) return cid;
+            return (fallbackCliId ?? "").Trim();
         }
 
         // Anular ticket o emitir Nota de Crédito (SÍ exige supervisor)
@@ -2080,7 +2132,9 @@ namespace SistemaVentasPos
                         var cliForRev = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
                         _cloudSync.EnqueueOrExecuteCloudAction("CTACTE_ANULAR_TIQUE", new Dictionary<string, object>
                         {
-                            { "clienteId", cliForRev != null ? SharedLocalDatabase.Str(cliForRev, "mayoristaId", cliId) : cliId },
+                            { "ventaId", SharedLocalDatabase.Str(vta, "id", "") },
+                            { "clienteId", ResolveMayoristaClientId(cliForRev, cliId) },
+                            { "clienteNombre", cliForRev != null ? SharedLocalDatabase.Str(cliForRev, "nombre", "") : SharedLocalDatabase.Str(vta, "clienteNombre", "") },
                             { "sucursalNombre", SharedLocalDatabase.Str(vta, "sucursalNombre", "") },
                             { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
                             { "monto", ctaCteMonto },
