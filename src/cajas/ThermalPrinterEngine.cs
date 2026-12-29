@@ -528,19 +528,28 @@ namespace SistemaVentasPos
                         double pLista = Num(it, "precioLista");
                         double descPromo = Num(it, "descuentoPromo");
                         string promoTag = Str(it, "promoEtiqueta", "");
+                        string comboDet = Str(it, "comboDetalle", "").Trim();
+                        bool esCombo = Bool(it, "esCombo") || !string.IsNullOrEmpty(comboDet);
 
                         var ns = g.MeasureString(nom, fProd, (int)w);
                         g.DrawString(nom, fProd, Brushes.Black, new RectangleF(pad, y, w, ns.Height + 1.5f));
                         y += ns.Height + 1.5f;
 
                         string cantTxt = isPes ? (cant.ToString("N3", ArCulture) + " KG") : (cant.ToString("0.##", ArCulture) + " UN");
-                        double unitShown = (pLista > 0 && descPromo > 0.009) ? pLista : pu;
-                        double lineShown = (pLista > 0 && descPromo > 0.009) ? Math.Round(cant * pLista, 2) : sub;
+                        double unitShown = (!esCombo && pLista > 0 && descPromo > 0.009) ? pLista : pu;
+                        double lineShown = (!esCombo && pLista > 0 && descPromo > 0.009) ? Math.Round(cant * pLista, 2) : sub;
                         string unitLbl = FmtMoney(unitShown) + "/" + uni;
 
                         y = DrawTwoColRow(g, pad, y, w, cantTxt + " x " + unitLbl, fQty, FmtMoney(lineShown), fQtyBold, sfRight, 2f);
 
-                        if (descPromo > 0.009)
+                        if (!string.IsNullOrEmpty(comboDet))
+                        {
+                            var szCd = g.MeasureString("  " + comboDet, fSub, (int)w);
+                            g.DrawString("  " + comboDet, fSub, Brushes.Black, new RectangleF(pad, y, w, szCd.Height + 1.5f));
+                            y += szCd.Height + 1.5f;
+                        }
+
+                        if (!esCombo && descPromo > 0.009)
                         {
                             string pLbl = string.IsNullOrWhiteSpace(promoTag) ? "  BONIF. PROMOCIÓN" : ("  BONIF. " + promoTag.ToUpperInvariant());
                             y = DrawTwoColRow(g, pad, y, w, pLbl, fSubBold, "-" + FmtMoney(descPromo), fSubBold, sfRight, 2f);

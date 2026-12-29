@@ -1280,6 +1280,36 @@ namespace SistemaVentasPos
                     double sub = SharedLocalDatabase.Num(d, "subtotal");
                     if (sub <= 0) sub = Math.Round(SharedLocalDatabase.Num3(d, "cantidad") * SharedLocalDatabase.Num(d, "precioUnitario"), 2);
                     if (sub <= 0) continue;
+
+                    // Si el ítem es un COMBO con componentes de distintas alícuotas (ej. Carne 10,5% + Almacén 21%),
+                    // prorratear su importe proporcionalmente al valor de lista de cada componente para IVA exacto ARCA.
+                    if (d.ContainsKey("comboComponentes") && d["comboComponentes"] is IEnumerable)
+                    {
+                        double sumLista = 0.0;
+                        double lista21 = 0.0;
+                        double lista105 = 0.0;
+                        foreach (object co in (IEnumerable)d["comboComponentes"])
+                        {
+                            var cd = co as Dictionary<string, object>;
+                            if (cd == null) continue;
+                            double cSub = SharedLocalDatabase.Num(cd, "subtotalLista");
+                            if (cSub <= 0) cSub = Math.Round(SharedLocalDatabase.Num3(cd, "cantidad") * SharedLocalDatabase.Num(cd, "precioLista"), 2);
+                            if (cSub <= 0) cSub = 1.0;
+                            double cAliq = SharedLocalDatabase.Num(cd, "iva");
+                            sumLista += cSub;
+                            if (Math.Abs(cAliq - 10.5) < 0.2) lista105 += cSub;
+                            else lista21 += cSub;
+                        }
+                        if (sumLista > 0.009)
+                        {
+                            double p105 = Math.Round(sub * (lista105 / sumLista), 2);
+                            double p21 = Math.Round(sub - p105, 2);
+                            bruto105 += p105;
+                            bruto21 += p21;
+                            continue;
+                        }
+                    }
+
                     double aliq = SharedLocalDatabase.Num(d, "iva");
                     if (Math.Abs(aliq - 10.5) < 0.2)
                         bruto105 += sub;

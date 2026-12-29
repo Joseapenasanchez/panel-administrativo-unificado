@@ -1464,13 +1464,14 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm text-xs font-semibold gap-0.5">
               <button onclick="CajasApp.artTab='matriz'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'matriz' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Precios (${all.length})</button>
-              <button onclick="CajasApp.artTab='promos'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'promos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Ofertas y Carteles (${promos.length})</button>
+              <button onclick="CajasApp.artTab='promos'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'promos' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Ofertas y Combos (${promos.length})</button>
               <button onclick="CajasApp.artTab='historial'; CajasApp.render();" class="px-3 py-1.5 rounded-md cursor-pointer ${this.artTab === 'historial' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Historial</button>
             </div>
             <div class="flex flex-wrap gap-2 items-center">
               <button data-edit-only="true" onclick="CajasApp.exportArticulosExcel()" class="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer">Exportar Excel</button>
               <button data-edit-only="true" onclick="CajasApp.openImportArticulosModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer">Importar Lista</button>
               <button data-edit-only="true" onclick="CajasApp.openBulkPriceModal()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">% Ajuste Masivo</button>
+              <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null, 'COMBO')" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer">+ Nuevo Combo</button>
               <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal(null)" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">+ Nueva Oferta</button>
               <button data-edit-only="true" onclick="CajasApp.openArticuloModal(null)" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">+ Nuevo Artículo</button>
             </div>
@@ -1548,24 +1549,31 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                   ${promos.map(pr => {
+                    const isCombo = String(pr.tipoPromo || '').toUpperCase() === 'COMBO';
                     const sucObj = branches.find(b => b.id === pr.sucursalId);
                     let regla = '';
-                    if (pr.tipoPromo === 'NXM') regla = `Lleva ${pr.lleva} y paga ${pr.paga}`;
+                    if (isCombo) regla = `Precio Combo: ${this.fmtMoney(pr.precioCombo || pr.nuevoPrecioUnitario || 0)}`;
+                    else if (pr.tipoPromo === 'NXM') regla = `Lleva ${pr.lleva} y paga ${pr.paga}`;
                     else if (pr.tipoPromo === 'SEGUNDA_UNIDAD_PCT') regla = `2da unidad -${pr.pctDescuento}%`;
                     else regla = `Desde ${pr.cantidadMinima} ${pr.unidad} → ${this.fmtMoney(pr.nuevoPrecioUnitario)} /${(pr.unidad || 'un').toLowerCase()}`;
                     return `
                       <tr class="hover:bg-slate-50">
-                        <td class="px-4 py-2.5 font-semibold text-slate-900">${this.esc(pr.nombre)} ${pr.activa === false ? '<span class="text-rose-700 text-[11px]">(Pausada)</span>' : ''}</td>
-                        <td class="px-3 py-2.5">${this.esc(pr.articuloNombre)} <span class="text-slate-400">(${this.esc(pr.codigoInterno)})</span></td>
-                        <td class="px-3 py-2.5 font-semibold text-blue-700">${this.esc(regla)}</td>
+                        <td class="px-4 py-2.5 font-semibold text-slate-900">
+                          ${isCombo ? '<span class="mr-1 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-bold uppercase">COMBO</span>' : ''}
+                          ${this.esc(pr.nombre)} ${pr.activa === false ? '<span class="text-rose-700 text-[11px]">(Pausada)</span>' : ''}
+                        </td>
+                        <td class="px-3 py-2.5">${this.esc(pr.articuloNombre)} ${!isCombo ? `<span class="text-slate-400">(${this.esc(pr.codigoInterno)})</span>` : ''}</td>
+                        <td class="px-3 py-2.5 font-semibold ${isCombo ? 'text-emerald-700' : 'text-blue-700'}">${this.esc(regla)}</td>
                         <td class="px-3 py-2.5 text-slate-500">${pr.sucursalId === 'TODAS' ? 'Todas' : this.esc(sucObj ? sucObj.nombre : pr.sucursalId)}</td>
                         <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
-                          <button onclick="CajasApp.printSingleGondolaLabel('${this.esc(pr.codigoInterno)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">Cartel Oferta</button>
+                          ${isCombo
+                            ? `<button onclick="CajasApp.printComboGondolaAdmin('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">Cartel Combo</button>`
+                            : `<button onclick="CajasApp.printSingleGondolaLabel('${this.esc(pr.codigoInterno)}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">Cartel Oferta</button>`}
                           <button data-edit-only="true" onclick="CajasApp.openPromoAdminModal('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Editar</button>
                           <button data-edit-only="true" onclick="CajasApp.deletePromoAdmin('${this.esc(pr.id)}')" class="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer">Eliminar</button>
                         </td>
                       </tr>`;
-                  }).join('') || `<tr><td colspan="5" class="py-8 text-center text-slate-400">Sin ofertas configuradas</td></tr>`}
+                  }).join('') || `<tr><td colspan="5" class="py-8 text-center text-slate-400">Sin ofertas ni combos configurados</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -2073,47 +2081,161 @@
       `;
     },
 
-    openPromoAdminModal(promoId = null) {
+    async printComboGondolaAdmin(promoId) {
+      const pr = (this.db.promociones || []).find(p => p.id === promoId);
+      if (!pr) return;
+      const arts = this.db.articulos || [];
+      let sumReg = 0;
+      const parts = [];
+      (pr.componentes || []).forEach(c => {
+        const a = arts.find(x => x.codigoInterno === c.codigoInterno);
+        const pu = a ? (Number(a.precioBase) || 0) : 0;
+        const qty = Number(c.cantidad) || 1;
+        sumReg += pu * qty;
+        parts.push(c.esPesable ? `${qty}kg ${c.nombre}` : `${qty}x ${c.nombre}`);
+      });
+      const precioCombo = Number(pr.precioCombo) || Number(pr.nuevoPrecioUnitario) || 0;
+      await this.api('/api/impresion/comandera', {
+        format: 'GONDOLA_LABELS',
+        sucursal: pr.sucursalId || 'TODAS',
+        labels: [{
+          esPromo: true,
+          codigoInterno: pr.codigoInterno || pr.id,
+          codigoBarras: pr.codigoInterno || pr.id,
+          nombre: pr.nombre || 'COMBO',
+          precio: precioCombo,
+          precioNormal: Math.round(sumReg * 100) / 100,
+          unidad: 'COMBO',
+          promoTitulo: 'COMBO',
+          promoCondicion: parts.join(' + ').toUpperCase(),
+          promoDestacado: this.fmtMoney(precioCombo),
+          promoSubdetalle: '',
+          promoTexto: 'COMBO · ' + parts.join(' + '),
+          fecha: new Date().toLocaleDateString('es-AR')
+        }]
+      });
+      this.toast('Cartel de combo enviado a impresora');
+    },
+
+    openPromoAdminModal(promoId = null, defaultTipo = null) {
       const branches = this.getRetailBranches();
       const existing = promoId ? (this.db.promociones || []).find(p => p.id === promoId) : null;
+      const initTipo = existing ? String(existing.tipoPromo || 'PRECIO_POR_CANTIDAD').toUpperCase() : (defaultTipo || 'PRECIO_POR_CANTIDAD');
       const arts = (this.db.articulos || []).filter(a => a.activo !== false);
-      let selectedArt = existing ? (arts.find(a => a.codigoInterno === existing.codigoInterno) || arts[0]) : arts[0];
+      let selectedArt = (existing && initTipo !== 'COMBO') ? (arts.find(a => a.codigoInterno === existing.codigoInterno) || arts[0]) : arts[0];
+      let comboComps = (existing && initTipo === 'COMBO' && Array.isArray(existing.componentes))
+        ? existing.componentes.map(c => ({
+            codigoInterno: c.codigoInterno,
+            nombre: c.nombre,
+            unidad: c.unidad || (c.esPesable ? 'KG' : 'UN'),
+            esPesable: !!c.esPesable,
+            cantidad: Number(c.cantidad) || 1,
+            toleranciaKg: c.esPesable ? (Number(c.toleranciaKg) >= 0 ? Number(c.toleranciaKg) : 0.15) : 0
+          }))
+        : [];
 
-      this.openModal(existing ? 'Editar oferta' : 'Nueva oferta / precio por cantidad', `
+      this.openModal(existing ? (initTipo === 'COMBO' ? 'Editar combo' : 'Editar oferta') : (initTipo === 'COMBO' ? 'Nuevo combo de productos' : 'Nueva oferta / combo'), `
         <form id="adm-promo-form" class="space-y-3 text-xs">
-          <div>
-            <label class="block font-semibold text-slate-600 mb-1">Buscar artículo *</label>
-            <input type="hidden" name="codigoInterno" id="adm-prm-ci" value="${selectedArt ? this.esc(selectedArt.codigoInterno) : ''}" />
-            <input type="text" id="adm-prm-q" value="${existing ? this.esc(existing.articuloNombre) : ''}" placeholder="Nombre o código..." class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
-            <div id="adm-prm-list" class="mt-1 max-h-28 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white"></div>
-          </div>
           <div class="grid grid-cols-2 gap-2.5">
             <select name="tipoPromo" id="adm-prm-tipo" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
-              <option value="PRECIO_POR_CANTIDAD" ${(!existing || existing.tipoPromo === 'PRECIO_POR_CANTIDAD') ? 'selected' : ''}>Precio por cantidad</option>
-              <option value="NXM" ${(existing && existing.tipoPromo === 'NXM') ? 'selected' : ''}>Lleva N y paga M (ej: 3x2)</option>
-              <option value="SEGUNDA_UNIDAD_PCT" ${(existing && existing.tipoPromo === 'SEGUNDA_UNIDAD_PCT') ? 'selected' : ''}>2da unidad con % descuento</option>
+              <option value="COMBO" ${initTipo === 'COMBO' ? 'selected' : ''}>Combo de productos (2+ art., UN o KG)</option>
+              <option value="PRECIO_POR_CANTIDAD" ${initTipo === 'PRECIO_POR_CANTIDAD' ? 'selected' : ''}>Precio por cantidad</option>
+              <option value="NXM" ${initTipo === 'NXM' ? 'selected' : ''}>Lleva N y paga M (ej: 3x2)</option>
+              <option value="SEGUNDA_UNIDAD_PCT" ${initTipo === 'SEGUNDA_UNIDAD_PCT' ? 'selected' : ''}>2da unidad con % descuento</option>
             </select>
             <select name="sucursalId" class="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
               <option value="TODAS" ${(!existing || existing.sucursalId === 'TODAS') ? 'selected' : ''}>Todas las sucursales</option>
               ${branches.map(b => `<option value="${this.esc(b.id)}" ${(existing && existing.sucursalId === b.id) ? 'selected' : ''}>${this.esc(b.nombre)}</option>`).join('')}
             </select>
           </div>
+          <div id="adm-prm-single-wrap">
+            <label class="block font-semibold text-slate-600 mb-1">Buscar artículo *</label>
+            <input type="hidden" name="codigoInterno" id="adm-prm-ci" value="${selectedArt ? this.esc(selectedArt.codigoInterno) : ''}" />
+            <input type="text" id="adm-prm-q" value="${existing && initTipo !== 'COMBO' ? this.esc(existing.articuloNombre) : ''}" placeholder="Nombre o código..." class="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <div id="adm-prm-list" class="mt-1 max-h-28 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white"></div>
+          </div>
           <div id="adm-prm-dyn" class="bg-slate-50 border border-slate-200 rounded-xl p-3"></div>
           <div class="grid grid-cols-2 gap-2.5 items-center">
-            <input name="nombre" value="${this.esc(existing ? existing.nombre : '')}" placeholder="Título del cartel (ej: OFERTA)" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
+            <input name="nombre" value="${this.esc(existing ? existing.nombre : '')}" placeholder="Nombre (ej: Combo Fernet / OFERTA)" class="px-3 py-2 rounded-lg border border-slate-300 font-semibold" />
             <label class="flex items-center gap-2 font-semibold"><input type="checkbox" name="activa" ${(!existing || existing.activa !== false) ? 'checked' : ''} /> Activa</label>
           </div>
-          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar oferta</button>
-        </form>`, 'max-w-lg');
+          <button type="submit" class="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Guardar</button>
+        </form>`, 'max-w-xl');
 
+      const singleWrap = document.getElementById('adm-prm-single-wrap');
       const qInp = document.getElementById('adm-prm-q');
       const ciInp = document.getElementById('adm-prm-ci');
       const listEl = document.getElementById('adm-prm-list');
       const tipoSel = document.getElementById('adm-prm-tipo');
       const dynEl = document.getElementById('adm-prm-dyn');
 
+      const renderAdmCombo = () => {
+        const sumReg = comboComps.reduce((acc, c) => {
+          const a = arts.find(x => x.codigoInterno === c.codigoInterno);
+          return acc + (a ? (Number(a.precioBase) || 0) : 0) * (Number(c.cantidad) || 0);
+        }, 0);
+        const curPriceEl = document.getElementById('adm-cmb-precio');
+        const curVal = curPriceEl ? curPriceEl.value : (existing && (existing.precioCombo || existing.nuevoPrecioUnitario) ? (existing.precioCombo || existing.nuevoPrecioUnitario) : (sumReg > 0 ? Math.round((sumReg * 0.9) / 100) * 100 : ''));
+        const prevQ = document.getElementById('adm-cmb-q') ? document.getElementById('adm-cmb-q').value : '';
+        dynEl.innerHTML = `
+          <div class="space-y-2.5">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Agregar productos al combo (mínimo 2)</label>
+              <input type="text" id="adm-cmb-q" value="${this.esc(prevQ)}" placeholder="Buscar artículo por nombre o código..." class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold" />
+              <div id="adm-cmb-slist" class="mt-1 max-h-28 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white"></div>
+            </div>
+            <div class="border border-slate-200 rounded-lg bg-white overflow-hidden">
+              <div class="px-3 py-1.5 bg-slate-800 text-white text-[10px] font-bold uppercase flex justify-between">
+                <span>Componentes (${comboComps.length})</span>
+                <span class="tabular-nums">Ref. lista: ${this.fmtMoney(sumReg)}</span>
+              </div>
+              <div class="divide-y divide-slate-100">
+                ${comboComps.map((c, i) => `
+                  <div class="p-2 flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1 font-semibold text-slate-800 truncate">${this.esc(c.nombre)} <span class="text-slate-400 text-[10px]">(${this.esc(c.codigoInterno)})</span></div>
+                    <div class="flex items-center gap-1.5">
+                      <label class="text-[10px] text-slate-500 font-semibold">${c.esPesable ? 'Kg:' : 'Cant:'}</label>
+                      <input type="number" step="${c.esPesable ? '0.05' : '1'}" min="${c.esPesable ? '0.05' : '1'}" value="${c.cantidad}" data-acmb-qty="${i}" class="w-16 px-1.5 py-1 rounded border border-slate-300 text-right font-bold tabular-nums" />
+                      ${c.esPesable ? `<label class="text-[10px] text-amber-700 font-semibold">±Kg:</label><input type="number" step="0.01" min="0" max="2" value="${c.toleranciaKg}" data-acmb-tol="${i}" class="w-16 px-1.5 py-1 rounded border border-amber-300 bg-amber-50 text-right font-bold tabular-nums" />` : ''}
+                      <button type="button" data-acmb-del="${i}" class="px-1.5 py-1 rounded bg-rose-50 text-rose-700 font-bold cursor-pointer">✕</button>
+                    </div>
+                  </div>`).join('') || `<div class="p-3 text-center text-slate-400">Hacé clic en 2 o más artículos arriba para armar el combo.</div>`}
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Precio final del combo ($) *</label>
+              <input name="precioCombo" id="adm-cmb-precio" type="number" step="0.01" min="1" value="${curVal}" required class="w-full px-3 py-2 rounded-lg border-2 border-emerald-600 bg-white font-bold text-emerald-800 tabular-nums" />
+            </div>
+          </div>`;
+
+        const paintS = () => {
+          const q = (document.getElementById('adm-cmb-q')?.value || '').trim().toUpperCase();
+          const m = (!q ? arts.slice(0, 15) : arts.filter(a => a.nombre.toUpperCase().includes(q) || a.codigoInterno.includes(q)).slice(0, 20));
+          const sl = document.getElementById('adm-cmb-slist');
+          if (!sl) return;
+          sl.innerHTML = m.map(a => `<div data-add-ci="${this.esc(a.codigoInterno)}" class="acmb-add px-3 py-1.5 flex justify-between hover:bg-blue-50 cursor-pointer"><span class="truncate">${this.esc(a.nombre)}</span><span class="tabular-nums text-slate-500 ml-2">+ ${this.fmtMoney(a.precioBase)}/${a.esPesable ? 'kg' : 'un'}</span></div>`).join('');
+          sl.querySelectorAll('.acmb-add').forEach(r => {
+            r.onclick = () => {
+              const a = arts.find(x => x.codigoInterno === r.getAttribute('data-add-ci'));
+              if (!a) return;
+              const ex = comboComps.find(x => x.codigoInterno === a.codigoInterno);
+              if (ex) ex.cantidad = Math.round((Number(ex.cantidad) + 1) * 1000) / 1000;
+              else comboComps.push({ codigoInterno: a.codigoInterno, nombre: a.nombre, unidad: a.esPesable ? 'KG' : 'UN', esPesable: !!a.esPesable, cantidad: 1, toleranciaKg: a.esPesable ? 0.15 : 0 });
+              renderAdmCombo();
+            };
+          });
+        };
+        document.getElementById('adm-cmb-q').oninput = paintS;
+        paintS();
+        dynEl.querySelectorAll('[data-acmb-qty]').forEach(inp => { inp.oninput = () => { const i = Number(inp.getAttribute('data-acmb-qty')); if (comboComps[i]) comboComps[i].cantidad = Math.max(0.01, Number(inp.value) || 1); }; });
+        dynEl.querySelectorAll('[data-acmb-tol]').forEach(inp => { inp.oninput = () => { const i = Number(inp.getAttribute('data-acmb-tol')); if (comboComps[i]) comboComps[i].toleranciaKg = Math.max(0, Number(inp.value) || 0); }; });
+        dynEl.querySelectorAll('[data-acmb-del]').forEach(btn => { btn.onclick = () => { comboComps.splice(Number(btn.getAttribute('data-acmb-del')), 1); renderAdmCombo(); }; });
+      };
+
       const paintDyn = () => {
         const t = tipoSel.value;
+        singleWrap.classList.toggle('hidden', t === 'COMBO');
+        if (t === 'COMBO') { renderAdmCombo(); return; }
         const uLbl = (selectedArt && selectedArt.esPesable) ? 'KG' : 'UN';
         const baseP = selectedArt ? Number(selectedArt.precioBase) || 1000 : 1000;
         if (t === 'NXM') {
@@ -2133,7 +2255,7 @@
           r.onclick = () => {
             selectedArt = arts.find(x => x.codigoInterno === r.getAttribute('data-ci')) || selectedArt;
             ciInp.value = selectedArt.codigoInterno;
-            if (selectedArt.esPesable && tipoSel.value !== 'PRECIO_POR_CANTIDAD') tipoSel.value = 'PRECIO_POR_CANTIDAD';
+            if (selectedArt.esPesable && tipoSel.value !== 'PRECIO_POR_CANTIDAD' && tipoSel.value !== 'COMBO') tipoSel.value = 'PRECIO_POR_CANTIDAD';
             paintArts(); paintDyn();
           };
         });
@@ -2146,25 +2268,40 @@
       document.getElementById('adm-promo-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        await this.api('/api/promociones/guardar', {
-          id: existing ? existing.id : '',
-          codigoInterno: fd.get('codigoInterno'),
-          nombre: fd.get('nombre'),
-          tipoPromo: fd.get('tipoPromo'),
-          sucursalId: fd.get('sucursalId'),
-          lleva: Number(fd.get('lleva')) || 0,
-          paga: Number(fd.get('paga')) || 0,
-          cantidadMinima: Number(fd.get('cantidadMinima')) || 0,
-          nuevoPrecioUnitario: Number(fd.get('nuevoPrecioUnitario')) || 0,
-          pctDescuento: Number(fd.get('pctDescuento')) || 0,
-          activa: fd.get('activa') === 'on',
-          autorizadoPor: this.getAdminActorName()
-        });
+        const tipo = String(fd.get('tipoPromo') || '').toUpperCase();
+        if (tipo === 'COMBO') {
+          if (comboComps.length < 2) { this.toast('Agregá al menos 2 productos al combo'); return; }
+          await this.api('/api/promociones/guardar', {
+            id: existing ? existing.id : '',
+            tipoPromo: 'COMBO',
+            nombre: fd.get('nombre') || 'Combo',
+            sucursalId: fd.get('sucursalId'),
+            precioCombo: Number(fd.get('precioCombo')) || 0,
+            componentes: comboComps,
+            activa: fd.get('activa') === 'on',
+            autorizadoPor: this.getAdminActorName()
+          });
+        } else {
+          await this.api('/api/promociones/guardar', {
+            id: existing ? existing.id : '',
+            codigoInterno: fd.get('codigoInterno'),
+            nombre: fd.get('nombre'),
+            tipoPromo: tipo,
+            sucursalId: fd.get('sucursalId'),
+            lleva: Number(fd.get('lleva')) || 0,
+            paga: Number(fd.get('paga')) || 0,
+            cantidadMinima: Number(fd.get('cantidadMinima')) || 0,
+            nuevoPrecioUnitario: Number(fd.get('nuevoPrecioUnitario')) || 0,
+            pctDescuento: Number(fd.get('pctDescuento')) || 0,
+            activa: fd.get('activa') === 'on',
+            autorizadoPor: this.getAdminActorName()
+          });
+        }
         this.closeModal();
         this.artTab = 'promos';
         await this.reload();
         this.render();
-        this.toast('Oferta guardada');
+        this.toast(tipo === 'COMBO' ? 'Combo guardado' : 'Oferta guardada');
       };
     },
 

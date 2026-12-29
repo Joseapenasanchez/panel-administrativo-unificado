@@ -2763,6 +2763,107 @@ namespace SistemaVentasPos
         {
             return _db.Mutate(db =>
             {
+                string tipoPromo = SharedLocalDatabase.Str(body, "tipoPromo", "PRECIO_POR_CANTIDAD").ToUpperInvariant();
+                var promos = SharedLocalDatabase.GetObjList(db, "promociones");
+                string id = SharedLocalDatabase.Str(body, "id", "").Trim();
+                Dictionary<string, object> promo = !string.IsNullOrEmpty(id) ? FindById(promos, id) : null;
+                bool isNew = (promo == null);
+                string actor = SharedLocalDatabase.Str(body, "autorizadoPor", "Supervisor");
+                string sucId = SharedLocalDatabase.Str(body, "sucursalId", "TODAS").Trim().ToUpperInvariant();
+
+                if (tipoPromo == "COMBO")
+                {
+                    double precioCombo = SharedLocalDatabase.Num(body, "precioCombo");
+                    if (precioCombo <= 0) precioCombo = SharedLocalDatabase.Num(body, "nuevoPrecioUnitario");
+                    if (precioCombo <= 0) return ErrorResp("Indique el precio final del combo.");
+
+                    var arts = SharedLocalDatabase.GetObjList(db, "articulos");
+                    var compsIn = body.ContainsKey("componentes") ? body["componentes"] as IEnumerable : null;
+                    var cleanComps = new List<object>();
+                    var descParts = new List<string>();
+                    if (compsIn != null)
+                    {
+                        foreach (object co in compsIn)
+                        {
+                            var cd = co as Dictionary<string, object>;
+                            if (cd == null) continue;
+                            string cCi = SharedLocalDatabase.Str(cd, "codigoInterno", "").Trim().ToUpperInvariant();
+                            if (string.IsNullOrEmpty(cCi)) continue;
+                            Dictionary<string, object> cArt = null;
+                            foreach (object ao in arts)
+                            {
+                                var ad = ao as Dictionary<string, object>;
+                                if (ad != null && string.Equals(SharedLocalDatabase.Str(ad, "codigoInterno", ""), cCi, StringComparison.OrdinalIgnoreCase))
+                                { cArt = ad; break; }
+                            }
+                            if (cArt == null) continue;
+
+                            bool isPes = SharedLocalDatabase.Bool(cArt, "esPesable", false);
+                            double cQty = SharedLocalDatabase.Num3(cd, "cantidad");
+                            if (cQty <= 0) cQty = 1;
+                            double cTol = isPes ? Math.Max(0, SharedLocalDatabase.Num3(cd, "toleranciaKg")) : 0;
+                            if (isPes && cTol >= cQty) cTol = Math.Round(cQty * 0.4, 3);
+                            string cNom = SharedLocalDatabase.Str(cArt, "nombre", cCi);
+                            string cUni = isPes ? "KG" : "UN";
+
+                            var cleanC = new Dictionary<string, object>();
+                            cleanC["codigoInterno"] = cCi;
+                            cleanC["nombre"] = cNom;
+                            cleanC["unidad"] = cUni;
+                            cleanC["esPesable"] = isPes;
+                            cleanC["cantidad"] = Math.Round(cQty, 3);
+                            cleanC["toleranciaKg"] = Math.Round(cTol, 3);
+                            cleanComps.Add(cleanC);
+
+                            descParts.Add(isPes
+                                ? string.Format("{0:0.###} kg {1}{2}", cQty, cNom, cTol > 0 ? string.Format(" (±{0:0.###}kg)", cTol) : "")
+                                : string.Format("{0:0.##}x {1}", cQty, cNom));
+                        }
+                    }
+
+                    if (cleanComps.Count < 2)
+                        return ErrorResp("Un combo debe incluir al menos 2 artículos distintos.");
+
+                    string nombreCombo = SharedLocalDatabase.Str(body, "nombre", "").Trim();
+                    if (string.IsNullOrEmpty(nombreCombo)) nombreCombo = "Combo " + (descParts.Count > 0 ? descParts[0] : "Especial");
+
+                    if (isNew)
+                    {
+                        promo = new Dictionary<string, object>();
+                        promo["id"] = "COMBO-" + DateTime.Now.ToString("MMddHHmmss");
+                        promos.Insert(0, promo);
+                    }
+
+                    string comboCode = SharedLocalDatabase.Str(promo, "codigoInterno", "");
+                    if (string.IsNullOrEmpty(comboCode)) comboCode = SharedLocalDatabase.Str(promo, "id", "COMBO-" + DateTime.Now.ToString("HHmmss"));
+
+                    promo["nombre"] = nombreCombo;
+                    promo["tipoPromo"] = "COMBO";
+                    promo["codigoInterno"] = comboCode;
+                    promo["articuloNombre"] = string.Join(" + ", descParts.ToArray());
+                    promo["unidad"] = "UN";
+                    promo["sucursalId"] = sucId;
+                    promo["lleva"] = 1;
+                    promo["paga"] = 1;
+                    promo["cantidadMinima"] = 1;
+                    promo["precioCombo"] = Math.Round(precioCombo, 2);
+                    promo["nuevoPrecioUnitario"] = Math.Round(precioCombo, 2);
+                    promo["pctDescuento"] = 0;
+                    promo["componentes"] = cleanComps;
+                    promo["activa"] = SharedLocalDatabase.Bool(body, "activa", true);
+                    promo["autorizadoPor"] = actor;
+                    promo["actualizado"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+
+                    SharedLocalDatabase.AddAudit(db, actor, isNew ? "ALTA_COMBO" : "EDICION_COMBO", "Promociones / Combos",
+                        string.Format("[{0}] {1} ($ {2:N2}): {3}", sucId, nombreCombo, precioCombo, promo["articuloNombre"]), null);
+
+                    if (_cloudSync != null) _cloudSync.PushPosStateAsync(false, false, false, true, false);
+                    var rCombo = new Dictionary<string, object>();
+                    rCombo["ok"] = true;
+                    rCombo["promocion"] = promo;
+                    return rCombo;
+                }
+
                 string ci = SharedLocalDatabase.Str(body, "codigoInterno", "").Trim().ToUpperInvariant();
                 if (string.IsNullOrEmpty(ci)) return ErrorResp("Debe seleccionar un artículo para la promoción.");
 
@@ -2778,7 +2879,6 @@ namespace SistemaVentasPos
                 }
                 if (artObj == null) return ErrorResp("Artículo no encontrado: " + ci);
 
-                string tipoPromo = SharedLocalDatabase.Str(body, "tipoPromo", "PRECIO_POR_CANTIDAD").ToUpperInvariant();
                 int lleva = SharedLocalDatabase.IntVal(body, "lleva");
                 int paga = SharedLocalDatabase.IntVal(body, "paga");
                 double cantMin = SharedLocalDatabase.Num3(body, "cantidadMinima");
@@ -2803,10 +2903,6 @@ namespace SistemaVentasPos
                     if (nuevoPu <= 0 && pctDesc <= 0) return ErrorResp("Indique el nuevo precio unitario o porcentaje de descuento.");
                 }
 
-                var promos = SharedLocalDatabase.GetObjList(db, "promociones");
-                string id = SharedLocalDatabase.Str(body, "id", "").Trim();
-                Dictionary<string, object> promo = !string.IsNullOrEmpty(id) ? FindById(promos, id) : null;
-                bool isNew = (promo == null);
                 if (isNew)
                 {
                     promo = new Dictionary<string, object>();
@@ -2823,9 +2919,6 @@ namespace SistemaVentasPos
 
                 string nombrePromo = SharedLocalDatabase.Str(body, "nombre", "").Trim();
                 if (string.IsNullOrEmpty(nombrePromo)) nombrePromo = defaultNombre;
-
-                string actor = SharedLocalDatabase.Str(body, "autorizadoPor", "Supervisor");
-                string sucId = SharedLocalDatabase.Str(body, "sucursalId", "TODAS").Trim().ToUpperInvariant();
 
                 promo["nombre"] = nombrePromo;
                 promo["tipoPromo"] = tipoPromo;
