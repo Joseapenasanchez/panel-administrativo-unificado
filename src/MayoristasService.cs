@@ -42,6 +42,7 @@ namespace PanelAdministrativoUnificado
         private TcpListener _server;
         private volatile bool _running = false;
         private MayoristasSessionData _currentSession;
+        private readonly string _alertStateFile;
         private string _lastBackupDate = "";
         private readonly object _syncLock = new object();
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 50 * 1024 * 1024 };
@@ -61,6 +62,7 @@ namespace PanelAdministrativoUnificado
             string appDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CuentasMayoristas");
             try { Directory.CreateDirectory(appDataDir); } catch { appDataDir = Path.Combine(Path.GetTempPath(), "CuentasMayoristas"); try { Directory.CreateDirectory(appDataDir); } catch { } }
             _sessionFile = Path.Combine(appDataDir, "session.json");
+            _alertStateFile = Path.Combine(appDataDir, "alert_state.json");
 
             _backupDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CuentasMayoristas", "Backups");
             try
@@ -549,6 +551,61 @@ namespace PanelAdministrativoUnificado
             return null;
         }
 
+        private bool ShouldRunScheduledAlertSlot(out string todayKey, out string slotKey)
+        {
+            DateTime now = DateTime.Now;
+            todayKey = now.ToString("yyyy-MM-dd");
+            // Máximo 3 alertas automáticas por día: Mañana (00-12:59), Tarde (13-17:59), Noche (18-23:59)
+            if (now.Hour < 13) slotKey = "MANANA";
+            else if (now.Hour < 18) slotKey = "TARDE";
+            else slotKey = "NOCHE";
+
+            try
+            {
+                if (File.Exists(_alertStateFile))
+                {
+                    var st = _json.Deserialize<Dictionary<string, object>>(File.ReadAllText(_alertStateFile, Encoding.UTF8));
+                    if (st != null && st.ContainsKey("date") && Convert.ToString(st["date"]) == todayKey)
+                    {
+                        var sent = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        if (st.ContainsKey("slots") && st["slots"] is System.Collections.IEnumerable && !(st["slots"] is string))
+                        {
+                            foreach (object s in (System.Collections.IEnumerable)st["slots"])
+                                if (s != null) sent.Add(Convert.ToString(s));
+                        }
+                        if (sent.Count >= 3 || sent.Contains(slotKey)) return false;
+                    }
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        private void MarkScheduledAlertSlotSent(string todayKey, string slotKey)
+        {
+            try
+            {
+                var slots = new List<string>();
+                if (File.Exists(_alertStateFile))
+                {
+                    var st = _json.Deserialize<Dictionary<string, object>>(File.ReadAllText(_alertStateFile, Encoding.UTF8));
+                    if (st != null && st.ContainsKey("date") && Convert.ToString(st["date"]) == todayKey
+                        && st.ContainsKey("slots") && st["slots"] is System.Collections.IEnumerable && !(st["slots"] is string))
+                    {
+                        foreach (object s in (System.Collections.IEnumerable)st["slots"])
+                        {
+                            string sv = s != null ? Convert.ToString(s) : "";
+                            if (!string.IsNullOrEmpty(sv) && !slots.Contains(sv)) slots.Add(sv);
+                        }
+                    }
+                }
+                if (!slots.Contains(slotKey)) slots.Add(slotKey);
+                var next = new Dictionary<string, object> { { "date", todayKey }, { "slots", slots } };
+                File.WriteAllText(_alertStateFile, _json.Serialize(next), Encoding.UTF8);
+            }
+            catch { }
+        }
+
         private void BackgroundMonitorLoop()
         {
             Thread.Sleep(12000);
@@ -558,7 +615,12 @@ namespace PanelAdministrativoUnificado
                 {
                     if (_currentSession != null)
                     {
-                        CheckAlerts(false);
+                        string todayKey, slotKey;
+                        if (ShouldRunScheduledAlertSlot(out todayKey, out slotKey))
+                        {
+                            CheckAlerts(false);
+                            MarkScheduledAlertSlotSent(todayKey, slotKey);
+                        }
 
                         string today = DateTime.Now.ToString("yyyy-MM-dd");
                         string todayFile = Path.Combine(_backupDir, today, "respaldo_bd.json");
