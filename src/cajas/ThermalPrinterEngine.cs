@@ -625,6 +625,8 @@ namespace SistemaVentasPos
                 {
                     y += 4f;
                     double ivaCont = Num(transpDict, "ivaContenido");
+                    double iva21 = Num(transpDict, "iva21");
+                    double iva105 = Num(transpDict, "iva105");
                     double otrosImp = Num(transpDict, "otrosImpuestos");
                     string tTitle = "RÉGIMEN DE TRANSPARENCIA FISCAL AL CONSUMIDOR (LEY 27.743)";
                     var szTt = g.MeasureString(tTitle, fSubBold, (int)(w - 8f));
@@ -632,7 +634,13 @@ namespace SistemaVentasPos
                     y += 4f;
                     g.DrawString(tTitle, fSubBold, Brushes.Black, new RectangleF(pad + 4f, y, w - 8f, szTt.Height + 2f), sfCenter);
                     y += szTt.Height + 3f;
-                    y = DrawTwoColRow(g, pad + 4f, y, w - 8f, "IVA Contenido:", fSub, FmtMoney(ivaCont), fSubBold, sfRight, 1.5f);
+                    bool tieneAmbos = (iva21 > 0.004 && iva105 > 0.004);
+                    string lblTotIva = tieneAmbos ? "IVA Contenido (Total):" : "IVA Contenido:";
+                    y = DrawTwoColRow(g, pad + 4f, y, w - 8f, lblTotIva, fSubBold, FmtMoney(ivaCont), fSubBold, sfRight, 1.5f);
+                    if (iva21 > 0.004)
+                        y = DrawTwoColRow(g, pad + 8f, y, w - 12f, "IVA 21%:", fSub, FmtMoney(iva21), fSubBold, sfRight, 1.2f);
+                    if (iva105 > 0.004)
+                        y = DrawTwoColRow(g, pad + 8f, y, w - 12f, "IVA 10,5%:", fSub, FmtMoney(iva105), fSubBold, sfRight, 1.2f);
                     y = DrawTwoColRow(g, pad + 4f, y, w - 8f, "Otros Impuestos Nac. Indirectos:", fSub, FmtMoney(otrosImp), fSub, sfRight, 3f);
                     g.DrawRectangle(penSolid, pad, boxStart, w, y - boxStart + 2f);
                     y += 5f;

@@ -1766,7 +1766,12 @@ namespace SistemaVentasPos
         // Cambiar método de pago SIN pedir autorización de supervisor (regla explícita del usuario)
         private Dictionary<string, object> ApiCambiarPagoVenta(Dictionary<string, object> body)
         {
-            return _db.Mutate(db =>
+            string ctacteCloudAction = null;
+            Dictionary<string, object> ctacteCloudPayload = null;
+            string ctacteReversalAction = null;
+            Dictionary<string, object> ctacteReversalPayload = null;
+
+            var resp = _db.Mutate(db =>
             {
                 string ventaId = SharedLocalDatabase.Str(body, "ventaId", "");
                 var vta = FindById(SharedLocalDatabase.GetObjList(db, "ventas"), ventaId);
@@ -1777,11 +1782,14 @@ namespace SistemaVentasPos
                     return ErrorResp("Los comprobantes de Delivery van obligatoriamente en Cuenta Corriente y no pueden cambiar de medio de pago.");
 
                 double total = SharedLocalDatabase.Num(vta, "total");
-                string cliId = SharedLocalDatabase.Str(vta, "clienteId", "CLI-CF");
-                var cliObj = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
-
-                // Revertir impacto previo en Cta Cte si lo tenía
+                var clientes = SharedLocalDatabase.GetObjList(db, "clientes");
+                string prevCliId = SharedLocalDatabase.Str(vta, "clienteId", "CLI-CF");
+                var prevCliObj = FindById(clientes, prevCliId);
                 double prevCtaCte = SumMetodoInVenta(vta, "CUENTA_CORRIENTE");
+
+                string reqCliId = SharedLocalDatabase.Str(body, "clienteId", "").Trim();
+                string cliId = !string.IsNullOrEmpty(reqCliId) ? reqCliId : prevCliId;
+                var cliObj = FindById(clientes, cliId);
 
                 var pagosIn = body.ContainsKey("pagos") ? body["pagos"] as IEnumerable : null;
                 var nuevosPagos = new List<object>();
@@ -1806,28 +1814,145 @@ namespace SistemaVentasPos
                     }
                 }
                 if (nuevosPagos.Count == 0) return ErrorResp("Debe indicar al menos un medio de pago válido.");
-                if (newCtaCte > 0 && cliId == "CLI-CF") return ErrorResp("Para pasar a Cuenta Corriente el ticket debe tener un cliente asignado.");
+                if (newCtaCte > 0 && (string.IsNullOrEmpty(cliId) || cliId == "CLI-CF" || cliObj == null))
+                    return ErrorResp("Para pasar a Cuenta Corriente debe seleccionar un cliente válido (no Consumidor Final).");
 
-                if (cliObj != null && cliId != "CLI-CF" && Math.Abs(newCtaCte - prevCtaCte) > 0.01)
+                // Actualizar cliente del ticket si se seleccionó uno para Cuenta Corriente
+                if (cliObj != null && !string.Equals(cliId, prevCliId, StringComparison.OrdinalIgnoreCase))
                 {
-                    cliObj["saldoActual"] = Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") - prevCtaCte + newCtaCte, 2);
+                    vta["clienteId"] = cliId;
+                    vta["clienteNombre"] = SharedLocalDatabase.Str(cliObj, "nombre", "Cliente");
+                    vta["clienteCuit"] = SharedLocalDatabase.Str(cliObj, "cuitDni", "");
+                    vta["clienteCondicionIva"] = SharedLocalDatabase.Str(cliObj, "condicionIva", "Consumidor Final");
                 }
 
                 string anteriorResumen = SharedLocalDatabase.Str(vta, "metodoPagoResumen", "");
                 string nuevoResumen = metodos.Count > 1 ? "MIXTO (" + string.Join(" + ", metodos.ToArray()) + ")" : metodos[0];
+                string sucNom = SharedLocalDatabase.Str(vta, "sucursalNombre", "");
+                string vtaFecha = SharedLocalDatabase.Str(vta, "fecha", DateTime.Now.ToString("yyyy-MM-dd"));
+                string vtaNum = SharedLocalDatabase.Str(vta, "numero", "");
+
+                // Calcular sector dominante de los ítems del ticket
+                string dominantSector = "Carne";
+                try
+                {
+                    var secTotals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                    IEnumerable rawItems = vta.ContainsKey("items") ? vta["items"] as IEnumerable : null;
+                    if (rawItems != null)
+                    {
+                        foreach (object io in rawItems)
+                        {
+                            var id = io as Dictionary<string, object>;
+                            if (id == null) continue;
+                            string sNorm = SharedLocalDatabase.NormalizeSectorLabel(SharedLocalDatabase.Str(id, "sector", SharedLocalDatabase.Str(id, "rubro", "Carne")));
+                            if (string.IsNullOrWhiteSpace(sNorm)) sNorm = "Carne";
+                            double sub = SharedLocalDatabase.Num(id, "subtotal");
+                            if (sub <= 0) sub = SharedLocalDatabase.Num(id, "cantidad") * SharedLocalDatabase.Num(id, "precioUnitario");
+                            if (sub <= 0) continue;
+                            secTotals[sNorm] = (secTotals.ContainsKey(sNorm) ? secTotals[sNorm] : 0.0) + sub;
+                        }
+                    }
+                    double bestAmt = -1;
+                    foreach (var kv in secTotals) { if (kv.Value > bestAmt) { bestAmt = kv.Value; dominantSector = kv.Key; } }
+                }
+                catch { dominantSector = "Carne"; }
+
+                bool sameClient = string.Equals(prevCliId, cliId, StringComparison.OrdinalIgnoreCase);
+                if (sameClient)
+                {
+                    double delta = Math.Round(newCtaCte - prevCtaCte, 2);
+                    if (cliObj != null && cliId != "CLI-CF" && Math.Abs(delta) > 0.01)
+                    {
+                        cliObj["saldoActual"] = Math.Max(0, Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") + delta, 2));
+                        if (delta > 0.01)
+                        {
+                            ctacteCloudAction = "CTACTE_TIQUE";
+                            ctacteCloudPayload = new Dictionary<string, object>
+                            {
+                                { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
+                                { "clienteNombre", SharedLocalDatabase.Str(cliObj, "nombre", "") },
+                                { "sucursalNombre", sucNom },
+                                { "sector", dominantSector },
+                                { "fecha", vtaFecha },
+                                { "monto", delta },
+                                { "numero", vtaNum },
+                                { "items", vta.ContainsKey("items") ? vta["items"] : new List<object>() }
+                            };
+                        }
+                        else if (delta < -0.01)
+                        {
+                            ctacteReversalAction = "CTACTE_ANULAR_TIQUE";
+                            ctacteReversalPayload = new Dictionary<string, object>
+                            {
+                                { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
+                                { "sucursalNombre", sucNom },
+                                { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
+                                { "monto", Math.Abs(delta) },
+                                { "numero", vtaNum },
+                                { "notaCreditoNumero", "" },
+                                { "motivo", "Cambio medio de pago (" + anteriorResumen + " -> " + nuevoResumen + ")" }
+                            };
+                        }
+                    }
+                }
+                else
+                {
+                    // Cambió de cliente (ej. Consumidor Final -> Cliente Cta. Cte., o de Cliente A -> Cliente B)
+                    if (prevCtaCte > 0.01 && prevCliObj != null && prevCliId != "CLI-CF")
+                    {
+                        prevCliObj["saldoActual"] = Math.Max(0, Math.Round(SharedLocalDatabase.Num(prevCliObj, "saldoActual") - prevCtaCte, 2));
+                        ctacteReversalAction = "CTACTE_ANULAR_TIQUE";
+                        ctacteReversalPayload = new Dictionary<string, object>
+                        {
+                            { "clienteId", SharedLocalDatabase.Str(prevCliObj, "mayoristaId", prevCliId) },
+                            { "sucursalNombre", sucNom },
+                            { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
+                            { "monto", prevCtaCte },
+                            { "numero", vtaNum },
+                            { "notaCreditoNumero", "" },
+                            { "motivo", "Reasignación de pago / cliente (" + anteriorResumen + " -> " + nuevoResumen + ")" }
+                        };
+                    }
+                    if (newCtaCte > 0.01 && cliObj != null && cliId != "CLI-CF")
+                    {
+                        cliObj["saldoActual"] = Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") + newCtaCte, 2);
+                        ctacteCloudAction = "CTACTE_TIQUE";
+                        ctacteCloudPayload = new Dictionary<string, object>
+                        {
+                            { "clienteId", SharedLocalDatabase.Str(cliObj, "mayoristaId", cliId) },
+                            { "clienteNombre", SharedLocalDatabase.Str(cliObj, "nombre", "") },
+                            { "sucursalNombre", sucNom },
+                            { "sector", dominantSector },
+                            { "fecha", vtaFecha },
+                            { "monto", newCtaCte },
+                            { "numero", vtaNum },
+                            { "items", vta.ContainsKey("items") ? vta["items"] : new List<object>() }
+                        };
+                    }
+                }
+
                 vta["pagos"] = nuevosPagos;
                 vta["metodoPagoResumen"] = nuevoResumen;
 
                 string actor = SharedLocalDatabase.Str(body, "usuario", "Cajero");
                 SharedLocalDatabase.AddAudit(db, actor, "CAMBIO_MEDIO_PAGO", "POS Caja",
-                    string.Format("Ticket {0}: {1} -> {2} ($ {3:N2})", vta["numero"], anteriorResumen, nuevoResumen, total), null);
+                    string.Format("Ticket {0} ({1}): {2} -> {3} ($ {4:N2})", vtaNum, SharedLocalDatabase.Str(vta, "clienteNombre", ""), anteriorResumen, nuevoResumen, total), null);
 
-                if (_cloudSync != null) _cloudSync.PushPosStateAsync(false, false, true, false, false);
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;
                 r["venta"] = vta;
                 return r;
             });
+
+            if (_cloudSync != null && SharedLocalDatabase.Bool(resp, "ok", false))
+            {
+                _cloudSync.PushPosStateAsync(false, false, true, false, false);
+                if (ctacteReversalAction != null && ctacteReversalPayload != null)
+                    _cloudSync.EnqueueOrExecuteCloudAction(ctacteReversalAction, ctacteReversalPayload);
+                if (ctacteCloudAction != null && ctacteCloudPayload != null)
+                    _cloudSync.EnqueueOrExecuteCloudAction(ctacteCloudAction, ctacteCloudPayload);
+            }
+            return resp;
         }
 
         // Anular ticket o emitir Nota de Crédito (SÍ exige supervisor)
@@ -3061,6 +3186,8 @@ namespace SistemaVentasPos
                 p["transparenciaFiscal"] = new Dictionary<string, object>
                 {
                     { "ivaContenido", SharedLocalDatabase.Num(ivaBd, "ivaTotal") },
+                    { "iva21", SharedLocalDatabase.Num(ivaBd, "iva21") },
+                    { "iva105", SharedLocalDatabase.Num(ivaBd, "iva105") },
                     { "otrosImpuestos", 0.0 }
                 };
             }
