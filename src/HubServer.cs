@@ -48,6 +48,66 @@ namespace PanelAdministrativoUnificado
         public int Port { get { return _config.hubPort; } }
         public InternalAuthUser CurrentUser { get { lock (_authLock) { return _currentUser; } } }
 
+        public static bool HasAlertEnabled(InternalAuthUser user, string alertKey)
+        {
+            if (user == null || string.IsNullOrWhiteSpace(user.username)) return false;
+            string ak = (alertKey ?? "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(ak)) return false;
+
+            var list = user.modulos_permitidos ?? new List<string>();
+            bool hasExplicit = false;
+            bool hasKey = false;
+            foreach (string raw in list)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string s = raw.Trim();
+                if (string.Equals(s, "alert_cfg:1", StringComparison.OrdinalIgnoreCase)) hasExplicit = true;
+                if (string.Equals(s, "alert:" + ak, StringComparison.OrdinalIgnoreCase)) hasKey = true;
+            }
+            if (hasExplicit) return hasKey;
+
+            // Compatibilidad con usuarios previos sin configuración explícita de alertas
+            if (string.Equals(user.rol, "admin", StringComparison.OrdinalIgnoreCase)) return true;
+            if (ak == "sistema") return true;
+
+            string requiredMod = null;
+            if (ak == "cuentas_corrientes") requiredMod = "cuentas-mayoristas";
+            else if (ak == "retiros_caja" || ak == "tesoreria_pagos") requiredMod = "tesoreria";
+            else if (ak == "cajas_arqueos") requiredMod = "cajas";
+            else if (ak == "interpases") requiredMod = "interpases";
+            if (string.IsNullOrEmpty(requiredMod)) return true;
+
+            foreach (string raw in list)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                if (string.Equals(raw, requiredMod, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(raw, requiredMod + ":edit", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(raw, requiredMod + ":view", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public void UpdateCurrentUserPermissions(List<string> newPerms, string rol, string nombreCompleto)
+        {
+            InternalAuthUser updated = null;
+            lock (_authLock)
+            {
+                if (_currentUser == null) return;
+                _currentUser.modulos_permitidos = newPerms ?? new List<string>();
+                if (!string.IsNullOrWhiteSpace(rol)) _currentUser.rol = rol;
+                if (!string.IsNullOrWhiteSpace(nombreCompleto)) _currentUser.nombre_completo = nombreCompleto;
+                updated = _currentUser;
+                try
+                {
+                    if (File.Exists(_authFilePath))
+                        File.WriteAllText(_authFilePath, _json.Serialize(_currentUser), Encoding.UTF8);
+                }
+                catch { }
+            }
+            if (_onAuthChanged != null && updated != null) _onAuthChanged(updated);
+        }
+
         public HubServer(
             string hubDir,
             string appDataDir,
@@ -255,6 +315,32 @@ namespace PanelAdministrativoUnificado
                                 return;
                             }
                             SendJson(ns, 400, new { ok = false, error = "Datos inválidos" }, reqOrigin);
+                            return;
+                        }
+
+                        if (path == "/api/suite/auth-update-current" && method == "POST")
+                        {
+                            var payload = string.IsNullOrWhiteSpace(bodyText)
+                                ? null
+                                : _json.Deserialize<Dictionary<string, object>>(bodyText);
+                            var cur = CurrentUser;
+                            if (payload != null && cur != null)
+                            {
+                                string targetUser = payload.ContainsKey("username") && payload["username"] != null ? Convert.ToString(payload["username"]).Trim() : "";
+                                if (string.IsNullOrEmpty(targetUser) || string.Equals(targetUser, cur.username, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    var perms = new List<string>();
+                                    if (payload.ContainsKey("modulos_permitidos") && payload["modulos_permitidos"] is IEnumerable)
+                                    {
+                                        foreach (object item in (IEnumerable)payload["modulos_permitidos"])
+                                            if (item != null) perms.Add(Convert.ToString(item));
+                                    }
+                                    string nRol = payload.ContainsKey("rol") && payload["rol"] != null ? Convert.ToString(payload["rol"]) : cur.rol;
+                                    string nNom = payload.ContainsKey("nombre_completo") && payload["nombre_completo"] != null ? Convert.ToString(payload["nombre_completo"]) : cur.nombre_completo;
+                                    UpdateCurrentUserPermissions(perms, nRol, nNom);
+                                }
+                            }
+                            SendJson(ns, 200, new { ok = true, user = CurrentUser }, reqOrigin);
                             return;
                         }
 

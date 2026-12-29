@@ -159,6 +159,27 @@
       return this.getModuleAccess(moduleId) === "view";
     },
 
+    hasAlert(alertKey) {
+      if (!this.user) return false;
+      const ak = String(alertKey || "").trim().toLowerCase();
+      if (!ak) return false;
+      const list = Array.isArray(this.user.modulos_permitidos) ? this.user.modulos_permitidos : [];
+      if (list.includes("alert_cfg:1")) {
+        return list.includes("alert:" + ak);
+      }
+      if (String(this.user.rol || "").toLowerCase() === "admin") return true;
+      if (ak === "sistema") return true;
+      const modMap = {
+        cuentas_corrientes: "cuentas-mayoristas",
+        retiros_caja: "tesoreria",
+        tesoreria_pagos: "tesoreria",
+        cajas_arqueos: "cajas",
+        interpases: "interpases",
+      };
+      const reqMod = modMap[ak];
+      return !reqMod || this.getModuleAccess(reqMod) !== "none";
+    },
+
     async applyReadOnlyGuard(moduleId) {
       this._guardModule = moduleId;
       await this.ensureUser();
@@ -2073,6 +2094,9 @@
       if (!info || !info.latestVersion) return;
       this._lastInfo = Object.assign({ updateAvailable: true }, info);
       this._renderPill(this._lastInfo);
+      if (!force && window.SuiteContext && window.SuiteContext.user && !window.SuiteContext.hasAlert("sistema")) {
+        return;
+      }
       const key = this._dismissKey(info.latestVersion);
       if (!force) {
         try {

@@ -30,6 +30,8 @@ namespace PanelAdministrativoUnificado
         private Button _collapseBtn;
         private FlowLayoutPanel _navList;
         private Panel _sidebarFooter;
+        private Button _btnAlerts;
+        private Button _btnLogout;
         private Panel _contentHost;
         private Panel _topBar;
         private Label _activeTitleLabel;
@@ -156,11 +158,11 @@ namespace PanelAdministrativoUnificado
                 Padding = new Padding(8, 8, 8, 8)
             };
 
-            Button btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 8, false);
-            btnAlerts.Click += (s, e) => { if (_onCheckAlerts != null) _onCheckAlerts(); };
+            _btnAlerts = CreateFooterButton("Alertas de Vencimientos", "alert", 8, false);
+            _btnAlerts.Click += (s, e) => { if (_onCheckAlerts != null) _onCheckAlerts(); };
 
-            Button btnLogout = CreateFooterButton("Cerrar Sesión", "logout", 46, true);
-            btnLogout.Click += (s, e) =>
+            _btnLogout = CreateFooterButton("Cerrar Sesión", "logout", 46, true);
+            _btnLogout.Click += (s, e) =>
             {
                 var dr = MessageBox.Show(
                     this,
@@ -174,8 +176,8 @@ namespace PanelAdministrativoUnificado
                 }
             };
 
-            _sidebarFooter.Controls.Add(btnAlerts);
-            _sidebarFooter.Controls.Add(btnLogout);
+            _sidebarFooter.Controls.Add(_btnAlerts);
+            _sidebarFooter.Controls.Add(_btnLogout);
 
             _navList = new FlowLayoutPanel
             {
@@ -353,6 +355,13 @@ namespace PanelAdministrativoUnificado
             }
 
             _sidebarFooter.Visible = loggedIn;
+            if (_btnAlerts != null && _btnLogout != null)
+            {
+                bool showVencAlerts = loggedIn && HubServer.HasAlertEnabled(user, "cuentas_corrientes");
+                _btnAlerts.Visible = showVencAlerts;
+                _sidebarFooter.Height = showVencAlerts ? 94 : 54;
+                _btnLogout.Location = new Point(8, showVencAlerts ? 46 : 8);
+            }
             _userLabel.Text = loggedIn ? ("Usuario: " + user.nombre_completo) : "Acceso restringido";
             PositionTopBarControls();
 

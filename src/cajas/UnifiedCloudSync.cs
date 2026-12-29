@@ -1498,6 +1498,7 @@ namespace SistemaVentasPos
             if (priceRows != null)
             {
                 var pendingFlags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                var remoteBranchesByCode = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
                 foreach (object po in priceRows)
                 {
                     var pr = po as Dictionary<string, object>;
@@ -1505,6 +1506,14 @@ namespace SistemaVentasPos
                     string ci = SharedLocalDatabase.Str(pr, "codigo_interno", "").Trim();
                     string sid = SharedLocalDatabase.Str(pr, "sucursal_id", "").Trim();
                     if (string.IsNullOrEmpty(ci) || string.IsNullOrEmpty(sid) || !byCode.ContainsKey(ci)) continue;
+                    HashSet<string> bSet;
+                    if (!remoteBranchesByCode.TryGetValue(ci, out bSet))
+                    {
+                        bSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        remoteBranchesByCode[ci] = bSet;
+                    }
+                    bSet.Add(sid);
+
                     var target = byCode[ci];
                     var tgtPrices = SharedLocalDatabase.GetDict(target, "preciosSucursal");
                     var tgtTs = SharedLocalDatabase.GetDict(target, "preciosUpdatedAt");
@@ -1524,6 +1533,28 @@ namespace SistemaVentasPos
                 }
                 if (isFullRefresh)
                 {
+                    // Si un precio fue movido o limpiado en la nube, quitar el valor viejo del caché local
+                    if (remoteCodes.Count > 0)
+                    {
+                        foreach (var kv in byCode)
+                        {
+                            var tgtPrices = SharedLocalDatabase.GetDict(kv.Value, "preciosSucursal");
+                            var tgtTs = SharedLocalDatabase.GetDict(kv.Value, "preciosUpdatedAt");
+                            HashSet<string> keepSet;
+                            remoteBranchesByCode.TryGetValue(kv.Key, out keepSet);
+                            var staleKeys = new List<string>();
+                            foreach (var pkv in tgtPrices)
+                            {
+                                if (keepSet == null || !keepSet.Contains(pkv.Key))
+                                    staleKeys.Add(pkv.Key);
+                            }
+                            foreach (string sk in staleKeys)
+                            {
+                                tgtPrices.Remove(sk);
+                                tgtTs.Remove(sk);
+                            }
+                        }
+                    }
                     foreach (var kv in byCode)
                     {
                         kv.Value["pendienteEtiqueta"] = pendingFlags.ContainsKey(kv.Key) && pendingFlags[kv.Key];

@@ -1,11 +1,14 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -30,6 +33,15 @@ namespace PanelAdministrativoUnificado
         private static AutoUpdater _autoUpdater;
         private static System.Threading.Timer _updateTimer;
         private static System.Threading.Timer _scheduleUpdateTimer;
+        private static System.Threading.Timer _alertMonitorTimer;
+        private static readonly HashSet<string> _seenRetiros = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _seenPagosPend = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _seenCierresPend = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static volatile bool _alertMonitorSeeded = false;
+        private static volatile bool _alertMonitorBusy = false;
+        private static DateTime _lastPermRefreshUtc = DateTime.MinValue;
+        private static volatile string _lastAlertModule = "";
+        private static readonly JavaScriptSerializer _alertJson = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
         private static UpdateCheckResult _detectedUpdate;
         private static DateTime _scheduledAutoUpdateLocal = DateTime.MaxValue;
         private static volatile bool _autoUpdateApplying = false;
@@ -100,6 +112,7 @@ namespace PanelAdministrativoUnificado
 
                 SetupTrayIcon(appIcon);
                 ScheduleBackgroundUpdateCheck();
+                StartAlertMonitor();
 
                 if (silentStartup)
                 {
@@ -141,9 +154,12 @@ namespace PanelAdministrativoUnificado
                     if (_mainForm != null && _mainForm.IsHandleCreated)
                     {
                         _mainForm.SetUpdateAvailableBadge(res.latestVersion);
-                        _mainForm.ShowUpdateAlertInActiveView(res.latestVersion, _config.version, _scheduledAutoUpdateLocal.ToString("HH:mm"), false);
+                        if (HubServer.HasAlertEnabled(_hubServer != null ? _hubServer.CurrentUser : null, "sistema"))
+                        {
+                            _mainForm.ShowUpdateAlertInActiveView(res.latestVersion, _config.version, _scheduledAutoUpdateLocal.ToString("HH:mm"), false);
+                        }
                     }
-                    ShowBalloon("Nueva versión v" + res.latestVersion, "Disponible para actualizar ahora o automáticamente a las " + _scheduledAutoUpdateLocal.ToString("HH:mm") + " hs.", ToolTipIcon.Info);
+                    ShowModuleAlert("sistema", "Nueva versión v" + res.latestVersion, "Disponible para actualizar ahora o automáticamente a las " + _scheduledAutoUpdateLocal.ToString("HH:mm") + " hs.", ToolTipIcon.Info, "hub");
                 }
             }
             catch { }
@@ -276,7 +292,7 @@ namespace PanelAdministrativoUnificado
                         _interpasesService = new InterpasesService(
                             modRoot,
                             m.port > 0 ? m.port : 48772,
-                            ShowBalloon,
+                            (t, msg, ic) => ShowModuleAlert("interpases", t, msg, ic, "interpases"),
                             (hash) =>
                             {
                                 if (_mainForm != null)
@@ -287,7 +303,9 @@ namespace PanelAdministrativoUnificado
                             },
                             () => { },
                             () => { },
-                            ApplyAutoStart
+                            ApplyAutoStart,
+                            false,
+                            () => HubServer.HasAlertEnabled(_hubServer != null ? _hubServer.CurrentUser : null, "interpases")
                         );
                         _interpasesService.Start();
                     }
@@ -297,7 +315,7 @@ namespace PanelAdministrativoUnificado
                         _mayoristasService = new MayoristasService(
                             webDir,
                             m.port > 0 ? m.port : 8765,
-                            ShowBalloon,
+                            (t, msg, ic) => ShowModuleAlert("cuentas_corrientes", t, msg, ic, "cuentas-mayoristas"),
                             () =>
                             {
                                 if (_mainForm != null)
@@ -406,6 +424,7 @@ namespace PanelAdministrativoUnificado
         {
             try { if (_updateTimer != null) { _updateTimer.Dispose(); _updateTimer = null; } } catch { }
             try { if (_scheduleUpdateTimer != null) { _scheduleUpdateTimer.Dispose(); _scheduleUpdateTimer = null; } } catch { }
+            try { if (_alertMonitorTimer != null) { _alertMonitorTimer.Dispose(); _alertMonitorTimer = null; } } catch { }
             try { if (_hubServer != null) _hubServer.Stop(); } catch { }
             try { if (_interpasesService != null) _interpasesService.Stop(); } catch { }
             try { if (_mayoristasService != null) _mayoristasService.Stop(); } catch { }
@@ -474,7 +493,173 @@ namespace PanelAdministrativoUnificado
             };
             _trayIcon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left && _mainForm != null) _mainForm.ShowAndFocus(); };
             _trayIcon.DoubleClick += (s, e) => { if (_mainForm != null) _mainForm.ShowAndFocus(); };
-            _trayIcon.BalloonTipClicked += (s, e) => { if (_mainForm != null) _mainForm.ShowAndFocus(); };
+            _trayIcon.BalloonTipClicked += (s, e) =>
+            {
+                if (_mainForm != null)
+                {
+                    _mainForm.ShowAndFocus();
+                    string tgt = _lastAlertModule;
+                    if (!string.IsNullOrEmpty(tgt))
+                    {
+                        _lastAlertModule = "";
+                        _mainForm.SwitchModule(tgt, "");
+                    }
+                }
+            };
+        }
+
+        public static void ShowModuleAlert(string alertKey, string title, string message, ToolTipIcon icon, string targetModule = "")
+        {
+            var cur = _hubServer != null ? _hubServer.CurrentUser : null;
+            if (!HubServer.HasAlertEnabled(cur, alertKey)) return;
+            if (!string.IsNullOrEmpty(targetModule)) _lastAlertModule = targetModule;
+            ShowBalloon(title, message, icon);
+        }
+
+        private static void StartAlertMonitor()
+        {
+            _alertMonitorTimer = new System.Threading.Timer(_ => RunAlertMonitorTick(), null, 8000, 25000);
+        }
+
+        private static List<Dictionary<string, object>> FetchSupabaseList(string pathAndQuery)
+        {
+            var outList = new List<Dictionary<string, object>>();
+            try
+            {
+                string url = SistemaVentasPos.UnifiedCloudSync.MainSupabaseUrl + pathAndQuery;
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Timeout = 7000;
+                req.Headers["apikey"] = SistemaVentasPos.UnifiedCloudSync.MainSupabaseKey;
+                req.Headers["Authorization"] = "Bearer " + SistemaVentasPos.UnifiedCloudSync.MainSupabaseKey;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string raw = sr.ReadToEnd();
+                    var arr = _alertJson.Deserialize<List<object>>(raw);
+                    if (arr != null)
+                    {
+                        foreach (object o in arr)
+                        {
+                            var d = o as Dictionary<string, object>;
+                            if (d != null) outList.Add(d);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return outList;
+        }
+
+        private static string DictStr(Dictionary<string, object> d, string key, string def = "")
+        {
+            if (d == null || !d.ContainsKey(key) || d[key] == null) return def;
+            return Convert.ToString(d[key]).Trim();
+        }
+
+        private static double DictNum(Dictionary<string, object> d, string key)
+        {
+            if (d == null || !d.ContainsKey(key) || d[key] == null) return 0;
+            try { return Convert.ToDouble(d[key], System.Globalization.CultureInfo.InvariantCulture); }
+            catch { return 0; }
+        }
+
+        private static void RunAlertMonitorTick()
+        {
+            if (_alertMonitorBusy) return;
+            _alertMonitorBusy = true;
+            try
+            {
+                var cur = _hubServer != null ? _hubServer.CurrentUser : null;
+                if (cur == null || string.IsNullOrWhiteSpace(cur.username)) return;
+
+                // Refrescar permisos/alertas del usuario activo cada 60s para tomar cambios hechos desde otra PC
+                if ((DateTime.UtcNow - _lastPermRefreshUtc).TotalSeconds >= 60)
+                {
+                    _lastPermRefreshUtc = DateTime.UtcNow;
+                    var uRows = FetchSupabaseList("/rest/v1/sistema_usuarios_public?username=eq." + Uri.EscapeDataString(cur.username) + "&select=username,nombre_completo,rol,modulos_permitidos,activo&limit=1");
+                    if (uRows.Count > 0)
+                    {
+                        var ur = uRows[0];
+                        var perms = new List<string>();
+                        if (ur.ContainsKey("modulos_permitidos") && ur["modulos_permitidos"] is IEnumerable && !(ur["modulos_permitidos"] is string))
+                        {
+                            foreach (object po in (IEnumerable)ur["modulos_permitidos"])
+                                if (po != null) perms.Add(Convert.ToString(po));
+                        }
+                        string nRol = DictStr(ur, "rol", cur.rol);
+                        string nNom = DictStr(ur, "nombre_completo", cur.nombre_completo);
+                        bool changed = !string.Equals(nRol, cur.rol, StringComparison.OrdinalIgnoreCase)
+                            || !string.Equals(nNom, cur.nombre_completo, StringComparison.Ordinal)
+                            || (cur.modulos_permitidos == null || cur.modulos_permitidos.Count != perms.Count);
+                        if (!changed && cur.modulos_permitidos != null)
+                        {
+                            for (int i = 0; i < perms.Count; i++)
+                            {
+                                if (!string.Equals(cur.modulos_permitidos[i], perms[i], StringComparison.Ordinal)) { changed = true; break; }
+                            }
+                        }
+                        if (changed)
+                        {
+                            _hubServer.UpdateCurrentUserPermissions(perms, nRol, nNom);
+                            cur = _hubServer.CurrentUser;
+                        }
+                    }
+                }
+
+                var retRows = FetchSupabaseList("/rest/v1/pos_retiros_pendientes?estado=eq.PENDIENTE&select=id,sucursal_nombre,cajero,monto_declarado&order=created_at.desc&limit=50");
+                var pagRows = FetchSupabaseList("/rest/v1/tesoreria_pagos_pendientes?status=eq.pendiente&select=id,description,amount&order=created_at.desc&limit=50");
+                var cieRows = FetchSupabaseList("/rest/v1/pos_cierres?estado=eq.PENDIENTE&select=id,sucursal_nombre,cajero,diferencia&order=created_at.desc&limit=50");
+
+                if (!_alertMonitorSeeded)
+                {
+                    foreach (var r in retRows) { string id = DictStr(r, "id"); if (!string.IsNullOrEmpty(id)) _seenRetiros.Add(id); }
+                    foreach (var p in pagRows) { string id = DictStr(p, "id"); if (!string.IsNullOrEmpty(id)) _seenPagosPend.Add(id); }
+                    foreach (var c in cieRows) { string id = DictStr(c, "id"); if (!string.IsNullOrEmpty(id)) _seenCierresPend.Add(id); }
+                    _alertMonitorSeeded = true;
+                    return;
+                }
+
+                foreach (var r in retRows)
+                {
+                    string id = DictStr(r, "id");
+                    if (string.IsNullOrEmpty(id) || _seenRetiros.Contains(id)) continue;
+                    _seenRetiros.Add(id);
+                    string suc = DictStr(r, "sucursal_nombre", "Sucursal");
+                    string caj = DictStr(r, "cajero", "Caja");
+                    double monto = DictNum(r, "monto_declarado");
+                    ShowModuleAlert("retiros_caja", "Nuevo Retiro de Caja",
+                        string.Format("{0} ({1}) · $ {2:N2} pendiente por recibir en Tesorería.", suc, caj, monto),
+                        ToolTipIcon.Info, "tesoreria");
+                }
+
+                foreach (var p in pagRows)
+                {
+                    string id = DictStr(p, "id");
+                    if (string.IsNullOrEmpty(id) || _seenPagosPend.Contains(id)) continue;
+                    _seenPagosPend.Add(id);
+                    string desc = DictStr(p, "description", "Pago pendiente");
+                    double amt = DictNum(p, "amount");
+                    ShowModuleAlert("tesoreria_pagos", "Pago Pendiente en Tesorería",
+                        string.Format("{0} · $ {1:N2}", desc, amt),
+                        ToolTipIcon.Info, "tesoreria");
+                }
+
+                foreach (var c in cieRows)
+                {
+                    string id = DictStr(c, "id");
+                    if (string.IsNullOrEmpty(id) || _seenCierresPend.Contains(id)) continue;
+                    _seenCierresPend.Add(id);
+                    string suc = DictStr(c, "sucursal_nombre", "Sucursal");
+                    string caj = DictStr(c, "cajero", "Cajero");
+                    double diff = DictNum(c, "diferencia");
+                    ShowModuleAlert("cajas_arqueos", "Nuevo Cierre de Caja",
+                        string.Format("{0} · {1} · Dif: $ {2:N2}", suc, caj, diff),
+                        Math.Abs(diff) > 1 ? ToolTipIcon.Warning : ToolTipIcon.Info, "cajas");
+                }
+            }
+            catch { }
+            finally { _alertMonitorBusy = false; }
         }
 
         public static void ShowBalloon(string title, string message, ToolTipIcon icon)

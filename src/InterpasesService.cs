@@ -70,6 +70,7 @@ namespace PanelAdministrativoUnificado
         private readonly Action _onHideExpress;
         private readonly Action<bool> _onSetAutoStart;
         private readonly bool _allowQuickTab;
+        private readonly Func<bool> _canAlert;
 
         private TcpListener _listener;
         private Thread _serverThread;
@@ -113,10 +114,12 @@ namespace PanelAdministrativoUnificado
             Action onToggleExpress,
             Action onHideExpress,
             Action<bool> onSetAutoStart,
-            bool allowQuickTab = false)
+            bool allowQuickTab = false,
+            Func<bool> canAlert = null)
         {
             _port = port;
             _allowQuickTab = allowQuickTab;
+            _canAlert = canAlert;
             _uiHtmlPath = Path.Combine(moduleRootDir, "web", "index.html");
             _catalogoPath = Path.Combine(moduleRootDir, "catalogo.json");
             _notify = notify;
@@ -534,8 +537,11 @@ namespace PanelAdministrativoUnificado
                         double tot = Num(x, "totalEnviado");
                         string title = (tipo == "PRODUCCION" ? "Envío a Producción " : "Nuevo Interpase ") + id;
                         string body = string.Format("Desde: {0}\n{1} artículo(s) · $ {2:N2}\nHacé clic aquí para abrir.", origen, cant, tot);
-                        PlayNotificationSound();
-                        if (_notify != null) _notify(title, body, ToolTipIcon.Info);
+                        if (_canAlert == null || _canAlert())
+                        {
+                            PlayNotificationSound();
+                            if (_notify != null) _notify(title, body, ToolTipIcon.Info);
+                        }
                     }
                 }
             }
