@@ -58,6 +58,62 @@ window.Api = {
     };
   },
 
+  async _signInFromServiceAuth() {
+    if (!this.treasuryClient) return null;
+    try {
+      const { data: row } = await this.treasuryClient
+        .from("sistema_config")
+        .select("valor")
+        .eq("clave", "mayoristas_service_auth")
+        .maybeSingle();
+      if (!row?.valor) return null;
+      const cfg = JSON.parse(row.valor);
+      const email = cfg?.e ? atob(cfg.e) : (cfg?.email || "");
+      const password = cfg?.p ? atob(cfg.p) : (cfg?.password || "");
+      if (!email || !password) return null;
+      const resp = await fetch(`${window.APP_CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: window.APP_CONFIG.SUPABASE_PUBLISHABLE_KEY,
+        },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      const norm = this._normalizeSessionObj(data);
+      if (norm) {
+        this._cachedSharedSession = norm;
+        try { localStorage.setItem("cm_pc_session_v2", JSON.stringify(norm)); } catch {}
+        await this.syncSessionToWindowsAgent(norm);
+        await this.syncSessionToSharedCloud(norm);
+      }
+      return norm;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveServiceAuthToCloud(email, password) {
+    if (!this.treasuryClient || !email || !password) return false;
+    try {
+      const payload = {
+        e: btoa(unescape(encodeURIComponent(email))),
+        p: btoa(unescape(encodeURIComponent(password))),
+        email,
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await this.treasuryClient.from("sistema_config").upsert({
+        clave: "mayoristas_service_auth",
+        valor: JSON.stringify(payload),
+        updated_at: new Date().toISOString(),
+      });
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
   async ensureSharedSession(forceRefresh = false) {
     const nowUnix = Math.floor(Date.now() / 1000);
     if (!forceRefresh && this._cachedSharedSession?.access_token) {
@@ -68,7 +124,7 @@ window.Api = {
 
     this._inflightSessionPromise = (async () => {
       try {
-        // 1. Pedir token coordinado al servicio local del Panel Administrativo (:8765)
+        // 1. Pedir sesión independiente de ESTA PC al servicio local del Panel Administrativo (:8765)
         try {
           const qs = forceRefresh ? "?force=1" : "";
           const resp = await fetch(`${window.APP_CONFIG.AGENT_LOCAL_URL}/api/shared-token${qs}`);
@@ -77,13 +133,58 @@ window.Api = {
             const norm = this._normalizeSessionObj(d);
             if (norm && this.parseJwtExp(norm.access_token) > nowUnix + 30) {
               this._cachedSharedSession = norm;
+              try { localStorage.setItem("cm_pc_session_v2", JSON.stringify(norm)); } catch {}
               return norm;
             }
           }
         } catch {}
 
-        // 2. Fallback directo desde sistema_config (mayoristas_shared_session) en Supabase Principal
-        if (this.treasuryClient) {
+        // 2. Sesión independiente guardada localmente en ESTA PC (jamás rota el token de otra PC)
+        try {
+          const localRaw = localStorage.getItem("cm_pc_session_v2");
+          if (localRaw) {
+            const localSess = JSON.parse(localRaw);
+            const exp = this.parseJwtExp(localSess?.access_token);
+            if (!forceRefresh && localSess?.access_token && exp > nowUnix + 120) {
+              this._cachedSharedSession = localSess;
+              return localSess;
+            }
+            if (localSess?.refresh_token) {
+              const tokRes = await fetch(`${window.APP_CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  apikey: window.APP_CONFIG.SUPABASE_PUBLISHABLE_KEY,
+                },
+                body: JSON.stringify({ refresh_token: localSess.refresh_token }),
+              });
+              if (tokRes.ok) {
+                const refreshed = await tokRes.json();
+                const norm = this._normalizeSessionObj({
+                  access_token: refreshed.access_token,
+                  refresh_token: refreshed.refresh_token || localSess.refresh_token,
+                  user_id: refreshed.user?.id || localSess.user?.id || "",
+                  email: refreshed.user?.email || localSess.user?.email || "",
+                });
+                if (norm) {
+                  this._cachedSharedSession = norm;
+                  try { localStorage.setItem("cm_pc_session_v2", JSON.stringify(norm)); } catch {}
+                  await this.syncSessionToWindowsAgent(norm);
+                  return norm;
+                }
+              }
+            }
+          }
+        } catch {}
+
+        // 3. Reautenticación automática independiente (sin colisión multi-PC) desde mayoristas_service_auth
+        const svcSess = await this._signInFromServiceAuth();
+        if (svcSess && this.parseJwtExp(svcSess.access_token) > nowUnix + 30) {
+          return svcSess;
+        }
+
+        // 4. Solo leer access_token vigente de mayoristas_shared_session (sin rotar su refresh_token para no romper otras PCs)
+        if (this.treasuryClient && !forceRefresh) {
           const { data: row } = await this.treasuryClient
             .from("sistema_config")
             .select("valor")
@@ -92,39 +193,15 @@ window.Api = {
           if (row?.valor) {
             const saved = JSON.parse(row.valor);
             const exp = this.parseJwtExp(saved?.access_token);
-            if (!forceRefresh && saved?.access_token && exp > nowUnix + 120) {
+            if (saved?.access_token && exp > nowUnix + 60) {
               const norm = this._normalizeSessionObj(saved);
               this._cachedSharedSession = norm;
               return norm;
             }
-            if (saved?.refresh_token) {
-              const tokRes = await fetch(`${window.APP_CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  apikey: window.APP_CONFIG.SUPABASE_PUBLISHABLE_KEY,
-                },
-                body: JSON.stringify({ refresh_token: saved.refresh_token }),
-              });
-              if (tokRes.ok) {
-                const refreshed = await tokRes.json();
-                const norm = this._normalizeSessionObj({
-                  access_token: refreshed.access_token,
-                  refresh_token: refreshed.refresh_token || saved.refresh_token,
-                  user_id: refreshed.user?.id || saved.user_id || "",
-                  email: refreshed.user?.email || saved.email || "",
-                });
-                if (norm) {
-                  this._cachedSharedSession = norm;
-                  await this.syncSessionToSharedCloud(norm);
-                  await this.syncSessionToWindowsAgent(norm);
-                  return norm;
-                }
-              }
-            }
           }
         }
-        return this._cachedSharedSession;
+        this._cachedSharedSession = null;
+        return null;
       } finally {
         this._inflightSessionPromise = null;
       }
@@ -155,6 +232,8 @@ window.Api = {
     if (!resp.ok) throw new Error(data?.error_description || data?.msg || "Credenciales inválidas.");
     const norm = this._normalizeSessionObj(data);
     this._cachedSharedSession = norm;
+    try { localStorage.setItem("cm_pc_session_v2", JSON.stringify(norm)); } catch {}
+    await this.saveServiceAuthToCloud(email, password);
     await this.syncSessionToWindowsAgent(norm);
     await this.syncSessionToSharedCloud(norm);
     return { session: norm, user: norm?.user };
@@ -311,6 +390,16 @@ window.Api = {
     const { data, error } = await this.client.from("configuracion").select("*").maybeSingle();
     if (error) throw error;
     if (data) return data;
+    // Verificar sesión vigente antes de intentar insertar configuración por defecto
+    const s = await this.ensureSharedSession(true);
+    if (!s || !s.access_token || this.parseJwtExp(s.access_token) <= Math.floor(Date.now() / 1000) + 10) {
+      const err = new Error("Sesión de Cuentas Corrientes vencida. Reconectá una vez con tvmignani@gmail.com.");
+      err.code = "AUTH_SESSION_EXPIRED";
+      throw err;
+    }
+    const { data: retryData, error: retryErr } = await this.client.from("configuracion").select("*").maybeSingle();
+    if (retryErr) throw retryErr;
+    if (retryData) return retryData;
     const { data: created, error: insErr } = await this.client
       .from("configuracion")
       .insert({})

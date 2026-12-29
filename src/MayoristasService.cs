@@ -467,56 +467,113 @@ namespace PanelAdministrativoUnificado
             }
         }
 
+        private bool AuthenticateWithServiceCredentials()
+        {
+            try
+            {
+                HttpWebRequest reqCfg = (HttpWebRequest)WebRequest.Create(MAIN_SUPABASE_URL + "/rest/v1/sistema_config?clave=eq.mayoristas_service_auth&select=valor&limit=1");
+                reqCfg.Method = "GET";
+                reqCfg.Timeout = 7000;
+                reqCfg.Headers["apikey"] = MAIN_SUPABASE_KEY;
+                reqCfg.Headers["Authorization"] = "Bearer " + MAIN_SUPABASE_KEY;
+                string cfgRaw = "";
+                using (HttpWebResponse resp = (HttpWebResponse)reqCfg.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    cfgRaw = sr.ReadToEnd();
+                var rows = _json.Deserialize<List<Dictionary<string, object>>>(cfgRaw ?? "[]");
+                if (rows == null || rows.Count == 0 || !rows[0].ContainsKey("valor") || rows[0]["valor"] == null) return false;
+                var cfg = _json.Deserialize<Dictionary<string, object>>(Convert.ToString(rows[0]["valor"]));
+                if (cfg == null) return false;
+                string email = cfg.ContainsKey("e") && cfg["e"] != null ? Encoding.UTF8.GetString(Convert.FromBase64String(Convert.ToString(cfg["e"]))) : (cfg.ContainsKey("email") && cfg["email"] != null ? Convert.ToString(cfg["email"]) : "");
+                string pass = cfg.ContainsKey("p") && cfg["p"] != null ? Encoding.UTF8.GetString(Convert.FromBase64String(Convert.ToString(cfg["p"]))) : (cfg.ContainsKey("password") && cfg["password"] != null ? Convert.ToString(cfg["password"]) : "");
+                if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(pass)) return false;
+
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + "/auth/v1/token?grant_type=password");
+                req.Method = "POST";
+                req.Timeout = 8000;
+                req.ContentType = "application/json";
+                req.Headers["apikey"] = SUPABASE_KEY;
+                byte[] body = Encoding.UTF8.GetBytes(_json.Serialize(new { email = email, password = pass }));
+                using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var data = _json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                    if (data != null && data.ContainsKey("access_token") && data.ContainsKey("refresh_token"))
+                    {
+                        var ns = new MayoristasSessionData
+                        {
+                            access_token = Convert.ToString(data["access_token"]),
+                            refresh_token = Convert.ToString(data["refresh_token"]),
+                            email = email,
+                            user_id = ""
+                        };
+                        if (data.ContainsKey("user") && data["user"] is Dictionary<string, object>)
+                        {
+                            var u = (Dictionary<string, object>)data["user"];
+                            if (u.ContainsKey("id") && u["id"] != null) ns.user_id = Convert.ToString(u["id"]);
+                            if (u.ContainsKey("email") && u["email"] != null) ns.email = Convert.ToString(u["email"]);
+                        }
+                        _currentSession = ns;
+                        try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private bool RefreshSupabaseToken()
         {
             lock (_syncLock)
             {
-                // Antes de rotar el refresh_token, verificar si otra instancia ya lo rotó en sistema_config
-                MayoristasSessionData cloudSess = ReadCloudSharedSession();
                 long now = NowUnix();
-                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.access_token) && ParseJwtExp(cloudSess.access_token) > now + 120)
+                // 1. Refrescar SOLO el refresh_token local independiente de ESTA PC (nunca rotar el de otra PC)
+                if (_currentSession != null && !string.IsNullOrEmpty(_currentSession.refresh_token))
                 {
-                    _currentSession = cloudSess;
-                    try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
-                    return true;
-                }
-                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.refresh_token) && (_currentSession == null || ParseJwtExp(cloudSess.access_token) >= ParseJwtExp(_currentSession.access_token)))
-                {
-                    _currentSession = cloudSess;
-                }
-
-                if (_currentSession == null || string.IsNullOrEmpty(_currentSession.refresh_token)) return false;
-                try
-                {
-                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token");
-                    req.Method = "POST";
-                    req.Timeout = 8000;
-                    req.ContentType = "application/json";
-                    req.Headers["apikey"] = SUPABASE_KEY;
-                    byte[] body = Encoding.UTF8.GetBytes(_json.Serialize(new { refresh_token = _currentSession.refresh_token }));
-                    using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
-
-                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    try
                     {
-                        var data = _json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
-                        if (data != null && data.ContainsKey("access_token") && data.ContainsKey("refresh_token"))
+                        HttpWebRequest req = (HttpWebRequest)WebRequest.Create(SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token");
+                        req.Method = "POST";
+                        req.Timeout = 8000;
+                        req.ContentType = "application/json";
+                        req.Headers["apikey"] = SUPABASE_KEY;
+                        byte[] body = Encoding.UTF8.GetBytes(_json.Serialize(new { refresh_token = _currentSession.refresh_token }));
+                        using (Stream s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+
+                        using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                        using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                         {
-                            _currentSession.access_token = Convert.ToString(data["access_token"]);
-                            _currentSession.refresh_token = Convert.ToString(data["refresh_token"]);
-                            if (data.ContainsKey("user") && data["user"] is Dictionary<string, object>)
+                            var data = _json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                            if (data != null && data.ContainsKey("access_token") && data.ContainsKey("refresh_token"))
                             {
-                                var u = (Dictionary<string, object>)data["user"];
-                                if (u.ContainsKey("id") && u["id"] != null) _currentSession.user_id = Convert.ToString(u["id"]);
-                                if (u.ContainsKey("email") && u["email"] != null) _currentSession.email = Convert.ToString(u["email"]);
+                                _currentSession.access_token = Convert.ToString(data["access_token"]);
+                                _currentSession.refresh_token = Convert.ToString(data["refresh_token"]);
+                                if (data.ContainsKey("user") && data["user"] is Dictionary<string, object>)
+                                {
+                                    var u = (Dictionary<string, object>)data["user"];
+                                    if (u.ContainsKey("id") && u["id"] != null) _currentSession.user_id = Convert.ToString(u["id"]);
+                                    if (u.ContainsKey("email") && u["email"] != null) _currentSession.email = Convert.ToString(u["email"]);
+                                }
+                                try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
+                                return true;
                             }
-                            try { File.WriteAllText(_sessionFile, _json.Serialize(_currentSession), Encoding.UTF8); } catch { }
-                            WriteCloudSharedSession(_currentSession);
-                            return true;
                         }
                     }
+                    catch (Exception ex) { SuiteLog.Write("Mayoristas RefreshToken error: " + ex.Message); }
                 }
-                catch (Exception ex) { SuiteLog.Write("Mayoristas RefreshToken error: " + ex.Message); }
+
+                // 2. Obtener sesión propia independiente desde mayoristas_service_auth (sin colisión multi-PC)
+                if (AuthenticateWithServiceCredentials()) return true;
+
+                // 3. Fallback solo lectura si hay un access_token vigente en nube (sin rotar su refresh_token)
+                MayoristasSessionData cloudSess = ReadCloudSharedSession();
+                if (cloudSess != null && !string.IsNullOrEmpty(cloudSess.access_token) && ParseJwtExp(cloudSess.access_token) > now + 60)
+                {
+                    _currentSession = cloudSess;
+                    return true;
+                }
                 return false;
             }
         }

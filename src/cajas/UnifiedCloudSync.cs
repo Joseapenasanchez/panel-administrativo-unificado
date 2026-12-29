@@ -47,6 +47,8 @@ namespace SistemaVentasPos
         private readonly object _tokenLock = new object();
         private Timer _bgTimer;
         private volatile bool _syncInProgress = false;
+        private int _activePushCount = 0;
+        private long _lastLocalWriteTicks = 0;
         private DateTime _lastAppsScriptPullUtc = DateTime.MinValue;
         private DateTime _lastCatalogFullPullUtc = DateTime.MinValue;
         private string _lastCatalogDeltaIso = "";
@@ -167,7 +169,7 @@ namespace SistemaVentasPos
             return null;
         }
 
-        // ==================== TOKEN COMPARTIDO CUENTAS CORRIENTES (SIN ROTACIÓN INNECESARIA) ====================
+        // ==================== TOKEN INDEPENDIENTE MULTI-PC CUENTAS CORRIENTES ====================
         public string GetValidMayoristasToken(bool forceRefresh, out string userIdOut)
         {
             userIdOut = _cachedMayUserId;
@@ -180,70 +182,89 @@ namespace SistemaVentasPos
                     return _cachedMayAccessToken;
                 }
 
-                // 1. Leer mayoristas_shared_session desde sistema_config (por si otra PC o el Panel ya lo refrescó)
-                Dictionary<string, object> cloudSess = ReadSistemaConfigJson("mayoristas_shared_session");
-                if (cloudSess != null)
+                // 1. Intentar refrescar SOLO el refresh_token propio de ESTA PC (nunca rotar el de otra PC)
+                if (!string.IsNullOrEmpty(_cachedMayRefreshToken))
                 {
-                    string acc = SharedLocalDatabase.Str(cloudSess, "access_token", "");
-                    string refr = SharedLocalDatabase.Str(cloudSess, "refresh_token", "");
-                    string uid = SharedLocalDatabase.Str(cloudSess, "user_id", "");
-                    long exp = ParseJwtExp(acc);
-                    if (!string.IsNullOrEmpty(acc))
+                    try
                     {
-                        _cachedMayAccessToken = acc;
-                        _cachedMayRefreshToken = refr;
-                        _cachedMayUserId = uid;
-                        _cachedMayExpUnix = exp;
-                        userIdOut = uid;
-                        if (!forceRefresh && exp > nowUnix + 120)
+                        var reqObj = new Dictionary<string, object>();
+                        reqObj["refresh_token"] = _cachedMayRefreshToken;
+                        string respRaw = HttpJson(MaySupabaseUrl + "/auth/v1/token?grant_type=refresh_token", "POST", MaySupabaseKey, null, _json.Serialize(reqObj), null, 8000);
+                        if (!string.IsNullOrWhiteSpace(respRaw))
                         {
-                            return acc;
+                            var data = _json.Deserialize<Dictionary<string, object>>(respRaw);
+                            if (data != null && data.ContainsKey("access_token"))
+                            {
+                                _cachedMayAccessToken = SharedLocalDatabase.Str(data, "access_token", "");
+                                _cachedMayRefreshToken = SharedLocalDatabase.Str(data, "refresh_token", _cachedMayRefreshToken);
+                                var usr = SharedLocalDatabase.GetDict(data, "user");
+                                _cachedMayUserId = SharedLocalDatabase.Str(usr, "id", _cachedMayUserId);
+                                _cachedMayExpUnix = ParseJwtExp(_cachedMayAccessToken);
+                                userIdOut = _cachedMayUserId;
+                                if (_cachedMayExpUnix > nowUnix + 60) return _cachedMayAccessToken;
+                            }
                         }
                     }
+                    catch { _cachedMayRefreshToken = ""; }
                 }
 
-                if (string.IsNullOrEmpty(_cachedMayRefreshToken))
-                {
-                    return _cachedMayAccessToken;
-                }
-
-                // 2. Refrescar una sola vez y guardar inmediatamente en mayoristas_shared_session
+                // 2. Autenticación independiente por PC desde mayoristas_service_auth (sin colisión multi-PC)
                 try
                 {
-                    var reqObj = new Dictionary<string, object>();
-                    reqObj["refresh_token"] = _cachedMayRefreshToken;
-                    string respRaw = HttpJson(MaySupabaseUrl + "/auth/v1/token?grant_type=refresh_token", "POST", MaySupabaseKey, null, _json.Serialize(reqObj), null, 8000);
-                    if (!string.IsNullOrWhiteSpace(respRaw))
+                    Dictionary<string, object> svcAuth = ReadSistemaConfigJson("mayoristas_service_auth");
+                    if (svcAuth != null)
                     {
-                        var data = _json.Deserialize<Dictionary<string, object>>(respRaw);
-                        if (data != null && data.ContainsKey("access_token"))
+                        string eB64 = SharedLocalDatabase.Str(svcAuth, "e", "");
+                        string pB64 = SharedLocalDatabase.Str(svcAuth, "p", "");
+                        string email = !string.IsNullOrEmpty(eB64) ? Encoding.UTF8.GetString(Convert.FromBase64String(eB64)) : SharedLocalDatabase.Str(svcAuth, "email", "");
+                        string pass = !string.IsNullOrEmpty(pB64) ? Encoding.UTF8.GetString(Convert.FromBase64String(pB64)) : SharedLocalDatabase.Str(svcAuth, "password", "");
+                        if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(pass))
                         {
-                            string newAcc = SharedLocalDatabase.Str(data, "access_token", "");
-                            string newRef = SharedLocalDatabase.Str(data, "refresh_token", _cachedMayRefreshToken);
-                            var usr = SharedLocalDatabase.GetDict(data, "user");
-                            string uid = SharedLocalDatabase.Str(usr, "id", _cachedMayUserId);
-                            string email = SharedLocalDatabase.Str(usr, "email", cloudSess != null ? SharedLocalDatabase.Str(cloudSess, "email", "") : "");
-
-                            _cachedMayAccessToken = newAcc;
-                            _cachedMayRefreshToken = newRef;
-                            _cachedMayUserId = uid;
-                            _cachedMayExpUnix = ParseJwtExp(newAcc);
-                            userIdOut = uid;
-
-                            var updated = new Dictionary<string, object>();
-                            updated["access_token"] = newAcc;
-                            updated["refresh_token"] = newRef;
-                            updated["user_id"] = uid;
-                            updated["email"] = email;
-                            updated["updated_at"] = DateTime.UtcNow.ToString("o");
-                            UpsertSistemaConfigJson("mayoristas_shared_session", updated);
-                            return newAcc;
+                            var loginObj = new Dictionary<string, object>();
+                            loginObj["email"] = email;
+                            loginObj["password"] = pass;
+                            string respRaw = HttpJson(MaySupabaseUrl + "/auth/v1/token?grant_type=password", "POST", MaySupabaseKey, null, _json.Serialize(loginObj), null, 8000);
+                            if (!string.IsNullOrWhiteSpace(respRaw))
+                            {
+                                var data = _json.Deserialize<Dictionary<string, object>>(respRaw);
+                                if (data != null && data.ContainsKey("access_token"))
+                                {
+                                    _cachedMayAccessToken = SharedLocalDatabase.Str(data, "access_token", "");
+                                    _cachedMayRefreshToken = SharedLocalDatabase.Str(data, "refresh_token", "");
+                                    var usr = SharedLocalDatabase.GetDict(data, "user");
+                                    _cachedMayUserId = SharedLocalDatabase.Str(usr, "id", "");
+                                    _cachedMayExpUnix = ParseJwtExp(_cachedMayAccessToken);
+                                    userIdOut = _cachedMayUserId;
+                                    if (_cachedMayExpUnix > nowUnix + 60) return _cachedMayAccessToken;
+                                }
+                            }
                         }
                     }
                 }
                 catch { }
 
-                return _cachedMayAccessToken;
+                // 3. Último recurso: solo leer access_token vigente de mayoristas_shared_session (sin quemar su refresh_token)
+                try
+                {
+                    Dictionary<string, object> cloudSess = ReadSistemaConfigJson("mayoristas_shared_session");
+                    if (cloudSess != null)
+                    {
+                        string acc = SharedLocalDatabase.Str(cloudSess, "access_token", "");
+                        string uid = SharedLocalDatabase.Str(cloudSess, "user_id", "");
+                        long exp = ParseJwtExp(acc);
+                        if (!string.IsNullOrEmpty(acc) && exp > nowUnix + 60)
+                        {
+                            _cachedMayAccessToken = acc;
+                            _cachedMayUserId = uid;
+                            _cachedMayExpUnix = exp;
+                            userIdOut = uid;
+                            return acc;
+                        }
+                    }
+                }
+                catch { }
+
+                return "";
             }
         }
 
@@ -330,8 +351,8 @@ namespace SistemaVentasPos
                 }
                 List<object> syncClientsFallback = SafeGetList(MainSupabaseUrl + "/rest/v1/mayoristas_clientes_sync?select=client_id,nombre,razon_social,cuit_dni,activo&order=nombre", MainSupabaseKey, MainSupabaseKey);
 
-                // 6. Claves administrativas de Interpases en sistema_config (correcciones + feed en tiempo real) + Retiros pendientes relacionales
-                List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.(interpases_correcciones,interpases_live_feed)&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
+                // 6. Claves administrativas de Interpases + metadatos de clientes POS en sistema_config + Retiros pendientes relacionales
+                List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.(interpases_correcciones,interpases_live_feed,pos_clientes_meta)&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
                 var cfgMap = new Dictionary<string, Dictionary<string, object>>();
                 if (posCfgRows != null)
                 {
@@ -635,7 +656,28 @@ namespace SistemaVentasPos
                         local["compras"] = mappedComp;
                     }
 
-                    // Clientes Cuentas Corrientes
+                    // Clientes Cuentas Corrientes + metadatos POS (condicionIva, telefono, direccion)
+                    var cliMetaMap = cfgMap.ContainsKey("pos_clientes_meta") ? cfgMap["pos_clientes_meta"] : new Dictionary<string, object>();
+                    var prevClientsById = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                    foreach (object pco in SharedLocalDatabase.GetObjList(local, "clientes"))
+                    {
+                        var pcd = pco as Dictionary<string, object>;
+                        if (pcd == null) continue;
+                        string pcid = SharedLocalDatabase.Str(pcd, "id", "");
+                        if (!string.IsNullOrEmpty(pcid) && !prevClientsById.ContainsKey(pcid)) prevClientsById[pcid] = pcd;
+                    }
+                    var pendingClientIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (object qo in SharedLocalDatabase.GetObjList(local, "colaNubePendiente"))
+                    {
+                        var qd = qo as Dictionary<string, object>;
+                        if (qd == null || SharedLocalDatabase.Str(qd, "action", "") != "CLIENTE_GUARDAR") continue;
+                        var qp = SharedLocalDatabase.GetDict(qd, "payload");
+                        string qcid = SharedLocalDatabase.Str(qp, "clienteLocalId", "");
+                        string qmid = SharedLocalDatabase.Str(qp, "mayoristaId", "");
+                        if (!string.IsNullOrEmpty(qcid)) pendingClientIds.Add(qcid);
+                        if (!string.IsNullOrEmpty(qmid)) pendingClientIds.Add("MAY-" + qmid);
+                    }
+
                     var mappedClients = new List<object>();
                     var cf = new Dictionary<string, object>();
                     cf["id"] = "CLI-CF";
@@ -650,6 +692,8 @@ namespace SistemaVentasPos
                     cf["activo"] = true;
                     mappedClients.Add(cf);
 
+                    var seenClientIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "CLI-CF" };
+
                     if (cloudMayClients != null && cloudMayClients.Count > 0)
                     {
                         foreach (object clo in cloudMayClients)
@@ -658,48 +702,92 @@ namespace SistemaVentasPos
                             if (cld == null) continue;
                             if (!SharedLocalDatabase.Bool(cld, "activo", true)) continue;
                             string cid = SharedLocalDatabase.Str(cld, "id", "");
+                            string fullId = "MAY-" + cid;
+                            seenClientIds.Add(fullId);
+                            if (pendingClientIds.Contains(fullId) && prevClientsById.ContainsKey(fullId))
+                            {
+                                mappedClients.Add(prevClientsById[fullId]);
+                                continue;
+                            }
+                            var metaOv = (cliMetaMap.ContainsKey(fullId) ? cliMetaMap[fullId] : (cliMetaMap.ContainsKey(cid) ? cliMetaMap[cid] : null)) as Dictionary<string, object>;
                             string cuit = SharedLocalDatabase.Str(cld, "cuit_dni", "");
+                            if (string.IsNullOrEmpty(cuit) && metaOv != null) cuit = SharedLocalDatabase.Str(metaOv, "cuitDni", "");
+                            string defIva = (!string.IsNullOrEmpty(cuit) && cuit.Replace("-", "").Length == 11 && (cuit.StartsWith("30") || cuit.StartsWith("33")))
+                                ? "IVA Responsable Inscripto"
+                                : "Consumidor Final";
+                            string savedIva = metaOv != null ? SharedLocalDatabase.Str(metaOv, "condicionIva", "") : "";
+                            string tel = SharedLocalDatabase.Str(cld, "telefono", "");
+                            if (string.IsNullOrEmpty(tel) && metaOv != null) tel = SharedLocalDatabase.Str(metaOv, "telefono", "");
+                            string dir = SharedLocalDatabase.Str(cld, "direccion", "");
+                            if (string.IsNullOrEmpty(dir) && metaOv != null) dir = SharedLocalDatabase.Str(metaOv, "direccion", "");
+
                             var cm = new Dictionary<string, object>();
-                            cm["id"] = "MAY-" + cid;
+                            cm["id"] = fullId;
                             cm["mayoristaId"] = cid;
                             cm["nombre"] = SharedLocalDatabase.Str(cld, "nombre", "");
                             cm["razonSocial"] = SharedLocalDatabase.Str(cld, "razon_social", "");
                             cm["cuitDni"] = cuit;
-                            cm["condicionIva"] = (!string.IsNullOrEmpty(cuit) && cuit.Replace("-", "").Length == 11 && (cuit.StartsWith("30") || cuit.StartsWith("33")))
-                                ? "IVA Responsable Inscripto"
-                                : "Consumidor Final";
-                            cm["telefono"] = SharedLocalDatabase.Str(cld, "telefono", "");
-                            cm["direccion"] = SharedLocalDatabase.Str(cld, "direccion", "");
+                            cm["condicionIva"] = !string.IsNullOrEmpty(savedIva) ? savedIva : defIva;
+                            cm["telefono"] = tel;
+                            cm["direccion"] = dir;
                             cm["limiteCredito"] = SharedLocalDatabase.Num(cld, "limite_credito");
                             cm["saldoActual"] = SharedLocalDatabase.Num(cld, "saldo_actual");
                             cm["habilitaCtaCte"] = true;
                             cm["activo"] = true;
                             mappedClients.Add(cm);
                         }
-                        local["clientes"] = mappedClients;
                     }
-                    else if (syncClientsFallback != null && syncClientsFallback.Count > 0 && mappedClients.Count == 1)
+                    else if (syncClientsFallback != null && syncClientsFallback.Count > 0)
                     {
                         foreach (object sco in syncClientsFallback)
                         {
                             var scd = sco as Dictionary<string, object>;
                             if (scd == null || !SharedLocalDatabase.Bool(scd, "activo", true)) continue;
                             string cid = SharedLocalDatabase.Str(scd, "client_id", "");
-                            string cuit = SharedLocalDatabase.Str(scd, "cuit_dni", "");
+                            string fullId = "MAY-" + cid;
+                            seenClientIds.Add(fullId);
+                            if (pendingClientIds.Contains(fullId) && prevClientsById.ContainsKey(fullId))
+                            {
+                                mappedClients.Add(prevClientsById[fullId]);
+                                continue;
+                            }
+                            var metaOv = (cliMetaMap.ContainsKey(fullId) ? cliMetaMap[fullId] : (cliMetaMap.ContainsKey(cid) ? cliMetaMap[cid] : null)) as Dictionary<string, object>;
+                            var prevCli = prevClientsById.ContainsKey(fullId) ? prevClientsById[fullId] : null;
+                            string nom = metaOv != null && !string.IsNullOrEmpty(SharedLocalDatabase.Str(metaOv, "nombre", "")) ? SharedLocalDatabase.Str(metaOv, "nombre", "") : SharedLocalDatabase.Str(scd, "nombre", "");
+                            string cuit = metaOv != null && !string.IsNullOrEmpty(SharedLocalDatabase.Str(metaOv, "cuitDni", "")) ? SharedLocalDatabase.Str(metaOv, "cuitDni", "") : SharedLocalDatabase.Str(scd, "cuit_dni", "");
+                            string defIva = (!string.IsNullOrEmpty(cuit) && cuit.Replace("-", "").Length == 11 && (cuit.StartsWith("30") || cuit.StartsWith("33"))) ? "IVA Responsable Inscripto" : "Consumidor Final";
+                            string savedIva = metaOv != null ? SharedLocalDatabase.Str(metaOv, "condicionIva", "") : (prevCli != null ? SharedLocalDatabase.Str(prevCli, "condicionIva", "") : "");
+                            string tel = metaOv != null ? SharedLocalDatabase.Str(metaOv, "telefono", "") : (prevCli != null ? SharedLocalDatabase.Str(prevCli, "telefono", "") : "");
+                            string dir = metaOv != null ? SharedLocalDatabase.Str(metaOv, "direccion", "") : (prevCli != null ? SharedLocalDatabase.Str(prevCli, "direccion", "") : "");
+
                             var cm = new Dictionary<string, object>();
-                            cm["id"] = "MAY-" + cid;
+                            cm["id"] = fullId;
                             cm["mayoristaId"] = cid;
-                            cm["nombre"] = SharedLocalDatabase.Str(scd, "nombre", "");
+                            cm["nombre"] = nom;
                             cm["cuitDni"] = cuit;
-                            cm["condicionIva"] = (!string.IsNullOrEmpty(cuit) && cuit.StartsWith("30")) ? "IVA Responsable Inscripto" : "Consumidor Final";
-                            cm["telefono"] = "";
-                            cm["direccion"] = "";
-                            cm["limiteCredito"] = 0.0;
-                            cm["saldoActual"] = 0.0;
+                            cm["condicionIva"] = !string.IsNullOrEmpty(savedIva) ? savedIva : defIva;
+                            cm["telefono"] = tel;
+                            cm["direccion"] = dir;
+                            cm["limiteCredito"] = metaOv != null ? SharedLocalDatabase.Num(metaOv, "limiteCredito") : (prevCli != null ? SharedLocalDatabase.Num(prevCli, "limiteCredito") : 0.0);
+                            cm["saldoActual"] = prevCli != null ? SharedLocalDatabase.Num(prevCli, "saldoActual") : 0.0;
                             cm["habilitaCtaCte"] = true;
                             cm["activo"] = true;
                             mappedClients.Add(cm);
                         }
+                    }
+
+                    // Incluir clientes locales creados desde POS que aún estén sincronizando o registrados en pos_clientes_meta
+                    foreach (var kv in prevClientsById)
+                    {
+                        if (seenClientIds.Contains(kv.Key)) continue;
+                        if (pendingClientIds.Contains(kv.Key) || kv.Key.StartsWith("CLI-", StringComparison.OrdinalIgnoreCase))
+                        {
+                            seenClientIds.Add(kv.Key);
+                            mappedClients.Add(kv.Value);
+                        }
+                    }
+                    if (mappedClients.Count > 1)
+                    {
                         local["clientes"] = mappedClients;
                     }
 
@@ -709,9 +797,12 @@ namespace SistemaVentasPos
                         local["tesoreriaRetirosPendientes"] = mappedRetirosPend;
                     }
 
-                    // Estado de Cajas POS (solo si no hay operaciones offline sin subir para no pisar cambios locales)
+                    // Estado de Cajas POS (nunca pisar escrituras locales recién realizadas o en vuelo)
                     var pendingQ = SharedLocalDatabase.GetObjList(local, "colaNubePendiente");
-                    if (pendingQ.Count == 0)
+                    long lastWriteTicks = Interlocked.Read(ref _lastLocalWriteTicks);
+                    bool recentLocalWrite = (Volatile.Read(ref _activePushCount) > 0)
+                        || (lastWriteTicks > 0 && (DateTime.UtcNow.Ticks - lastWriteTicks) < TimeSpan.FromSeconds(4).Ticks);
+                    if (pendingQ.Count == 0 && !recentLocalWrite)
                     {
                         if (posTurnosRows != null)
                         {
@@ -1577,6 +1668,8 @@ namespace SistemaVentasPos
         // ==================== ESCRITURA RELACIONAL Y COLA OFFLINE NO DESTRUCTIVA ====================
         public void PushPosStateAsync(bool pushEstadoVivo, bool pushCierres, bool pushOperaciones, bool pushCatalogo, bool pushOperadores)
         {
+            Interlocked.Exchange(ref _lastLocalWriteTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Increment(ref _activePushCount);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
@@ -1588,6 +1681,11 @@ namespace SistemaVentasPos
                 catch
                 {
                     EnqueueOffline("PUSH_SNAPSHOT", null);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _lastLocalWriteTicks, DateTime.UtcNow.Ticks);
+                    Interlocked.Decrement(ref _activePushCount);
                 }
             });
         }
@@ -2422,47 +2520,111 @@ namespace SistemaVentasPos
 
                 if (actionType == "CLIENTE_GUARDAR")
                 {
-                    string uid;
-                    string tok = GetValidMayoristasToken(false, out uid);
-                    if (string.IsNullOrEmpty(tok)) return false;
-
+                    string cliLocalId = SharedLocalDatabase.Str(p, "clienteLocalId", "");
                     string mayId = SharedLocalDatabase.Str(p, "mayoristaId", "");
-                    var row = new Dictionary<string, object>();
-                    row["nombre"] = SharedLocalDatabase.Str(p, "nombre", "");
-                    row["cuit_dni"] = SharedLocalDatabase.Str(p, "cuitDni", "");
-                    row["telefono"] = SharedLocalDatabase.Str(p, "telefono", "");
-                    row["direccion"] = SharedLocalDatabase.Str(p, "direccion", "");
-                    row["limite_credito"] = SharedLocalDatabase.Num(p, "limiteCredito");
-                    row["activo"] = true;
+                    if (string.IsNullOrEmpty(mayId)) mayId = ExtractMayoristaNumericId(cliLocalId);
+
+                    string nombre = SharedLocalDatabase.Str(p, "nombre", "");
+                    string cuitDni = SharedLocalDatabase.Str(p, "cuitDni", "");
+                    string condIva = SharedLocalDatabase.Str(p, "condicionIva", "Consumidor Final");
+                    string telefono = SharedLocalDatabase.Str(p, "telefono", "");
+                    string direccion = SharedLocalDatabase.Str(p, "direccion", "");
+                    double limiteCredito = SharedLocalDatabase.Num(p, "limiteCredito");
 
                     string savedId = mayId;
-                    int numId;
-                    if (!string.IsNullOrEmpty(mayId) && int.TryParse(mayId, out numId))
+                    bool maySynced = false;
+                    string uid;
+                    string tok = GetValidMayoristasToken(false, out uid);
+                    if (!string.IsNullOrEmpty(tok))
                     {
-                        HttpJson(MaySupabaseUrl + "/rest/v1/clientes?id=eq." + numId, "PATCH", MaySupabaseKey, tok, _json.Serialize(row), "return=minimal", 8000);
-                    }
-                    else
-                    {
-                        if (!string.IsNullOrEmpty(uid)) row["user_id"] = uid;
-                        string createdRaw = HttpJson(MaySupabaseUrl + "/rest/v1/clientes", "POST", MaySupabaseKey, tok, _json.Serialize(row), "return=representation", 8000);
-                        var createdArr = _json.Deserialize<List<object>>(createdRaw ?? "[]");
-                        if (createdArr != null && createdArr.Count > 0)
+                        var row = new Dictionary<string, object>();
+                        row["nombre"] = nombre;
+                        row["cuit_dni"] = cuitDni;
+                        row["telefono"] = telefono;
+                        row["direccion"] = direccion;
+                        row["limite_credito"] = limiteCredito;
+                        row["activo"] = true;
+
+                        int numId;
+                        if (!string.IsNullOrEmpty(mayId) && int.TryParse(mayId, out numId))
                         {
-                            var cd = createdArr[0] as Dictionary<string, object>;
-                            if (cd != null) savedId = SharedLocalDatabase.Str(cd, "id", "");
+                            HttpJson(MaySupabaseUrl + "/rest/v1/clientes?id=eq." + numId, "PATCH", MaySupabaseKey, tok, _json.Serialize(row), "return=minimal", 8000);
+                            maySynced = true;
                         }
+                        else
+                        {
+                            if (!string.IsNullOrEmpty(uid)) row["user_id"] = uid;
+                            string createdRaw = HttpJson(MaySupabaseUrl + "/rest/v1/clientes", "POST", MaySupabaseKey, tok, _json.Serialize(row), "return=representation", 8000);
+                            var createdArr = _json.Deserialize<List<object>>(createdRaw ?? "[]");
+                            if (createdArr != null && createdArr.Count > 0)
+                            {
+                                var cd = createdArr[0] as Dictionary<string, object>;
+                                if (cd != null) savedId = SharedLocalDatabase.Str(cd, "id", "");
+                            }
+                            maySynced = !string.IsNullOrEmpty(savedId);
+                        }
+                    }
+
+                    // Guardar metadatos extendidos (condicionIva, telefono, direccion, nombre, cuit) en sistema_config.pos_clientes_meta
+                    string metaKey = !string.IsNullOrEmpty(savedId) ? ("MAY-" + savedId) : cliLocalId;
+                    if (!string.IsNullOrEmpty(metaKey))
+                    {
+                        var metaAll = ReadSistemaConfigJson("pos_clientes_meta") ?? new Dictionary<string, object>();
+                        metaAll[metaKey] = new Dictionary<string, object>
+                        {
+                            { "nombre", nombre },
+                            { "cuitDni", cuitDni },
+                            { "condicionIva", condIva },
+                            { "telefono", telefono },
+                            { "direccion", direccion },
+                            { "limiteCredito", limiteCredito },
+                            { "updatedAt", DateTime.UtcNow.ToString("o") }
+                        };
+                        UpsertSistemaConfigJson("pos_clientes_meta", metaAll);
                     }
 
                     if (!string.IsNullOrEmpty(savedId))
                     {
                         var syncRow = new Dictionary<string, object>();
                         syncRow["client_id"] = savedId;
-                        syncRow["nombre"] = SharedLocalDatabase.Str(p, "nombre", "");
-                        syncRow["cuit_dni"] = SharedLocalDatabase.Str(p, "cuitDni", "");
+                        syncRow["nombre"] = nombre;
+                        syncRow["cuit_dni"] = cuitDni;
                         syncRow["activo"] = true;
                         syncRow["updated_at"] = DateTime.UtcNow.ToString("o");
                         HttpJson(MainSupabaseUrl + "/rest/v1/mayoristas_clientes_sync", "POST", MainSupabaseKey, MainSupabaseKey, _json.Serialize(syncRow), "resolution=merge-duplicates,return=minimal", 7000);
                     }
+                    return maySynced;
+                }
+
+                if (actionType == "CTACTE_ANULAR_TIQUE")
+                {
+                    string mayClientId = ExtractMayoristaNumericId(SharedLocalDatabase.Str(p, "clienteId", ""));
+                    int cliNum;
+                    if (!int.TryParse(mayClientId, out cliNum)) return true;
+                    double monto = SharedLocalDatabase.Num(p, "monto");
+                    if (monto <= 0) return true;
+
+                    string uid;
+                    string tok = GetValidMayoristasToken(false, out uid);
+                    if (string.IsNullOrEmpty(tok)) return false;
+
+                    string sucNom = SharedLocalDatabase.Str(p, "sucursalNombre", "");
+                    string numeroOrig = SharedLocalDatabase.Str(p, "numero", "");
+                    string numeroNc = SharedLocalDatabase.Str(p, "notaCreditoNumero", "");
+                    string motivo = SharedLocalDatabase.Str(p, "motivo", "Anulación");
+                    string desc = !string.IsNullOrEmpty(numeroNc)
+                        ? ("Nota de Crédito " + numeroNc + " (Anula " + numeroOrig + ") · " + sucNom + " · " + motivo)
+                        : ("Anulación Comprobante " + numeroOrig + " · " + sucNom + " · " + motivo);
+
+                    var mov = new Dictionary<string, object>();
+                    mov["cliente_id"] = cliNum;
+                    mov["tipo"] = "pago";
+                    mov["fecha"] = SafeDateIso(SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd")));
+                    mov["monto"] = Math.Round(monto, 2);
+                    mov["descripcion"] = desc;
+                    mov["medio_pago"] = "Nota de Crédito";
+                    if (!string.IsNullOrEmpty(uid)) mov["user_id"] = uid;
+                    HttpJson(MaySupabaseUrl + "/rest/v1/movimientos", "POST", MaySupabaseKey, tok, _json.Serialize(mov), "return=minimal", 8000);
                     return true;
                 }
 

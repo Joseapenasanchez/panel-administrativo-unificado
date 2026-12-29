@@ -1113,10 +1113,11 @@ namespace SistemaVentasPos
                         string.Format("{0} · {1} ($ {2:N2}) · {3}", sucNom, tipo, monto, registroCajero), null);
                 }
 
+                string uniqTag = Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
                 if (tipo == "INGRESO_CAJA")
                 {
                     int nro = SharedLocalDatabase.NextSeq(db, "ingreso", 101);
-                    mov["id"] = "ING-" + nro;
+                    mov["id"] = "ING-" + nro + "-" + uniqTag;
                     mov["numero"] = nro;
                     mov["grupo"] = "INGRESO";
                     mov["categoria"] = SharedLocalDatabase.Str(body, "categoria", "Refuerzo / Ingreso de Efectivo");
@@ -1129,7 +1130,7 @@ namespace SistemaVentasPos
                 else if (tipo == "RETIRO_TESORERIA")
                 {
                     int nro = SharedLocalDatabase.NextSeq(db, "retiro", 301);
-                    string retId = "RET-" + nro;
+                    string retId = "RET-" + nro + "-" + uniqTag;
                     mov["id"] = retId;
                     mov["numero"] = nro;
                     mov["grupo"] = "RETIRO";
@@ -1142,7 +1143,7 @@ namespace SistemaVentasPos
                     // Enlazar como PENDIENTE POR RECIBIR en Tesorería Central (no suma hasta confirmación real)
                     var pend = SharedLocalDatabase.GetObjList(db, "tesoreriaRetirosPendientes");
                     var tp = new Dictionary<string, object>();
-                    tp["id"] = "TP-" + nro;
+                    tp["id"] = "TP-" + nro + "-" + uniqTag;
                     tp["retiroSucursalId"] = retId;
                     tp["turnoId"] = turnoId;
                     tp["numero"] = nro;
@@ -1204,7 +1205,7 @@ namespace SistemaVentasPos
                         if (mercCount == 0) return ErrorResp("Agregue al menos un artículo con precio mayor a $0.");
                     }
 
-                    mov["id"] = "EGR-" + nro;
+                    mov["id"] = "EGR-" + nro + "-" + uniqTag;
                     mov["numero"] = nro;
                     mov["grupo"] = "EGRESO";
                     mov["empleadoId"] = empId;
@@ -1248,7 +1249,7 @@ namespace SistemaVentasPos
                 else
                 {
                     int nro = SharedLocalDatabase.NextSeq(db, "egreso", 501);
-                    mov["id"] = "EGR-" + nro;
+                    mov["id"] = "EGR-" + nro + "-" + uniqTag;
                     mov["numero"] = nro;
                     mov["grupo"] = "EGRESO";
                     mov["categoria"] = SharedLocalDatabase.Str(body, "categoria", "Gasto Operativo");
@@ -1387,7 +1388,7 @@ namespace SistemaVentasPos
                     : cajaTitularCierre;
 
                 var cierre = new Dictionary<string, object>();
-                cierre["id"] = "CIE-" + nroCierre;
+                cierre["id"] = "CIE-" + nroCierre + "-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpperInvariant();
                 cierre["numero"] = nroCierre;
                 cierre["turnoId"] = turnoId;
                 cierre["puestoKey"] = SharedLocalDatabase.Str(caja, "puestoKey", pKey);
@@ -1521,6 +1522,10 @@ namespace SistemaVentasPos
                 if (validItemsCnt == 0) return ErrorResp("El comprobante debe incluir al menos un artículo con precio mayor a $0.");
 
                 string cliId = SharedLocalDatabase.Str(body, "clienteId", "CLI-CF");
+                if (esDelivery && (string.IsNullOrEmpty(cliId) || string.Equals(cliId, "CLI-CF", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return ErrorResp("Las ventas del módulo Delivery van obligatoriamente a Cuenta Corriente. Seleccione un cliente (no Consumidor Final).");
+                }
                 var cliObj = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
                 string cliNom = cliObj != null ? SharedLocalDatabase.Str(cliObj, "nombre", "Consumidor Final") : SharedLocalDatabase.Str(body, "clienteNombre", "Consumidor Final");
                 string cliCuit = cliObj != null ? SharedLocalDatabase.Str(cliObj, "cuitDni", "") : "";
@@ -1601,11 +1606,21 @@ namespace SistemaVentasPos
                 }
 
                 // Procesar pagos e impacto en Cuenta Corriente
+                // Regla obligatoria: TODO comprobante del módulo Delivery va sí o sí a Cuenta Corriente
                 var pagosIn = body.ContainsKey("pagos") ? body["pagos"] as IEnumerable : null;
                 var pagosList = new List<object>();
                 double montoCtaCte = 0;
                 List<string> metodosNombres = new List<string>();
-                if (pagosIn != null)
+                if (esDelivery)
+                {
+                    var delP = new Dictionary<string, object>();
+                    delP["metodo"] = "CUENTA_CORRIENTE";
+                    delP["monto"] = total;
+                    pagosList.Add(delP);
+                    metodosNombres.Add("CUENTA_CORRIENTE");
+                    montoCtaCte = total;
+                }
+                else if (pagosIn != null)
                 {
                     foreach (object po in pagosIn)
                     {
@@ -1684,7 +1699,7 @@ namespace SistemaVentasPos
                     && !string.Equals(UnifiedCloudSync.NormalizeKey(vtaCajero), UnifiedCloudSync.NormalizeKey(vtaCajaTitular), StringComparison.OrdinalIgnoreCase);
 
                 var vta = new Dictionary<string, object>();
-                vta["id"] = "VTA-" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
+                vta["id"] = "VTA-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4).ToUpperInvariant();
                 vta["numero"] = numeroFormateado;
                 vta["nroCorto"] = nroCorto;
                 vta["turnoId"] = turnoId;
@@ -1758,6 +1773,8 @@ namespace SistemaVentasPos
                 if (vta == null) return ErrorResp("Ticket no encontrado.");
                 if (SharedLocalDatabase.Str(vta, "estado", "ACTIVA") != "ACTIVA")
                     return ErrorResp("Solo se puede cambiar el medio de pago de un ticket activo.");
+                if (SharedLocalDatabase.Bool(vta, "esDelivery", false))
+                    return ErrorResp("Los comprobantes de Delivery van obligatoriamente en Cuenta Corriente y no pueden cambiar de medio de pago.");
 
                 double total = SharedLocalDatabase.Num(vta, "total");
                 string cliId = SharedLocalDatabase.Str(vta, "clienteId", "CLI-CF");
@@ -1846,12 +1863,28 @@ namespace SistemaVentasPos
 
                 string tipoOrig = SharedLocalDatabase.Str(vta, "tipoComprobante", "PRESUPUESTO");
                 bool eraFiscal = tipoOrig.StartsWith("FACTURA_");
+                bool eraContingencia = string.Equals(tipoOrig, "CONTINGENCIA_ARCA", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(SharedLocalDatabase.Str(vta, "arcaEstado", ""), "PENDIENTE_COLA", StringComparison.OrdinalIgnoreCase);
                 Dictionary<string, object> notaCredito = null;
 
                 vta["estado"] = "ANULADA";
                 vta["anuladaHora"] = DateTime.Now.ToString("HH:mm");
                 vta["anuladaPor"] = autorizadoPor;
                 vta["anuladaMotivo"] = motivo;
+
+                if (eraContingencia)
+                {
+                    // Quitar de la cola pendiente ARCA para que jamás se facture al volver internet
+                    var colaArca = SharedLocalDatabase.GetObjList(db, "arcaColaPendientes");
+                    string vid = SharedLocalDatabase.Str(vta, "id", "");
+                    for (int ci = colaArca.Count - 1; ci >= 0; ci--)
+                    {
+                        var cd = colaArca[ci] as Dictionary<string, object>;
+                        if (cd != null && string.Equals(SharedLocalDatabase.Str(cd, "ventaId", ""), vid, StringComparison.OrdinalIgnoreCase))
+                            colaArca.RemoveAt(ci);
+                    }
+                    vta["arcaEstado"] = "ANULADA_SIN_EMITIR";
+                }
 
                 if (eraFiscal)
                 {
@@ -1880,9 +1913,19 @@ namespace SistemaVentasPos
                     }
 
                     string numNc = string.Format("{0:D4}-{1:D8}", pv, ncRes.nroFiscal);
+                    string codNc = letra == "A" ? "003" : (letra == "C" ? "013" : "008");
                     notaCredito = new Dictionary<string, object>();
                     notaCredito["numero"] = numNc;
+                    notaCredito["nroFiscal"] = ncRes.nroFiscal;
+                    notaCredito["puntoVenta"] = pv;
+                    notaCredito["letra"] = letra;
+                    notaCredito["cbteTipo"] = ncRes.cbteTipo;
+                    notaCredito["cbteTipoCodigo"] = codNc;
                     notaCredito["tipo"] = "NOTA_CREDITO_" + letra;
+                    notaCredito["comprobanteAsociado"] = SharedLocalDatabase.Str(vta, "numero", "");
+                    notaCredito["comprobanteAsociadoTipo"] = tipoOrig;
+                    notaCredito["total"] = totVta;
+                    notaCredito["ivaBreakdown"] = ivaBd;
                     notaCredito["cae"] = ncRes.cae;
                     notaCredito["vtoCae"] = ncRes.vtoCae;
                     notaCredito["qrUrl"] = ncRes.qrUrl;
@@ -1892,7 +1935,10 @@ namespace SistemaVentasPos
                 }
 
                 SharedLocalDatabase.AddAudit(db, autorizadoPor, eraFiscal ? "NOTA_DE_CREDITO_ARCA" : "ANULACION_TICKET", "POS Caja",
-                    string.Format("[{0}] Ticket {1} ($ {2:N2}) · Motivo: {3}", metodoAut, vta["numero"], SharedLocalDatabase.Num(vta, "total"), motivo), null);
+                    string.Format("[{0}] Ticket {1}{2} ($ {3:N2}) · Motivo: {4}",
+                        metodoAut, vta["numero"],
+                        notaCredito != null ? (" -> NC " + notaCredito["numero"]) : "",
+                        SharedLocalDatabase.Num(vta, "total"), motivo), null);
 
                 if (_cloudSync != null)
                 {
@@ -1901,9 +1947,23 @@ namespace SistemaVentasPos
                     {
                         { "usuario", autorizadoPor },
                         { "accion", eraFiscal ? "NOTA_DE_CREDITO_ARCA" : "ANULACION_TICKET" },
-                        { "entidad", "Ticket " + SharedLocalDatabase.Str(vta, "numero", "") },
+                        { "entidad", "Ticket " + SharedLocalDatabase.Str(vta, "numero", "") + (notaCredito != null ? (" -> NC " + notaCredito["numero"]) : "") },
                         { "detalle", "Motivo: " + motivo }
                     });
+                    if (ctaCteMonto > 0 && cliId != "CLI-CF")
+                    {
+                        var cliForRev = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
+                        _cloudSync.EnqueueOrExecuteCloudAction("CTACTE_ANULAR_TIQUE", new Dictionary<string, object>
+                        {
+                            { "clienteId", cliForRev != null ? SharedLocalDatabase.Str(cliForRev, "mayoristaId", cliId) : cliId },
+                            { "sucursalNombre", SharedLocalDatabase.Str(vta, "sucursalNombre", "") },
+                            { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
+                            { "monto", ctaCteMonto },
+                            { "numero", SharedLocalDatabase.Str(vta, "numero", "") },
+                            { "notaCreditoNumero", notaCredito != null ? SharedLocalDatabase.Str(notaCredito, "numero", "") : "" },
+                            { "motivo", motivo }
+                        });
+                    }
                 }
 
                 var r = new Dictionary<string, object>();
@@ -3046,11 +3106,17 @@ namespace SistemaVentasPos
 
                 if (_cloudSync != null)
                 {
+                    string mayIdSave = SharedLocalDatabase.Str(cli, "mayoristaId", "");
+                    string cliIdNow = SharedLocalDatabase.Str(cli, "id", "");
+                    if (string.IsNullOrEmpty(mayIdSave) && cliIdNow.StartsWith("MAY-", StringComparison.OrdinalIgnoreCase))
+                        mayIdSave = cliIdNow.Substring(4);
                     _cloudSync.EnqueueOrExecuteCloudAction("CLIENTE_GUARDAR", new Dictionary<string, object>
                     {
-                        { "mayoristaId", SharedLocalDatabase.Str(cli, "mayoristaId", "") },
+                        { "clienteLocalId", cliIdNow },
+                        { "mayoristaId", mayIdSave },
                         { "nombre", nombre },
                         { "cuitDni", SharedLocalDatabase.Str(cli, "cuitDni", "") },
+                        { "condicionIva", SharedLocalDatabase.Str(cli, "condicionIva", "Consumidor Final") },
                         { "telefono", SharedLocalDatabase.Str(cli, "telefono", "") },
                         { "direccion", SharedLocalDatabase.Str(cli, "direccion", "") },
                         { "limiteCredito", SharedLocalDatabase.Num(cli, "limiteCredito") }

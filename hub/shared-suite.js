@@ -2198,6 +2198,42 @@
     (document.head || document.documentElement).appendChild(style);
   })();
 
+  // =========================================================================
+  // PROTECCIÓN GLOBAL ANTI-DOBLE ENVÍO (evita cargas duplicadas al hacer doble clic)
+  // =========================================================================
+  (function installAntiDoubleSubmitShield() {
+    if (window.__suiteAntiDoubleSubmitInstalled) return;
+    window.__suiteAntiDoubleSubmitInstalled = true;
+    document.addEventListener("submit", function (ev) {
+      const form = ev.target;
+      if (!form || form.tagName !== "FORM") return;
+      if (form.dataset.suiteSubmitting === "1") {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        return;
+      }
+      form.dataset.suiteSubmitting = "1";
+      const btns = Array.from(form.querySelectorAll('button[type="submit"], input[type="submit"]'));
+      btns.forEach((b) => {
+        if (!b.disabled) {
+          b.dataset.suitePrevDis = "0";
+          b.disabled = true;
+          b.style.opacity = "0.65";
+        }
+      });
+      setTimeout(() => {
+        delete form.dataset.suiteSubmitting;
+        btns.forEach((b) => {
+          if (b.dataset.suitePrevDis === "0") {
+            b.disabled = false;
+            b.style.opacity = "";
+            delete b.dataset.suitePrevDis;
+          }
+        });
+      }, 1800);
+    }, true);
+  })();
+
   window.SuiteContext.init();
   setInterval(() => window.SuiteContext.init(), 15000);
   setTimeout(() => window.SuiteUpdater.poll(), 2000);

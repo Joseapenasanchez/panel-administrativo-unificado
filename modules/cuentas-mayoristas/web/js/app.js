@@ -37,28 +37,44 @@ window.App = {
 
       let session = await window.Api.ensureSharedSession(false);
       if (!session) {
-        // Reintento forzando actualización desde la sesión unificada del sistema
         session = await window.Api.ensureSharedSession(true);
       }
-
-      // El usuario ya inició sesión con su Usuario y Clave al abrir el Sistema Unificado:
-      // jamás volver a pedir correo y contraseña.
-      const internalUser = window.SuiteContext?.user;
-      const effectiveSession = session || {
-        access_token: window.APP_CONFIG.SUPABASE_PUBLISHABLE_KEY,
-        refresh_token: "",
-        user: {
-          id: internalUser?.id || "unified-user",
-          email: internalUser?.nombre_completo || internalUser?.username || "Sistema Unificado",
-        },
-      };
 
       window.addEventListener("focus", () => {
         if (window.AppState.session) this.silentLiveRefresh();
       });
 
-      await this.onLoggedIn(effectiveSession);
+      if (!session || !session.access_token || window.Api.parseJwtExp(session.access_token) <= Math.floor(Date.now() / 1000) + 10) {
+        // Solo pedir clave UNA sola vez si la sesión venció y aún no se guardó el enlace automático multi-PC.
+        // Al ingresar aquí una vez, se guarda para todas las PCs y cajas y jamás vuelve a pedirla.
+        this.showAuthScreen();
+        const emailInp = document.getElementById("auth-email");
+        if (emailInp && !emailInp.value) {
+          emailInp.value = localStorage.getItem("cm_saved_email") || "tvmignani@gmail.com";
+        }
+        const errBox = document.getElementById("auth-error");
+        if (errBox) {
+          errBox.className = "text-xs rounded-xl p-3 bg-amber-50 text-amber-900 border border-amber-200";
+          errBox.textContent = "La sesión de Cuentas Corrientes expiró. Ingresá una sola vez la clave de tvmignani@gmail.com para reconectar todas las PCs y cajas automáticamente.";
+          errBox.classList.remove("hidden");
+        }
+        return;
+      }
+
+      await this.onLoggedIn(session);
     } catch (err) {
+      if (err && (err.code === "AUTH_SESSION_EXPIRED" || String(err.message || "").includes("row-level security"))) {
+        this.showAuthScreen();
+        const emailInp = document.getElementById("auth-email");
+        if (emailInp && !emailInp.value) emailInp.value = "tvmignani@gmail.com";
+        const errBox = document.getElementById("auth-error");
+        if (errBox) {
+          errBox.className = "text-xs rounded-xl p-3 bg-amber-50 text-amber-900 border border-amber-200";
+          errBox.textContent = "La sesión de Cuentas Corrientes venció. Ingresá la clave de tvmignani@gmail.com una sola vez para reconectar todas las PCs.";
+          errBox.classList.remove("hidden");
+        }
+        return;
+      }
       alert("Error inicializando Cuentas Corrientes: " + err.message);
     }
   },
