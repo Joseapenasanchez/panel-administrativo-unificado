@@ -1,7 +1,7 @@
 {
   "suiteName": "Sistema Gestión",
   "companyName": "Gestión Empresarial",
-  "version": "4.1.2",
+  "version": "4.1.3",
   "githubRepo": "Joseapenasanchez/panel-administrativo-unificado",
   "hubPort": 48760,
   "modules": [
@@ -60,7 +60,7 @@
       "name": "Salidas y Control Frigorífico",
       "shortName": "Control Frigo",
       "icon": "audit",
-      "subtitle": "Salidas a sucursales y clientes, control diario contra remitos y conciliación ARCA",
+      "subtitle": "Salidas a sucursales y clientes, control diario contra remitos, conciliación ARCA y resumen de faena",
       "accentColor": "#2563eb",
       "port": 48769,
       "type": "static-web",

@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Salidas de Frigorífico y Auditoría</title>
+  <title>Salidas de Frigorífico, Auditoría y Faena</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <script src="http://127.0.0.1:48760/shared-suite.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,17 +22,21 @@
 <body class="bg-slate-50 text-slate-900 min-h-screen antialiased overflow-x-hidden">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
     <!-- Header -->
-    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-200">
+    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-200">
       <div>
-        <h1 class="text-xl font-bold text-slate-900">Salidas de Frigorífico y Auditoría</h1>
-        <p class="text-xs text-slate-500 mt-0.5">Control de salidas de carne a sucursales y clientes, auditoría contra remitos y conciliación de kilos ARCA</p>
+        <h1 class="text-xl font-bold text-slate-900">Salidas de Frigorífico, Auditoría y Faena</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Control de salidas de carne a sucursales y clientes, auditoría contra remitos, conciliación ARCA y resumen de faena</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
+        <div class="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">
           <button id="tab-auditoria" onclick="switchTab('auditoria')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white">Auditoría Diaria</button>
           <button id="tab-salidas" onclick="switchTab('salidas')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Partes de Salida</button>
           <button id="tab-arca" onclick="switchTab('arca')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Auditoría ARCA</button>
+          <button id="tab-faena" onclick="switchTab('faena')" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Faena</button>
         </div>
+        <button data-edit-only="true" onclick="openRemitoPhotoModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white shadow-sm">
+          Cargar Remito ARCA (Foto)
+        </button>
         <button data-edit-only="true" onclick="openSalidaModal(null)" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
           + Cargar Salida del Día
         </button>
@@ -56,7 +61,7 @@
             <option value="label">Peso Etiqueta</option>
           </select>
         </div>
-        <div id="wrap-dest-filter">
+        <div id="wrap-dest-filter" class="hidden">
           <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Tipo Destino (Salidas)</label>
           <select id="f-dest-tipo" onchange="renderAll()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white">
             <option value="">Todos los destinos</option>
@@ -64,6 +69,18 @@
             <option value="cliente">Solo Clientes</option>
             <option value="sin_asignar">Sin asignar / Otros</option>
           </select>
+        </div>
+        <div id="wrap-especie-filter" class="hidden">
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Especie</label>
+          <div class="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5">
+            <button type="button" id="esp-pill-todas" onclick="setEspecieFilter('todas')" class="px-3 py-1 text-xs font-semibold rounded-md bg-slate-900 text-white">Todas</button>
+            <button type="button" id="esp-pill-bovino" onclick="setEspecieFilter('bovino')" class="px-3 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Bovino</button>
+            <button type="button" id="esp-pill-cerdo" onclick="setEspecieFilter('cerdo')" class="px-3 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900">Cerdo</button>
+          </div>
+        </div>
+        <div id="wrap-faena-search" class="hidden">
+          <label class="block text-[11px] font-semibold uppercase text-slate-500 mb-1">Buscar Usuario Faena</label>
+          <input type="text" id="f-faena-q" oninput="renderFaena()" placeholder="Nombre o razón social..." class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white w-48" />
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -127,10 +144,10 @@
         <table class="w-full text-xs sm:text-sm">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
             <tr>
-              <th class="px-4 py-3 text-left font-semibold">Parte N°</th>
+              <th class="px-4 py-3 text-left font-semibold">Parte / Remito</th>
               <th class="px-4 py-3 text-left font-semibold">Fecha</th>
               <th class="px-4 py-3 text-left font-semibold">Destino Asignado</th>
-              <th class="px-4 py-3 text-left font-semibold">Responsable / Cámara</th>
+              <th class="px-4 py-3 text-left font-semibold">Especie / Tropas</th>
               <th class="px-4 py-3 text-left font-semibold">Detalle de Cortes y Categorías</th>
               <th class="px-4 py-3 text-right font-semibold">Total Kg</th>
               <th class="px-4 py-3 text-right font-semibold">Total Unid.</th>
@@ -149,19 +166,22 @@
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Salidas a Sucursales</div>
           <div id="arca-kpi-suc" class="text-xl font-bold text-blue-700 mt-1 tabular-nums">0,00 kg</div>
+          <div id="arca-kpi-suc-sub" class="text-[11px] text-slate-500 mt-0.5">—</div>
         </div>
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Salidas a Clientes</div>
           <div id="arca-kpi-cli" class="text-xl font-bold text-indigo-700 mt-1 tabular-nums">0,00 kg</div>
+          <div id="arca-kpi-cli-sub" class="text-[11px] text-slate-500 mt-0.5">—</div>
         </div>
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-          <div class="text-[11px] font-semibold uppercase text-slate-500">Total Salidas (Todo)</div>
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Total Salidas</div>
           <div id="arca-kpi-tot-sal" class="text-xl font-bold text-slate-900 mt-1 tabular-nums">0,00 kg</div>
-          <div id="arca-kpi-otras" class="text-[11px] text-slate-500 mt-0.5">Otras / Sin asignar: 0 kg</div>
+          <div id="arca-kpi-otras" class="text-[11px] text-slate-500 mt-0.5">Bovino: 0 kg · Cerdo: 0 kg</div>
         </div>
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Total Kilos ARCA</div>
           <div id="arca-kpi-tot-arca" class="text-xl font-bold text-amber-700 mt-1 tabular-nums">0,00 kg</div>
+          <div id="arca-kpi-arca-sub" class="text-[11px] text-slate-500 mt-0.5">Bovino: 0 kg · Cerdo: 0 kg</div>
         </div>
         <div id="arca-kpi-card-dif" class="bg-white border-2 border-slate-200 rounded-xl p-4 shadow-sm">
           <div class="text-[11px] font-semibold uppercase text-slate-500">Diferencia (Salidas − ARCA)</div>
@@ -175,22 +195,32 @@
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h2 class="text-sm font-bold text-slate-900">Cargar Kilos Declarados en ARCA</h2>
-            <p class="text-[11px] text-slate-500">Ingresá los kilos informados en ARCA para contrastarlos contra la suma total de salidas a sucursales, clientes y despachos del período.</p>
+            <p class="text-[11px] text-slate-500">Especificá si corresponde a Bovino o Cerdo para contrastar contra las salidas del período, o cargá directamente la foto del Remito Electrónico Cárnico.</p>
           </div>
+          <button type="button" onclick="openRemitoPhotoModal()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white">
+            Subir Foto de Remito ARCA
+          </button>
           <input type="hidden" id="arca-edit-id" />
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs">
-          <div class="sm:col-span-3">
+          <div class="sm:col-span-2">
             <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
             <input type="date" id="arca-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
           </div>
-          <div class="sm:col-span-3">
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-600 mb-1">Especie *</label>
+            <select id="arca-especie" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="bovino">Bovino</option>
+              <option value="cerdo">Cerdo</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
             <label class="block font-semibold text-slate-600 mb-1">Kilos ARCA *</label>
             <input type="number" step="0.001" min="0" id="arca-kg" required placeholder="Ej: 1540.50" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold tabular-nums" />
           </div>
           <div class="sm:col-span-4">
-            <label class="block font-semibold text-slate-600 mb-1">Comprobante / Referencia / Notas</label>
-            <input type="text" id="arca-obs" placeholder="Ej: Remito Electrónico Cárnico / Tropa..." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
+            <label class="block font-semibold text-slate-600 mb-1">Remito / Tropa / Notas</label>
+            <input type="text" id="arca-obs" placeholder="Ej: Remito 39552620 · Tropa 7079..." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
           </div>
           <div class="sm:col-span-2 flex gap-1.5">
             <button type="submit" id="arca-btn-save" class="flex-1 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold">Guardar</button>
@@ -202,7 +232,7 @@
       <!-- Tabla de Conciliación Diaria ARCA -->
       <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700">Conciliación Diaria: Salidas Totales vs Kilos ARCA</h3>
+          <h3 id="arca-daily-title" class="text-xs font-bold uppercase tracking-wide text-slate-700">Conciliación Diaria: Salidas Totales vs Kilos ARCA</h3>
           <span class="text-[11px] text-slate-500">El total de salidas (Sucursales + Clientes + Otras) debe coincidir con los kilos declarados en ARCA</span>
         </div>
         <div class="overflow-x-auto">
@@ -235,13 +265,126 @@
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
               <tr>
                 <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Especie</th>
                 <th class="px-4 py-2.5 text-right font-semibold">Kilos ARCA</th>
-                <th class="px-4 py-2.5 text-left font-semibold">Referencia / Observaciones</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Remito / Tropas / Destino / Notas</th>
                 <th class="px-4 py-2.5 text-left font-semibold">Cargado por</th>
                 <th class="px-4 py-2.5 text-right font-semibold">Acciones</th>
               </tr>
             </thead>
             <tbody id="arca-entries-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vista 4: Faena -->
+    <section id="view-faena" class="hidden space-y-5">
+      <!-- KPIs Faena -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Total Cabezas Faenadas</div>
+          <div id="faena-kpi-cab" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
+          <div id="faena-kpi-cab-sub" class="text-[11px] text-slate-500 mt-0.5">Bovino: 0 · Cerdo: 0</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Total Kilos Faenados</div>
+          <div id="faena-kpi-kg" class="text-2xl font-bold text-blue-700 mt-1 tabular-nums">0,00 kg</div>
+          <div id="faena-kpi-kg-sub" class="text-[11px] text-slate-500 mt-0.5">Bovino: 0 kg · Cerdo: 0 kg</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Promedio Kg / Cabeza</div>
+          <div id="faena-kpi-prom" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">0,00 kg</div>
+          <div id="faena-kpi-prom-sub" class="text-[11px] text-slate-500 mt-0.5">Bovino: — · Cerdo: —</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-[11px] font-semibold uppercase text-slate-500">Usuarios con Faena</div>
+          <div id="faena-kpi-users" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
+          <div id="faena-kpi-regs" class="text-[11px] text-slate-500 mt-0.5">0 registro(s) en el período</div>
+        </div>
+      </div>
+
+      <!-- Formulario Carga Rápida de Faena -->
+      <form data-edit-only="true" onsubmit="saveFaenaEntry(event)" class="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Registrar Faena por Usuario</h2>
+            <p class="text-[11px] text-slate-500">Cargá las cabezas faenadas y kilos por usuario (matarife / abastecedor) diferenciando Bovino o Cerdo.</p>
+          </div>
+          <button type="button" onclick="openFaenaImportModal()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">
+            Importar desde Excel
+          </button>
+          <input type="hidden" id="faena-edit-id" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end text-xs">
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-600 mb-1">Fecha *</label>
+            <input type="date" id="faena-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block font-semibold text-slate-600 mb-1">Usuario / Razón Social *</label>
+            <input type="text" id="faena-usuario" list="faena-users-datalist" required placeholder="Ej: Celibrant S.A." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium" />
+            <datalist id="faena-users-datalist"></datalist>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-600 mb-1">Especie *</label>
+            <select id="faena-especie" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="bovino">Bovino</option>
+              <option value="cerdo">Cerdo</option>
+            </select>
+          </div>
+          <div class="sm:col-span-1">
+            <label class="block font-semibold text-slate-600 mb-1">Cabezas *</label>
+            <input type="number" step="1" min="1" id="faena-cabezas" required placeholder="0" class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white font-bold text-right tabular-nums" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-600 mb-1">Total Kgs *</label>
+            <input type="number" step="0.01" min="0" id="faena-kilos" required placeholder="Ej: 130903" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-right tabular-nums" />
+          </div>
+          <div class="sm:col-span-2 flex gap-1.5">
+            <button type="submit" id="faena-btn-save" class="flex-1 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold">Guardar</button>
+            <button type="button" id="faena-btn-cancel" onclick="resetFaenaForm()" class="hidden px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-600 font-semibold">✕</button>
+          </div>
+          <div class="sm:col-span-12">
+            <input type="text" id="faena-obs" placeholder="Tropa / N° de Romaneo / Observaciones (opcional)" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs" />
+          </div>
+        </div>
+      </form>
+
+      <!-- Tabla Principal: Resumen de Faena por Usuario -->
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <h3 id="faena-summary-title" class="text-xs font-bold uppercase tracking-wide text-slate-700">Resumen de Faena por Usuario</h3>
+          <span class="text-[11px] text-slate-500">Acumulado de cabezas faenadas y kilos totales por usuario en el período</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm">
+            <thead id="faena-summary-thead" class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase"></thead>
+            <tbody id="faena-summary-tbody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="faena-summary-tfoot" class="bg-slate-100 border-t-2 border-slate-300 font-bold text-xs sm:text-sm"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tabla Secundaria: Detalle de Registros de Faena -->
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-200 bg-slate-50">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700">Detalle de Registros de Faena del Período</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+              <tr>
+                <th class="px-4 py-2.5 text-left font-semibold">Fecha</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Usuario</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Especie</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Cabezas</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Kilos</th>
+                <th class="px-4 py-2.5 text-left font-semibold">Tropa / Notas</th>
+                <th class="px-4 py-2.5 text-right font-semibold">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="faena-entries-tbody" class="divide-y divide-slate-100"></tbody>
           </table>
         </div>
       </div>
@@ -261,7 +404,7 @@
       <div class="p-6 overflow-y-auto space-y-4 text-xs">
         <input type="hidden" id="s-id" />
 
-        <!-- Destino de la Salida (Sucursal / Cliente + Crear Cliente) -->
+        <!-- Destino de la Salida -->
         <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-bold uppercase tracking-wide text-blue-900">Destino de la Salida</span>
@@ -288,7 +431,6 @@
               </button>
             </div>
 
-            <!-- Mini formulario inline para crear cliente sin salir -->
             <div id="quick-client-box" class="hidden rounded-xl border border-slate-300 bg-white p-3.5 space-y-2.5 shadow-sm">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-slate-900">Alta Rápida de Cliente</span>
@@ -314,7 +456,7 @@
               </div>
               <div class="flex justify-end gap-2">
                 <button type="button" onclick="toggleQuickClientForm(false)" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-600">Cancelar</button>
-                <button type="button" id="qc-save-btn" onclick="createQuickClient()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Crear y Seleccionar</button>
+                <button type="button" id="qc-save-btn" onclick="createQuickClient('s-dest-cliente')" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Crear y Seleccionar</button>
               </div>
             </div>
           </div>
@@ -365,38 +507,302 @@
     </form>
   </div>
 
+  <!-- Modal Cargar Remito Electrónico Cárnico ARCA desde Foto / Captura -->
+  <div id="modal-remito-photo" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <form onsubmit="saveRemitoPhoto(event)" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Cargar Remito Electrónico Cárnico ARCA (desde Foto / Captura)</h3>
+          <p class="text-[11px] text-slate-500">Subí o pegá (Ctrl+V) la captura del remito ARCA para leer automáticamente el N° de remito, especie, cortes, unidades y kilos por tropa. Luego elegí Fecha y Destino.</p>
+        </div>
+        <button type="button" onclick="closeRemitoPhotoModal()" class="p-1 text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 text-xs">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Izquierda: Carga de Imagen -->
+          <div class="lg:col-span-5 space-y-3">
+            <div id="rem-dropzone" class="border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-xl p-4 text-center bg-slate-50 transition">
+              <div class="text-xs font-bold text-slate-700">Foto o captura de pantalla del Remito ARCA</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Arrastrá la imagen aquí, pegá con Ctrl+V o seleccionala</div>
+              <div class="mt-3 flex flex-wrap justify-center gap-2">
+                <label class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">
+                  Seleccionar Imagen
+                  <input type="file" id="rem-file-input" accept="image/*" class="hidden" onchange="onRemitoFileSelected(event)" />
+                </label>
+                <button type="button" id="rem-reanalyze-btn" onclick="analyzeRemitoImage()" class="hidden px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-semibold text-slate-700">
+                  Re-leer imagen
+                </button>
+              </div>
+            </div>
+
+            <div id="rem-preview-wrap" class="hidden space-y-2">
+              <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-900">
+                <img id="rem-preview-img" class="w-full max-h-56 object-contain mx-auto" alt="Vista previa Remito ARCA" />
+              </div>
+              <div id="rem-ocr-status" class="hidden rounded-lg px-3 py-2 text-[11px] font-medium"></div>
+            </div>
+          </div>
+
+          <!-- Derecha: Datos Manuales (Fecha, Destino) + Extraídos (Remito, Especie) -->
+          <div class="lg:col-span-7 space-y-3">
+            <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase text-blue-900">1. Fecha y Destino (Selección Manual)</span>
+                <div class="inline-flex rounded-lg border border-blue-200 bg-white p-0.5">
+                  <button type="button" id="rem-dest-btn-cliente" onclick="setRemDestTipo('cliente')" class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white">Cliente</button>
+                  <button type="button" id="rem-dest-btn-sucursal" onclick="setRemDestTipo('sucursal')" class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600">Sucursal</button>
+                  <button type="button" id="rem-dest-btn-ninguno" onclick="setRemDestTipo('')" class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600">Sin asignar</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div class="sm:col-span-4">
+                  <label class="block font-semibold text-slate-700 mb-1">Fecha *</label>
+                  <input type="date" id="rem-fecha" required class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold" />
+                </div>
+                <div id="rem-dest-cliente-wrap" class="sm:col-span-8">
+                  <label class="block font-semibold text-slate-700 mb-1">Cliente Destino *</label>
+                  <div class="flex gap-1.5">
+                    <select id="rem-dest-cliente" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium"></select>
+                    <button type="button" onclick="toggleRemQuickClient()" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold whitespace-nowrap">+ Nuevo</button>
+                  </div>
+                </div>
+                <div id="rem-dest-sucursal-wrap" class="hidden sm:col-span-8">
+                  <label class="block font-semibold text-slate-700 mb-1">Sucursal Destino *</label>
+                  <select id="rem-dest-sucursal" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-medium"></select>
+                </div>
+              </div>
+
+              <!-- Alta rápida de cliente dentro del modal de remito -->
+              <div id="rem-quick-client-box" class="hidden rounded-lg border border-slate-300 bg-white p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-slate-800">Nuevo Cliente Destino</span>
+                  <button type="button" onclick="toggleRemQuickClient(false)" class="text-slate-400 hover:text-slate-700">✕</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <input type="text" id="rqc-name" placeholder="Nombre / Razón social *" class="px-2.5 py-1.5 rounded border border-slate-300" />
+                  <input type="text" id="rqc-cuit" placeholder="CUIT (opcional)" class="px-2.5 py-1.5 rounded border border-slate-300" />
+                </div>
+                <div class="flex justify-end gap-1.5">
+                  <button type="button" onclick="toggleRemQuickClient(false)" class="px-2.5 py-1 rounded border border-slate-300 text-slate-600 font-semibold">Cancelar</button>
+                  <button type="button" id="rqc-save-btn" onclick="createRemQuickClient()" class="px-3 py-1 rounded bg-emerald-600 text-white font-semibold">Crear y Seleccionar</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+              <div class="text-[11px] font-bold uppercase text-slate-500">2. Datos del Remito ARCA (Extraídos / Editables)</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">N° de Remito *</label>
+                  <input type="text" id="rem-nro" required placeholder="Ej: 39552620" class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono font-bold" />
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Especie *</label>
+                  <select id="rem-especie" onchange="onRemEspecieChanged()" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold">
+                    <option value="bovino">Bovino (Vacuno)</option>
+                    <option value="cerdo">Cerdo (Porcino)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-600 mb-1">Observaciones</label>
+                  <input type="text" id="rem-obs" placeholder="Opcional" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabla de Renglones del Remito -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold uppercase text-slate-600">3. Detalle por Corte y Tropa (Editable antes de guardar)</span>
+            <button type="button" onclick="addRemitoRow()" class="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold">+ Agregar Renglón</button>
+          </div>
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+                <tr>
+                  <th class="px-3 py-2 text-left">Producto en Sistema (Corte)</th>
+                  <th class="px-3 py-2 text-left w-32">Nro. Tropa</th>
+                  <th class="px-3 py-2 text-right w-24">Unidades</th>
+                  <th class="px-3 py-2 text-right w-28">Kilos</th>
+                  <th class="px-2 py-2 w-10"></th>
+                </tr>
+              </thead>
+              <tbody id="rem-rows-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Resumen Automático por Corte y por Tropa -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div class="text-[10px] font-bold uppercase text-slate-500 mb-1.5">Resumen por Corte (Así queda en Salidas)</div>
+            <div id="rem-summary-cortes" class="flex flex-wrap gap-1.5 text-xs text-slate-700">—</div>
+          </div>
+          <div class="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+            <div class="text-[10px] font-bold uppercase text-amber-800 mb-1.5">Kilos por Tropa</div>
+            <div id="rem-summary-tropas" class="flex flex-wrap gap-1.5 text-xs text-amber-900">—</div>
+          </div>
+        </div>
+
+        <!-- Opciones de impacto -->
+        <div class="flex flex-wrap items-center gap-5 px-3 py-2.5 rounded-xl bg-slate-100 border border-slate-200">
+          <label class="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+            <input type="checkbox" id="rem-chk-salida" checked class="rounded border-slate-400" />
+            Guardar también como Parte de Salida del Frigorífico
+          </label>
+          <label class="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+            <input type="checkbox" id="rem-chk-arca" checked class="rounded border-slate-400" />
+            Guardar Kilos en Auditoría ARCA
+          </label>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <div id="rem-total-preview" class="text-xs font-bold text-slate-900 tabular-nums">Total: 0,00 kg · 0 unidades</div>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeRemitoPhotoModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+          <button type="submit" id="rem-btn-save" class="px-5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white">Confirmar y Guardar</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal Importar Excel de Faena -->
+  <div id="modal-faena-import" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Importar Resumen de Faena desde Excel</h3>
+          <p class="text-[11px] text-slate-500">Admite planillas con columnas: Usuario, Total Cabezas y Total Kgs.</p>
+        </div>
+        <button type="button" onclick="closeFaenaImportModal()" class="text-slate-400 hover:text-slate-700 text-lg leading-none">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha de Imputación *</label>
+            <input type="date" id="fi-fecha" class="w-full px-3 py-2 rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Especie *</label>
+            <select id="fi-especie" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold">
+              <option value="bovino">Bovino</option>
+              <option value="cerdo">Cerdo</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Archivo Excel / CSV *</label>
+            <input type="file" id="fi-file" accept=".xlsx,.xls,.csv" onchange="previewFaenaExcel(event)" class="w-full text-xs py-1.5" />
+          </div>
+        </div>
+        <div id="fi-preview" class="border border-slate-200 rounded-xl p-3 bg-slate-50 text-slate-500 text-center">
+          Seleccioná un archivo Excel para previsualizar los registros a importar.
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" onclick="closeFaenaImportModal()" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white">Cancelar</button>
+        <button type="button" id="fi-btn-confirm" onclick="confirmFaenaImport()" disabled class="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40">Importar Registros</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const sb = window.supabase.createClient(
       'https://poapdyxqowccorwlenkn.supabase.co',
       'sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA'
     );
-
+    const HUB_API = 'http://127.0.0.1:48760';
     const MEAT_CATEGORIES = ['Carnes', 'Achuras', 'Embutidos', 'Otros'];
 
     let currentTab = 'auditoria';
+    let especieFilter = 'todas'; // 'todas' | 'bovino' | 'cerdo'
     let products = [];
     let branches = [];
     let clients = [];
     let salidas = [];
     let salidasMeta = {};
     let arcaEntries = [];
+    let faenaEntries = [];
     let sales = [];
     let draftLines = [];
     let currentDestTipo = 'sucursal';
 
+    // Estado del modal de Remito ARCA (Foto)
+    let remDestTipo = 'cliente';
+    let remImageData = null; // { base64, mimeType }
+    let remRows = [];
+    let remIsAnalyzing = false;
+
+    // Estado importación Excel Faena
+    let faenaImportRows = [];
+
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     const fmtKg = (n) => Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' kg';
+    const fmtNum = (n, dec = 0) => Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
     const todayISO = () => {
       const d = new Date();
       return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     };
+
+    function normEspecie(v) {
+      const s = String(v || '').toLowerCase();
+      if (s.includes('cerd') || s.includes('porc')) return 'cerdo';
+      return 'bovino';
+    }
+
+    function especieLabel(v) {
+      return normEspecie(v) === 'cerdo' ? 'Cerdo' : 'Bovino';
+    }
+
+    function especieBadge(v) {
+      const e = normEspecie(v);
+      return e === 'cerdo'
+        ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Cerdo</span>'
+        : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">Bovino</span>';
+    }
+
+    function inferItemEspecie(it, salidaMeta) {
+      const p = products.find(x => x.id === it.product_id);
+      const cat = String(p ? p.category : '').toLowerCase();
+      const nm = String(it.product_name || (p ? p.name : '')).toLowerCase();
+      if (cat === 'cerdo' || /cerdo|porcin|bondiola|pechito|carr[eé]|lech[oó]n/.test(nm)) return 'cerdo';
+      if (cat === 'novillo' || /novillo|bovin|vacun|vaca|vaquill|terner|pierna|espalda|cuarto|media\s*res/.test(nm)) return 'bovino';
+      if (cat === 'achuras' || /achur|chinchul|mollej|ri[ñn]on|tripa|mondong|h[ií]gad|coraz|lengua/.test(nm)) return 'otros';
+      if (salidaMeta && salidaMeta.especie) return normEspecie(salidaMeta.especie);
+      return 'bovino';
+    }
+
+    function getSalidaKgBySpecies(s) {
+      const meta = salidasMeta[s.id] || {};
+      const items = s.frigo_salidas_items || [];
+      let bov = 0, cer = 0, otr = 0;
+      if (items.length) {
+        items.forEach(it => {
+          if (it.unit_type !== 'kg') return;
+          const kg = Number(it.kilos || 0);
+          const esp = inferItemEspecie(it, meta);
+          if (esp === 'cerdo') cer += kg;
+          else if (esp === 'bovino') bov += kg;
+          else otr += kg;
+        });
+      } else {
+        const kg = Number(s.total_kg || 0);
+        if (meta.especie && normEspecie(meta.especie) === 'cerdo') cer += kg;
+        else bov += kg;
+      }
+      return { bovino: bov, cerdo: cer, otros: otr, total: Number(s.total_kg || 0) };
+    }
 
     function inferCategory(rawCat, prodName) {
       const text = String(rawCat || '').toLowerCase();
       const name = String(prodName || '').toLowerCase();
       if (text.includes('achur') || /achur|chinchul|mollej|ri[ñn]on|tripa|mondong|h[ií]gad|coraz[oó]n|lengua|seso|choto/.test(name)) return 'Achuras';
       if (text.includes('embut') || /chori|morcill|salchich|longaniz|salam|butifarr|embut/.test(name)) return 'Embutidos';
-      if (text.includes('carne') || text.includes('novillo') || text.includes('cerdo') || text.includes('vacun') || text.includes('pollo') || /media res|asado|vac[ií]o|matambre|bife|cuadril|nalga|peceto|paleta|roast|bola de lomo|tapa|entra[ñn]a|pechito|bondiola|carr[eé]|costilla|picada|cuarto|mocho|aguja|falda|lomo|pata|muslo|pollo|cerdo|novillo|vaca|ternera/.test(name)) return 'Carnes';
+      if (text.includes('carne') || text.includes('novillo') || text.includes('cerdo') || text.includes('vacun') || text.includes('pollo') || /media|asado|vac[ií]o|matambre|bife|cuadril|nalga|peceto|paleta|roast|bola de lomo|tapa|entra[ñn]a|pechito|bondiola|carr[eé]|costilla|picada|cuarto|mocho|aguja|falda|lomo|pata|muslo|pollo|cerdo|novillo|vaca|ternera|pierna|espalda/.test(name)) return 'Carnes';
       return 'Otros';
     }
 
@@ -426,25 +832,41 @@
       document.getElementById('f-desde').value = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-${String(first.getDate()).padStart(2, '0')}`;
       document.getElementById('f-hasta').value = todayISO();
       document.getElementById('arca-fecha').value = todayISO();
+      document.getElementById('faena-fecha').value = todayISO();
     })();
+
+    function setEspecieFilter(val) {
+      especieFilter = val;
+      ['todas', 'bovino', 'cerdo'].forEach(k => {
+        const el = document.getElementById('esp-pill-' + k);
+        if (!el) return;
+        el.className = k === val
+          ? 'px-3 py-1 text-xs font-semibold rounded-md bg-slate-900 text-white'
+          : 'px-3 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
+      });
+      renderAll();
+    }
 
     function switchTab(t) {
       currentTab = t;
-      ['auditoria', 'salidas', 'arca'].forEach(k => {
+      ['auditoria', 'salidas', 'arca', 'faena'].forEach(k => {
         document.getElementById('view-' + k).classList.toggle('hidden', k !== t);
         document.getElementById('tab-' + k).className = k === t
           ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white'
           : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900';
       });
-      document.getElementById('kpis-general').classList.toggle('hidden', t === 'arca');
-      document.getElementById('kpis-cats').classList.toggle('hidden', t === 'arca');
+      const hideGeneral = (t === 'arca' || t === 'faena');
+      document.getElementById('kpis-general').classList.toggle('hidden', hideGeneral);
+      document.getElementById('kpis-cats').classList.toggle('hidden', hideGeneral);
       document.getElementById('wrap-peso-ref').classList.toggle('hidden', t !== 'auditoria');
       document.getElementById('wrap-dest-filter').classList.toggle('hidden', t !== 'salidas');
+      document.getElementById('wrap-especie-filter').classList.toggle('hidden', t !== 'arca' && t !== 'faena');
+      document.getElementById('wrap-faena-search').classList.toggle('hidden', t !== 'faena');
       renderAll();
     }
 
     async function loadAll() {
-      const [pR, bList, cliR, salR, venR, metaR, arcaR] = await Promise.all([
+      const [pR, bList, cliR, salR, venR, metaR, arcaR, faenaR] = await Promise.all([
         sb.from('products').select('id,name,category,unit_type,is_active').order('sort_order').order('name'),
         window.SuiteMaster
           ? window.SuiteMaster.getBranches(sb)
@@ -453,7 +875,8 @@
         sb.from('frigo_salidas_diarias').select('*, frigo_salidas_items(*)').eq('estado', 'activa').order('fecha', { ascending: false }).limit(800),
         sb.from('sales').select('id,sale_number,sale_date,total_label_weight_kg,total_scale_weight_kg,status,sale_items(product_id,product_name,unit_type,quantity,label_weight_kg,scale_weight_kg)').eq('status', 'active').order('sale_date', { ascending: false }).limit(1000),
         sb.from('sistema_config').select('valor').eq('clave', 'frigo_salidas_meta').maybeSingle(),
-        sb.from('sistema_config').select('valor').eq('clave', 'auditoria_arca_registros').maybeSingle()
+        sb.from('sistema_config').select('valor').eq('clave', 'auditoria_arca_registros').maybeSingle(),
+        sb.from('sistema_config').select('valor').eq('clave', 'frigo_faena_registros').maybeSingle()
       ]);
 
       products = pR.data || [];
@@ -472,22 +895,47 @@
         if (!Array.isArray(arcaEntries)) arcaEntries = [];
       } catch { arcaEntries = []; }
 
+      try {
+        faenaEntries = (faenaR.data && faenaR.data.valor) ? JSON.parse(faenaR.data.valor) : [];
+        if (!Array.isArray(faenaEntries)) faenaEntries = [];
+      } catch { faenaEntries = []; }
+
       populateDestinoSelects();
+      populateFaenaUsersDatalist();
       renderAll();
     }
 
     function populateDestinoSelects() {
-      const sSel = document.getElementById('s-dest-sucursal');
-      const prevS = sSel.value;
-      sSel.innerHTML = '<option value="">Seleccionar sucursal...</option>' +
-        branches.map(b => `<option value="${esc(b.id)}" data-name="${esc(b.nombre)}">${esc(b.nombre)}</option>`).join('');
-      if (prevS) sSel.value = prevS;
+      const fillBranch = (selId) => {
+        const sSel = document.getElementById(selId);
+        if (!sSel) return;
+        const prev = sSel.value;
+        sSel.innerHTML = '<option value="">Seleccionar sucursal...</option>' +
+          branches.map(b => `<option value="${esc(b.id)}" data-name="${esc(b.nombre)}">${esc(b.nombre)}</option>`).join('');
+        if (prev) sSel.value = prev;
+      };
+      const fillClient = (selId) => {
+        const cSel = document.getElementById(selId);
+        if (!cSel) return;
+        const prev = cSel.value;
+        cSel.innerHTML = '<option value="">Seleccionar cliente...</option>' +
+          clients.map(c => `<option value="${esc(c.id)}" data-name="${esc(c.name)}">${esc(c.name)}${c.cuit ? ' (' + esc(c.cuit) + ')' : ''}</option>`).join('');
+        if (prev) cSel.value = prev;
+      };
+      fillBranch('s-dest-sucursal');
+      fillBranch('rem-dest-sucursal');
+      fillClient('s-dest-cliente');
+      fillClient('rem-dest-cliente');
+    }
 
-      const cSel = document.getElementById('s-dest-cliente');
-      const prevC = cSel.value;
-      cSel.innerHTML = '<option value="">Seleccionar cliente...</option>' +
-        clients.map(c => `<option value="${esc(c.id)}" data-name="${esc(c.name)}">${esc(c.name)}${c.cuit ? ' (' + esc(c.cuit) + ')' : ''}</option>`).join('');
-      if (prevC) cSel.value = prevC;
+    function populateFaenaUsersDatalist() {
+      const dl = document.getElementById('faena-users-datalist');
+      if (!dl) return;
+      const set = new Set();
+      faenaEntries.forEach(f => { if (f.usuario_faena) set.add(String(f.usuario_faena).trim()); });
+      clients.forEach(c => { if (c.name) set.add(String(c.name).trim()); });
+      const sorted = Array.from(set).sort((a, b) => a.localeCompare(b));
+      dl.innerHTML = sorted.map(u => `<option value="${esc(u)}"></option>`).join('');
     }
 
     function computeDailyAudit() {
@@ -554,24 +1002,38 @@
     function computeArcaModel() {
       const desde = document.getElementById('f-desde').value;
       const hasta = document.getElementById('f-hasta').value;
+      const esp = especieFilter;
       const byDate = {};
       const ensure = (f) => {
         if (!byDate[f]) byDate[f] = { fecha: f, sucKg: 0, cliKg: 0, otrKg: 0, totSalKg: 0, arcaKg: 0 };
         return byDate[f];
       };
 
+      let salBov = 0, salCer = 0;
       salidas.forEach(s => {
         if ((desde && s.fecha < desde) || (hasta && s.fecha > hasta)) return;
+        const split = getSalidaKgBySpecies(s);
+        salBov += split.bovino;
+        salCer += split.cerdo;
+        const kg = esp === 'bovino' ? split.bovino : (esp === 'cerdo' ? split.cerdo : split.total);
+        if (kg <= 0 && esp !== 'todas') return;
         const d = ensure(s.fecha);
         const dest = getSalidaDestino(s);
-        const kg = Number(s.total_kg || 0);
         if (dest.tipo === 'sucursal') d.sucKg += kg;
         else if (dest.tipo === 'cliente') d.cliKg += kg;
         else d.otrKg += kg;
         d.totSalKg += kg;
       });
 
-      const periodArca = arcaEntries.filter(e => (!desde || e.fecha >= desde) && (!hasta || e.fecha <= hasta));
+      const periodArcaAll = arcaEntries.filter(e => (!desde || e.fecha >= desde) && (!hasta || e.fecha <= hasta));
+      let arcaBov = 0, arcaCer = 0;
+      periodArcaAll.forEach(e => {
+        const ee = normEspecie(e.especie);
+        if (ee === 'cerdo') arcaCer += Number(e.kg_arca || 0);
+        else arcaBov += Number(e.kg_arca || 0);
+      });
+
+      const periodArca = periodArcaAll.filter(e => esp === 'todas' || normEspecie(e.especie) === esp);
       periodArca.forEach(e => {
         const d = ensure(e.fecha);
         d.arcaKg += Number(e.kg_arca || 0);
@@ -590,7 +1052,7 @@
       const totArca = rows.reduce((a, r) => a + r.arcaKg, 0);
       const totDif = Number((totSal - totArca).toFixed(3));
 
-      return { rows, periodArca, totSuc, totCli, totOtr, totSal, totArca, totDif, ok: Math.abs(totDif) <= 0.05 };
+      return { rows, periodArca, totSuc, totCli, totOtr, totSal, totArca, totDif, salBov, salCer, arcaBov, arcaCer, ok: Math.abs(totDif) <= 0.05 };
     }
 
     function renderAll() {
@@ -601,7 +1063,6 @@
       const days = computeDailyAudit();
       window._auditDays = days;
 
-      // Totales por destino y categoría en período
       const periodSalidas = salidas.filter(s => (!desde || s.fecha >= desde) && (!hasta || s.fecha <= hasta));
       let sucKg = 0, cliKg = 0;
       const catKg = { Carnes: 0, Achuras: 0, Embutidos: 0, Otros: 0 };
@@ -709,21 +1170,40 @@
       } else {
         stb.innerHTML = filtSal.map(s => {
           const dest = getSalidaDestino(s);
+          const meta = salidasMeta[s.id] || {};
+          const split = getSalidaKgBySpecies(s);
           const destBadge = dest.tipo === 'sucursal'
             ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">Sucursal: ${esc(dest.nombre)}</span>`
             : dest.tipo === 'cliente'
             ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Cliente: ${esc(dest.nombre)}</span>`
             : `<span class="text-xs text-slate-400">Sin asignar</span>`;
+
+          const espBadges = [];
+          if (split.bovino > 0) espBadges.push(especieBadge('bovino'));
+          if (split.cerdo > 0) espBadges.push(especieBadge('cerdo'));
+          if (!espBadges.length && meta.especie) espBadges.push(especieBadge(meta.especie));
+
+          const tropasHtml = Array.isArray(meta.tropas) && meta.tropas.length
+            ? `<div class="mt-1 flex flex-wrap gap-1">${meta.tropas.map(t => `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-semibold">T.${esc(t.tropa)}: ${fmtNum(t.kilos, 0)} kg</span>`).join('')}</div>`
+            : (s.responsable ? `<div class="text-[11px] text-slate-500 mt-0.5">${esc(s.responsable)}</div>` : '');
+
           const itemsDesc = (s.frigo_salidas_items || []).map((i, idx) => {
             const cat = getItemCategory(i, s.id, idx);
             return `${i.cantidad}× ${esc(i.product_name)}${i.unit_type === 'kg' ? ' (' + Number(i.kilos).toFixed(2) + ' kg)' : ''} <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${esc(cat)}</span>`;
           }).join(', ');
+
           return `
             <tr class="hover:bg-slate-50">
-              <td class="px-4 py-3 font-mono font-bold">#${s.numero_parte}</td>
+              <td class="px-4 py-3 whitespace-nowrap">
+                <div class="font-mono font-bold">#${s.numero_parte}</div>
+                ${meta.remito_nro ? `<div class="text-[10px] font-mono font-semibold text-amber-800">Rem. ${esc(meta.remito_nro)}</div>` : ''}
+              </td>
               <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${esc(s.fecha)}</td>
               <td class="px-4 py-3 whitespace-nowrap">${destBadge}</td>
-              <td class="px-4 py-3 text-slate-700 text-xs">${esc(s.responsable || '-')}${s.camara_origen ? ' · ' + esc(s.camara_origen) : ''}</td>
+              <td class="px-4 py-3 text-xs">
+                <div class="flex flex-wrap gap-1">${espBadges.join('')}</div>
+                ${tropasHtml}
+              </td>
               <td class="px-4 py-3 text-xs text-slate-600">${itemsDesc}</td>
               <td class="px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap">${fmtKg(s.total_kg)}</td>
               <td class="px-4 py-3 text-right tabular-nums">${Number(s.total_unidades || 0)}</td>
@@ -735,19 +1215,30 @@
         }).join('');
       }
 
-      // Vista 3: Auditoría ARCA
       renderArca();
+      renderFaena();
     }
 
+    // ==================== AUDITORÍA ARCA ====================
     function renderArca() {
       const m = computeArcaModel();
       window._arcaModel = m;
 
+      const espTxt = especieFilter === 'bovino' ? 'Solo Bovino' : (especieFilter === 'cerdo' ? 'Solo Cerdo' : 'Bovino + Cerdo');
+      document.getElementById('arca-daily-title').textContent = `Conciliación Diaria (${espTxt}): Salidas vs Kilos ARCA`;
+
       document.getElementById('arca-kpi-suc').textContent = fmtKg(m.totSuc);
+      document.getElementById('arca-kpi-suc-sub').textContent = espTxt;
       document.getElementById('arca-kpi-cli').textContent = fmtKg(m.totCli);
+      document.getElementById('arca-kpi-cli-sub').textContent = espTxt;
       document.getElementById('arca-kpi-tot-sal').textContent = fmtKg(m.totSal);
-      document.getElementById('arca-kpi-otras').textContent = `Otras / Sin asignar: ${fmtKg(m.totOtr)}`;
+      document.getElementById('arca-kpi-otras').textContent = especieFilter === 'todas'
+        ? `Bovino: ${fmtKg(m.salBov)} · Cerdo: ${fmtKg(m.salCer)}`
+        : `Otras / Sin asignar: ${fmtKg(m.totOtr)}`;
       document.getElementById('arca-kpi-tot-arca').textContent = fmtKg(m.totArca);
+      document.getElementById('arca-kpi-arca-sub').textContent = especieFilter === 'todas'
+        ? `Bovino: ${fmtKg(m.arcaBov)} · Cerdo: ${fmtKg(m.arcaCer)}`
+        : `${m.periodArca.length} registro(s) ${espTxt}`;
 
       const difEl = document.getElementById('arca-kpi-dif');
       const estEl = document.getElementById('arca-kpi-estado');
@@ -768,7 +1259,7 @@
       const tb = document.getElementById('arca-daily-tbody');
       const tf = document.getElementById('arca-daily-tfoot');
       if (!m.rows.length) {
-        tb.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay salidas ni kilos ARCA cargados en el período seleccionado.</td></tr>';
+        tb.innerHTML = '<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400">No hay salidas ni kilos ARCA cargados para este filtro.</td></tr>';
         tf.innerHTML = '';
       } else {
         tb.innerHTML = m.rows.map(r => `
@@ -788,7 +1279,7 @@
           </tr>`).join('');
         tf.innerHTML = `
           <tr>
-            <td class="px-4 py-3 text-slate-900">TOTAL PERÍODO</td>
+            <td class="px-4 py-3 text-slate-900">TOTAL PERÍODO (${esc(espTxt.toUpperCase())})</td>
             <td class="px-4 py-3 text-right tabular-nums text-blue-800">${fmtKg(m.totSuc)}</td>
             <td class="px-4 py-3 text-right tabular-nums text-indigo-800">${fmtKg(m.totCli)}</td>
             <td class="px-4 py-3 text-right tabular-nums text-slate-600">${fmtKg(m.totOtr)}</td>
@@ -806,19 +1297,30 @@
       const etb = document.getElementById('arca-entries-tbody');
       const sortedEntries = [...m.periodArca].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
       if (!sortedEntries.length) {
-        etb.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Aún no cargaste registros ARCA en este período.</td></tr>';
+        etb.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Aún no cargaste registros ARCA con este filtro.</td></tr>';
       } else {
-        etb.innerHTML = sortedEntries.map(e => `
-          <tr class="hover:bg-slate-50">
-            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${esc(e.fecha)}</td>
-            <td class="px-4 py-2.5 text-right font-bold text-amber-700 tabular-nums whitespace-nowrap">${fmtKg(e.kg_arca)}</td>
-            <td class="px-4 py-2.5 text-slate-600">${esc(e.observaciones || '—')}</td>
-            <td class="px-4 py-2.5 text-slate-500">${esc(e.usuario || 'Operador')}</td>
-            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
-              <button data-edit-only="true" onclick="editArcaEntry('${esc(e.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
-              <button data-edit-only="true" onclick="deleteArcaEntry('${esc(e.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Eliminar</button>
-            </td>
-          </tr>`).join('');
+        etb.innerHTML = sortedEntries.map(e => {
+          const tropasPills = Array.isArray(e.tropas) && e.tropas.length
+            ? `<div class="mt-1 flex flex-wrap gap-1">${e.tropas.map(t => `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-semibold">Tropa ${esc(t.tropa)}: ${fmtNum(t.kilos, 0)} kg${t.unidades ? ' (' + t.unidades + ' u)' : ''}</span>`).join('')}</div>`
+            : '';
+          const metaLine = [
+            e.remito_nro ? `<span class="font-mono font-bold text-slate-900">Remito ${esc(e.remito_nro)}</span>` : '',
+            e.destino_nombre ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 font-semibold">${esc(e.destino_nombre)}</span>` : '',
+            e.observaciones ? `<span>${esc(e.observaciones)}</span>` : ''
+          ].filter(Boolean).join(' · ');
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${esc(e.fecha)}</td>
+              <td class="px-4 py-2.5 whitespace-nowrap">${especieBadge(e.especie)}</td>
+              <td class="px-4 py-2.5 text-right font-bold text-amber-700 tabular-nums whitespace-nowrap">${fmtKg(e.kg_arca)}</td>
+              <td class="px-4 py-2.5 text-slate-600">${metaLine || '—'}${tropasPills}</td>
+              <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${esc(e.usuario || 'Operador')}</td>
+              <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                <button data-edit-only="true" onclick="editArcaEntry('${esc(e.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+                <button data-edit-only="true" onclick="deleteArcaEntry('${esc(e.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Eliminar</button>
+              </td>
+            </tr>`;
+        }).join('');
       }
     }
 
@@ -835,6 +1337,7 @@
       e.preventDefault();
       const editId = document.getElementById('arca-edit-id').value;
       const fecha = document.getElementById('arca-fecha').value;
+      const especie = normEspecie(document.getElementById('arca-especie').value);
       const kg = Number(document.getElementById('arca-kg').value || 0);
       const obs = document.getElementById('arca-obs').value.trim();
       if (!fecha || kg < 0) return;
@@ -843,12 +1346,13 @@
       if (editId) {
         const idx = arcaEntries.findIndex(x => x.id === editId);
         if (idx >= 0) {
-          arcaEntries[idx] = { ...arcaEntries[idx], fecha, kg_arca: Number(kg.toFixed(3)), observaciones: obs, updated_at: new Date().toISOString() };
+          arcaEntries[idx] = { ...arcaEntries[idx], fecha, especie, kg_arca: Number(kg.toFixed(3)), observaciones: obs, updated_at: new Date().toISOString() };
         }
       } else {
         arcaEntries.unshift({
           id: 'arca_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
           fecha,
+          especie,
           kg_arca: Number(kg.toFixed(3)),
           observaciones: obs,
           usuario: user,
@@ -858,7 +1362,7 @@
       try {
         await persistArcaEntries();
         if (window.SuiteAudit) {
-          window.SuiteAudit.log('Control Frigorífico', editId ? 'EDICIÓN' : 'ALTA', `Auditoría ARCA ${fecha}`, `Kilos ARCA: ${kg.toFixed(3)} kg${obs ? ' · ' + obs : ''}`);
+          window.SuiteAudit.log('Control Frigorífico', editId ? 'EDICIÓN' : 'ALTA', `Auditoría ARCA ${fecha} (${especieLabel(especie)})`, `Kilos ARCA: ${kg.toFixed(3)} kg${obs ? ' · ' + obs : ''}`);
         }
         resetArcaForm();
         renderArca();
@@ -872,6 +1376,7 @@
       if (!e) return;
       document.getElementById('arca-edit-id').value = e.id;
       document.getElementById('arca-fecha').value = e.fecha;
+      document.getElementById('arca-especie').value = normEspecie(e.especie);
       document.getElementById('arca-kg').value = e.kg_arca;
       document.getElementById('arca-obs').value = e.observaciones || '';
       document.getElementById('arca-btn-save').textContent = 'Actualizar';
@@ -882,6 +1387,7 @@
     function resetArcaForm() {
       document.getElementById('arca-edit-id').value = '';
       document.getElementById('arca-fecha').value = todayISO();
+      document.getElementById('arca-especie').value = 'bovino';
       document.getElementById('arca-kg').value = '';
       document.getElementById('arca-obs').value = '';
       document.getElementById('arca-btn-save').textContent = 'Guardar';
@@ -895,11 +1401,928 @@
       try {
         await persistArcaEntries();
         if (window.SuiteAudit && entry) {
-          window.SuiteAudit.log('Control Frigorífico', 'ANULACIÓN', `Auditoría ARCA ${entry.fecha}`, `Eliminado registro de ${entry.kg_arca} kg`);
+          window.SuiteAudit.log('Control Frigorífico', 'ANULACIÓN', `Auditoría ARCA ${entry.fecha}`, `Eliminado registro de ${entry.kg_arca} kg (${especieLabel(entry.especie)})`);
         }
         renderArca();
       } catch (err) {
         alert('Error al eliminar: ' + (err.message || err));
+      }
+    }
+
+    // ==================== CARGA DE REMITO ARCA DESDE FOTO / CAPTURA ====================
+    function findSystemProductForCut(rawText, especie) {
+      const t = String(rawText || '').toLowerCase();
+      const isPorcino = especie === 'cerdo' || /porcin|cerdo/.test(t);
+      if (isPorcino) {
+        const pCerdo = products.find(p => /media.*cerdo|cerdo/i.test(p.name) || p.category === 'cerdo');
+        if (pCerdo) return pCerdo;
+      }
+      if (/cuarto\s*delanter|espalda|paleta/.test(t)) {
+        const pEsp = products.find(p => /espalda|delanter/i.test(p.name));
+        if (pEsp) return pEsp;
+      }
+      if (/cuarto\s*traser|pierna/.test(t)) {
+        const pPie = products.find(p => /pierna|traser/i.test(p.name));
+        if (pPie) return pPie;
+      }
+      if (/achur/.test(t)) {
+        const pAch = products.find(p => /achur/i.test(p.name) && p.unit_type === 'kg');
+        if (pAch) return pAch;
+      }
+      const pMed = products.find(p => /media.*novillo|media.*res/i.test(p.name));
+      return pMed || products[0] || { id: '', name: 'Media de novillo', unit_type: 'kg', category: 'novillo' };
+    }
+
+    function estimateUnitsFromCut(prodName, kg) {
+      const n = String(prodName || '').toLowerCase();
+      const k = Number(kg || 0);
+      if (k <= 0) return 1;
+      if (/cerdo|porcin/.test(n)) return Math.max(1, Math.round(k / 45));
+      if (/pierna|traser/.test(n)) return Math.max(1, Math.round(k / 45));
+      if (/espalda|delanter/.test(n)) return Math.max(1, Math.round(k / 65));
+      return Math.max(1, Math.round(k / 115));
+    }
+
+    function compressRemitoImage(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Formato de imagen no válido.'));
+          img.onload = () => {
+            const maxW = 1600;
+            let w = img.width, h = img.height;
+            if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.90);
+            resolve({ base64: dataUrl, mimeType: 'image/jpeg' });
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function openRemitoPhotoModal() {
+      populateDestinoSelects();
+      remImageData = null;
+      remIsAnalyzing = false;
+      document.getElementById('rem-fecha').value = todayISO();
+      document.getElementById('rem-nro').value = '';
+      document.getElementById('rem-especie').value = 'bovino';
+      document.getElementById('rem-obs').value = '';
+      document.getElementById('rem-file-input').value = '';
+      document.getElementById('rem-preview-wrap').classList.add('hidden');
+      document.getElementById('rem-reanalyze-btn').classList.add('hidden');
+      document.getElementById('rem-ocr-status').classList.add('hidden');
+      document.getElementById('rem-chk-salida').checked = true;
+      document.getElementById('rem-chk-arca').checked = true;
+      setRemDestTipo('cliente');
+      toggleRemQuickClient(false);
+
+      const p0 = findSystemProductForCut('media res', 'bovino');
+      remRows = [{ product_id: p0.id, product_name: p0.name, tropa: '', unidades: 1, kilos: 0 }];
+      renderRemitoRows();
+      document.getElementById('modal-remito-photo').classList.remove('hidden');
+    }
+
+    function closeRemitoPhotoModal() {
+      document.getElementById('modal-remito-photo').classList.add('hidden');
+    }
+
+    function setRemDestTipo(tipo) {
+      remDestTipo = tipo;
+      ['cliente', 'sucursal', ''].forEach(k => {
+        const id = k === '' ? 'rem-dest-btn-ninguno' : ('rem-dest-btn-' + k);
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.className = k === tipo
+          ? 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white'
+          : 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900';
+      });
+      document.getElementById('rem-dest-cliente-wrap').classList.toggle('hidden', tipo !== 'cliente');
+      document.getElementById('rem-dest-sucursal-wrap').classList.toggle('hidden', tipo !== 'sucursal');
+      if (tipo !== 'cliente') toggleRemQuickClient(false);
+    }
+
+    function toggleRemQuickClient(force) {
+      const box = document.getElementById('rem-quick-client-box');
+      const show = typeof force === 'boolean' ? force : box.classList.contains('hidden');
+      box.classList.toggle('hidden', !show);
+      if (show) {
+        document.getElementById('rqc-name').value = '';
+        document.getElementById('rqc-cuit').value = '';
+        document.getElementById('rqc-name').focus();
+      }
+    }
+
+    async function createRemQuickClient() {
+      const name = document.getElementById('rqc-name').value.trim();
+      if (!name) { alert('Ingresá el nombre del cliente.'); return; }
+      const btn = document.getElementById('rqc-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      try {
+        const { data, error } = await sb.from('clients').insert({
+          name,
+          cuit: document.getElementById('rqc-cuit').value.trim() || null,
+          is_active: true
+        }).select().single();
+        if (error || !data) throw error || new Error('No se pudo crear el cliente.');
+        clients.push(data);
+        clients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        populateDestinoSelects();
+        document.getElementById('rem-dest-cliente').value = data.id;
+        toggleRemQuickClient(false);
+      } catch (err) {
+        alert('Error creando cliente: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crear y Seleccionar';
+      }
+    }
+
+    async function handleRemitoImageFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      try {
+        remImageData = await compressRemitoImage(file);
+        document.getElementById('rem-preview-img').src = remImageData.base64;
+        document.getElementById('rem-preview-wrap').classList.remove('hidden');
+        document.getElementById('rem-reanalyze-btn').classList.remove('hidden');
+        await analyzeRemitoImage();
+      } catch (err) {
+        alert('Error cargando imagen: ' + err.message);
+      }
+    }
+
+    function onRemitoFileSelected(e) {
+      const f = e.target.files?.[0];
+      if (f) handleRemitoImageFile(f);
+    }
+
+    // Permitir arrastrar/soltar y pegar con Ctrl+V cuando el modal de remito está abierto
+    (function bindRemitoDropAndPaste() {
+      document.addEventListener('paste', (e) => {
+        const modal = document.getElementById('modal-remito-photo');
+        if (!modal || modal.classList.contains('hidden')) return;
+        const items = e.clipboardData?.items || [];
+        for (const it of items) {
+          if (it.type && it.type.startsWith('image/')) {
+            const file = it.getAsFile();
+            if (file) { handleRemitoImageFile(file); e.preventDefault(); break; }
+          }
+        }
+      });
+      const dz = document.getElementById('rem-dropzone');
+      if (dz) {
+        dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('border-blue-500', 'bg-blue-50/40'); });
+        dz.addEventListener('dragleave', () => { dz.classList.remove('border-blue-500', 'bg-blue-50/40'); });
+        dz.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dz.classList.remove('border-blue-500', 'bg-blue-50/40');
+          const f = e.dataTransfer?.files?.[0];
+          if (f) handleRemitoImageFile(f);
+        });
+      }
+    })();
+
+    function setRemOcrStatus(text, type) {
+      const el = document.getElementById('rem-ocr-status');
+      el.classList.remove('hidden');
+      const cls = type === 'ok'
+        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+        : type === 'error'
+        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+        : 'bg-blue-50 text-blue-800 border border-blue-200';
+      el.className = 'rounded-lg px-3 py-2 text-[11px] font-medium ' + cls;
+      el.textContent = text;
+    }
+
+    function extractUnitsFromOcrText(ocrText, tropa, kilos) {
+      if (!ocrText) return null;
+      const lines = String(ocrText).split(/\r?\n/);
+      const kgInt = Math.round(Number(kilos || 0));
+      const tr = String(tropa || '').trim();
+      for (const line of lines) {
+        const clean = line.replace(/[|,]/g, ' ');
+        if (tr && clean.includes(tr)) {
+          const rx = new RegExp(tr + '\\D+' + kgInt + '(?:[.,]\\d+)?\\s+(\\d{1,3})\\b');
+          const m = clean.match(rx);
+          if (m && Number(m[1]) > 0 && Number(m[1]) <= 200) return Number(m[1]);
+        }
+      }
+      if (kgInt > 0) {
+        for (const line of lines) {
+          const rx2 = new RegExp('\\b(\\d{3,6})\\s+' + kgInt + '(?:[.,]\\d+)?\\s+(\\d{1,3})\\b');
+          const m2 = line.match(rx2);
+          if (m2 && (!tr || m2[1] === tr) && Number(m2[2]) > 0 && Number(m2[2]) <= 200) return Number(m2[2]);
+        }
+      }
+      return null;
+    }
+
+    async function analyzeRemitoImage() {
+      if (!remImageData || remIsAnalyzing) return;
+      remIsAnalyzing = true;
+      setRemOcrStatus('Leyendo N° de remito, especie, cortes, unidades y kilos por tropa...', 'info');
+
+      try {
+        // 1. Ejecutar lectura de comprobante vía Hub local + OCR local en paralelo para capturar unidades exactas
+        const hubPromise = fetch(`${HUB_API}/api/suite/ocr-remito`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: remImageData.base64, mimeType: remImageData.mimeType })
+        }).then(r => r.json()).catch(err => ({ ok: false, error: err.message }));
+
+        const tessPromise = (window.Tesseract && typeof window.Tesseract.recognize === 'function')
+          ? window.Tesseract.recognize(remImageData.base64, 'spa').then(r => r?.data?.text || '').catch(() => '')
+          : Promise.resolve('');
+
+        const [aiRes, ocrText] = await Promise.all([hubPromise, tessPromise]);
+
+        if (!aiRes || !aiRes.ok) {
+          // Intentar fallback puro desde Tesseract si el servicio nube no estuvo disponible
+          const parsedFallback = parseRemitoFromRawOcr(ocrText);
+          if (parsedFallback && parsedFallback.rows.length > 0) {
+            if (parsedFallback.remitoNro) document.getElementById('rem-nro').value = parsedFallback.remitoNro;
+            document.getElementById('rem-especie').value = parsedFallback.especie;
+            remRows = parsedFallback.rows;
+            renderRemitoRows();
+            setRemOcrStatus(`Leído con OCR local (${remRows.length} ítems). Revisá los valores antes de confirmar.`, 'ok');
+            return;
+          }
+          setRemOcrStatus((aiRes && aiRes.error) ? aiRes.error : 'No se pudo leer automáticamente la imagen. Podés completar los renglones manualmente.', 'error');
+          return;
+        }
+
+        // Número de remito
+        let remNro = aiRes.numero_comprobante ? String(aiRes.numero_comprobante).trim() : '';
+        if (!remNro && ocrText) {
+          const m = ocrText.match(/remito\s*n[r°o.]*\s*:?\s*(\d{4,})/i);
+          if (m) remNro = m[1];
+        }
+        if (remNro) document.getElementById('rem-nro').value = remNro;
+
+        // Especie (Bovino / Cerdo)
+        const allText = [
+          aiRes.observaciones || '',
+          ...(Array.isArray(aiRes.items) ? aiRes.items.map(i => i.producto || '') : []),
+          ocrText || ''
+        ].join(' ').toLowerCase();
+        const detectedEspecie = /porcin|cerdo/.test(allText) ? 'cerdo' : 'bovino';
+        document.getElementById('rem-especie').value = detectedEspecie;
+
+        // Ítems del remito
+        const items = Array.isArray(aiRes.items) ? aiRes.items : [];
+        if (items.length > 0) {
+          remRows = items.map(it => {
+            const rawProd = String(it.producto || '');
+            const trMatch = rawProd.match(/tropa\s*[:#n°.]*\s*(\d+)/i);
+            const tropa = trMatch ? trMatch[1] : '';
+            const kg = Number(it.cantidad || it.subtotal || 0);
+            const sysProd = findSystemProductForCut(rawProd, detectedEspecie);
+            const exactUnits = extractUnitsFromOcrText(ocrText, tropa, kg);
+            const unidades = exactUnits != null ? exactUnits : estimateUnitsFromCut(sysProd.name, kg);
+            return {
+              product_id: sysProd.id,
+              product_name: sysProd.name,
+              tropa,
+              unidades,
+              kilos: Number(kg.toFixed(3))
+            };
+          });
+          renderRemitoRows();
+          setRemOcrStatus(`Remito ${remNro || ''} leído (${especieLabel(detectedEspecie)} · ${remRows.length} renglones). Seleccioná Fecha y Destino y verificá las cantidades.`, 'ok');
+        } else {
+          setRemOcrStatus('No se detectaron renglones en la imagen. Completalos manualmente abajo.', 'error');
+        }
+      } catch (err) {
+        setRemOcrStatus('Error al procesar imagen: ' + (err.message || err), 'error');
+      } finally {
+        remIsAnalyzing = false;
+      }
+    }
+
+    function parseRemitoFromRawOcr(ocrText) {
+      if (!ocrText) return null;
+      const mRem = ocrText.match(/remito\s*n[r°o.]*\s*:?\s*(\d{4,})/i);
+      const especie = /porcin|cerdo/i.test(ocrText) ? 'cerdo' : 'bovino';
+      const rows = [];
+      for (const line of ocrText.split(/\r?\n/)) {
+        const m = line.match(/(bovin|porcin|media|cuarto|pierna|espalda).*?(\d{3,6})\s+(\d+(?:[.,]\d+)?)\s+(\d{1,3})\b/i);
+        if (m) {
+          const prod = findSystemProductForCut(line, especie);
+          rows.push({
+            product_id: prod.id,
+            product_name: prod.name,
+            tropa: m[2],
+            kilos: Number(String(m[3]).replace(',', '.')),
+            unidades: Number(m[4])
+          });
+        }
+      }
+      return { remitoNro: mRem ? mRem[1] : '', especie, rows };
+    }
+
+    function onRemEspecieChanged() {
+      const esp = normEspecie(document.getElementById('rem-especie').value);
+      remRows = remRows.map(r => {
+        if (esp === 'cerdo') {
+          const p = findSystemProductForCut('media de cerdo', 'cerdo');
+          return { ...r, product_id: p.id, product_name: p.name };
+        }
+        return r;
+      });
+      renderRemitoRows();
+    }
+
+    function addRemitoRow() {
+      const esp = normEspecie(document.getElementById('rem-especie').value);
+      const p0 = findSystemProductForCut(esp === 'cerdo' ? 'media de cerdo' : 'media de novillo', esp);
+      remRows.push({ product_id: p0.id, product_name: p0.name, tropa: '', unidades: 1, kilos: 0 });
+      renderRemitoRows();
+    }
+
+    function removeRemitoRow(idx) {
+      if (remRows.length <= 1) return;
+      remRows.splice(idx, 1);
+      renderRemitoRows();
+    }
+
+    function onRemRowProdChange(idx, prodId) {
+      const p = products.find(x => x.id === prodId);
+      if (p) {
+        remRows[idx].product_id = p.id;
+        remRows[idx].product_name = p.name;
+      }
+      updateRemitoSummary();
+    }
+
+    function renderRemitoRows() {
+      const tb = document.getElementById('rem-rows-tbody');
+      tb.innerHTML = remRows.map((r, idx) => `
+        <tr>
+          <td class="px-2.5 py-2">
+            <select onchange="onRemRowProdChange(${idx}, this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+              ${products.filter(p => p.unit_type === 'kg').map(p => `<option value="${p.id}" ${p.id === r.product_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+            </select>
+          </td>
+          <td class="px-2.5 py-2">
+            <input type="text" value="${esc(r.tropa)}" oninput="remRows[${idx}].tropa=this.value.trim(); updateRemitoSummary()" placeholder="Ej: 7079" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono font-bold text-center" />
+          </td>
+          <td class="px-2.5 py-2">
+            <input type="number" step="1" min="1" value="${r.unidades}" oninput="remRows[${idx}].unidades=Number(this.value||0); updateRemitoSummary()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-right font-bold tabular-nums" />
+          </td>
+          <td class="px-2.5 py-2">
+            <input type="number" step="0.001" min="0" value="${r.kilos}" oninput="remRows[${idx}].kilos=Number(this.value||0); updateRemitoSummary()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-right font-bold text-amber-800 tabular-nums" />
+          </td>
+          <td class="px-2 py-2 text-center">
+            <button type="button" onclick="removeRemitoRow(${idx})" class="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded">✕</button>
+          </td>
+        </tr>`).join('');
+      updateRemitoSummary();
+    }
+
+    function computeRemitoAggregates() {
+      const byCut = {};
+      const byTropa = {};
+      let totKg = 0, totUn = 0;
+      remRows.forEach(r => {
+        const kg = Number(r.kilos || 0);
+        const un = Number(r.unidades || 0);
+        totKg += kg;
+        totUn += un;
+        const ck = r.product_id || r.product_name;
+        if (!byCut[ck]) byCut[ck] = { product_id: r.product_id, product_name: r.product_name, unidades: 0, kilos: 0 };
+        byCut[ck].unidades += un;
+        byCut[ck].kilos += kg;
+
+        const tk = String(r.tropa || 'S/T').trim() || 'S/T';
+        if (!byTropa[tk]) byTropa[tk] = { tropa: tk, unidades: 0, kilos: 0 };
+        byTropa[tk].unidades += un;
+        byTropa[tk].kilos += kg;
+      });
+      return {
+        cuts: Object.values(byCut),
+        tropas: Object.values(byTropa),
+        totKg: Number(totKg.toFixed(3)),
+        totUn: Number(totUn.toFixed(2))
+      };
+    }
+
+    function updateRemitoSummary() {
+      const agg = computeRemitoAggregates();
+      document.getElementById('rem-summary-cortes').innerHTML = agg.cuts.length
+        ? agg.cuts.map(c => `<span class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-semibold">${esc(c.product_name)}: <strong>${c.unidades} u</strong> (${fmtKg(c.kilos)})</span>`).join('')
+        : '—';
+      document.getElementById('rem-summary-tropas').innerHTML = agg.tropas.length
+        ? agg.tropas.map(t => `<span class="px-2 py-1 rounded-lg bg-white border border-amber-300 font-semibold">Tropa ${esc(t.tropa)}: <strong>${fmtKg(t.kilos)}</strong> (${t.unidades} u)</span>`).join('')
+        : '—';
+      document.getElementById('rem-total-preview').textContent = `Total Remito: ${fmtKg(agg.totKg)} · ${agg.totUn} unidades`;
+    }
+
+    async function saveRemitoPhoto(e) {
+      e.preventDefault();
+      const fecha = document.getElementById('rem-fecha').value;
+      const remNro = document.getElementById('rem-nro').value.trim();
+      const especie = normEspecie(document.getElementById('rem-especie').value);
+      const obsExtra = document.getElementById('rem-obs').value.trim();
+      const saveSal = document.getElementById('rem-chk-salida').checked;
+      const saveArca = document.getElementById('rem-chk-arca').checked;
+
+      if (!saveSal && !saveArca) { alert('Marcá al menos una opción de guardado (Salida o Auditoría ARCA).'); return; }
+      const agg = computeRemitoAggregates();
+      if (agg.totKg <= 0) { alert('Ingresá los kilos de al menos un renglón.'); return; }
+
+      let destId = '', destNombre = '';
+      if (remDestTipo === 'cliente') {
+        destId = document.getElementById('rem-dest-cliente').value;
+        const c = clients.find(x => x.id === destId);
+        if (!c) { alert('Seleccioná el cliente destino.'); return; }
+        destNombre = c.name;
+      } else if (remDestTipo === 'sucursal') {
+        destId = document.getElementById('rem-dest-sucursal').value;
+        const b = branches.find(x => x.id === destId);
+        if (!b) { alert('Seleccioná la sucursal destino.'); return; }
+        destNombre = b.nombre;
+      }
+
+      const btn = document.getElementById('rem-btn-save');
+      btn.disabled = true;
+      btn.textContent = 'Guardando...';
+      const user = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
+      const tropasTxt = agg.tropas.map(t => `T.${t.tropa}: ${Number(t.kilos).toFixed(0)} kg`).join(', ');
+      const obsFull = [
+        remNro ? `Remito ARCA ${remNro}` : '',
+        especieLabel(especie),
+        tropasTxt ? `Tropas: ${tropasTxt}` : '',
+        obsExtra
+      ].filter(Boolean).join(' · ');
+
+      try {
+        if (saveSal) {
+          const header = {
+            fecha,
+            responsable: user,
+            camara_origen: destNombre ? (remDestTipo === 'sucursal' ? 'Sucursal: ' + destNombre : 'Cliente: ' + destNombre) : 'Remito ARCA',
+            observaciones: obsFull,
+            total_kg: agg.totKg,
+            total_unidades: agg.totUn,
+            estado: 'activa'
+          };
+          const { data: salData, error: sErr } = await sb.from('frigo_salidas_diarias').insert(header).select().single();
+          if (sErr || !salData) throw sErr || new Error('No se pudo crear el parte de salida.');
+
+          const items = agg.cuts.map(c => ({
+            salida_id: salData.id,
+            product_id: c.product_id || null,
+            product_name: c.product_name || 'Media de novillo',
+            unit_type: 'kg',
+            cantidad: Number(c.unidades || 1),
+            kilos: Number(c.kilos.toFixed(3))
+          }));
+          const { error: iErr } = await sb.from('frigo_salidas_items').insert(items);
+          if (iErr) throw iErr;
+
+          const itemCats = { byProduct: {} };
+          agg.cuts.forEach((c, idx) => {
+            const cat = inferCategory('', c.product_name);
+            itemCats[idx] = cat;
+            if (c.product_name) itemCats.byProduct[c.product_name] = cat;
+          });
+          salidasMeta[salData.id] = {
+            destino_tipo: remDestTipo || '',
+            destino_id: destId,
+            destino_nombre: destNombre,
+            especie,
+            remito_nro: remNro,
+            tropas: agg.tropas,
+            detalle_remito: remRows,
+            item_cats: itemCats
+          };
+          await sb.from('sistema_config').upsert({
+            clave: 'frigo_salidas_meta',
+            valor: JSON.stringify(salidasMeta),
+            updated_at: new Date().toISOString()
+          });
+        }
+
+        if (saveArca) {
+          arcaEntries.unshift({
+            id: 'arca_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            fecha,
+            especie,
+            kg_arca: agg.totKg,
+            remito_nro: remNro,
+            destino_tipo: remDestTipo || '',
+            destino_id: destId,
+            destino_nombre: destNombre,
+            tropas: agg.tropas,
+            cortes: agg.cuts,
+            observaciones: obsExtra || agg.cuts.map(c => `${c.unidades}× ${c.product_name}`).join(', '),
+            usuario: user,
+            created_at: new Date().toISOString()
+          });
+          await persistArcaEntries();
+        }
+
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Control Frigorífico', 'ALTA', `Remito ARCA ${remNro || fecha}`, `${especieLabel(especie)} · ${agg.totKg} kg (${agg.totUn} u)${destNombre ? ' · ' + destNombre : ''}`);
+        }
+        closeRemitoPhotoModal();
+        await loadAll();
+      } catch (err) {
+        alert('Error guardando remito: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Confirmar y Guardar';
+      }
+    }
+
+    // ==================== FAENA (RESUMEN POR USUARIO BOVINO / CERDO) ====================
+    function computeFaenaModel() {
+      const desde = document.getElementById('f-desde').value;
+      const hasta = document.getElementById('f-hasta').value;
+      const q = String(document.getElementById('f-faena-q')?.value || '').trim().toLowerCase();
+      const esp = especieFilter;
+
+      const periodAll = faenaEntries.filter(f => {
+        if ((desde && f.fecha < desde) || (hasta && f.fecha > hasta)) return false;
+        if (q && !String(f.usuario_faena || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      let cabBov = 0, kgBov = 0, cabCer = 0, kgCer = 0;
+      periodAll.forEach(f => {
+        const e = normEspecie(f.especie);
+        if (e === 'cerdo') { cabCer += Number(f.cabezas || 0); kgCer += Number(f.kilos || 0); }
+        else { cabBov += Number(f.cabezas || 0); kgBov += Number(f.kilos || 0); }
+      });
+
+      const filtered = periodAll.filter(f => esp === 'todas' || normEspecie(f.especie) === esp);
+      const byUser = {};
+      filtered.forEach(f => {
+        const rawU = String(f.usuario_faena || 'Sin usuario').trim();
+        const key = rawU.toUpperCase();
+        if (!byUser[key]) {
+          byUser[key] = { usuario: rawU, cabBov: 0, kgBov: 0, cabCer: 0, kgCer: 0, totalCab: 0, totalKg: 0 };
+        }
+        const e = normEspecie(f.especie);
+        const c = Number(f.cabezas || 0);
+        const k = Number(f.kilos || 0);
+        if (e === 'cerdo') { byUser[key].cabCer += c; byUser[key].kgCer += k; }
+        else { byUser[key].cabBov += c; byUser[key].kgBov += k; }
+        byUser[key].totalCab += c;
+        byUser[key].totalKg += k;
+      });
+
+      const summaryRows = Object.values(byUser).sort((a, b) => a.usuario.localeCompare(b.usuario));
+      const totCab = summaryRows.reduce((a, r) => a + r.totalCab, 0);
+      const totKg = summaryRows.reduce((a, r) => a + r.totalKg, 0);
+      return {
+        filtered,
+        summaryRows,
+        totCab,
+        totKg,
+        cabBov,
+        kgBov,
+        cabCer,
+        kgCer
+      };
+    }
+
+    function renderFaena() {
+      const m = computeFaenaModel();
+      window._faenaModel = m;
+
+      const espTxt = especieFilter === 'bovino' ? 'Bovino' : (especieFilter === 'cerdo' ? 'Cerdo' : 'Bovino + Cerdo');
+      document.getElementById('faena-summary-title').textContent = `Resumen de Faena por Usuario (${espTxt})`;
+
+      document.getElementById('faena-kpi-cab').textContent = fmtNum(m.totCab, 0);
+      document.getElementById('faena-kpi-cab-sub').textContent = `Bovino: ${fmtNum(m.cabBov, 0)} · Cerdo: ${fmtNum(m.cabCer, 0)}`;
+      document.getElementById('faena-kpi-kg').textContent = fmtKg(m.totKg);
+      document.getElementById('faena-kpi-kg-sub').textContent = `Bovino: ${fmtKg(m.kgBov)} · Cerdo: ${fmtKg(m.kgCer)}`;
+      const promTot = m.totCab > 0 ? m.totKg / m.totCab : 0;
+      const promBov = m.cabBov > 0 ? m.kgBov / m.cabBov : 0;
+      const promCer = m.cabCer > 0 ? m.kgCer / m.cabCer : 0;
+      document.getElementById('faena-kpi-prom').textContent = fmtKg(promTot);
+      document.getElementById('faena-kpi-prom-sub').textContent = `Bovino: ${promBov ? fmtNum(promBov, 1) + ' kg' : '—'} · Cerdo: ${promCer ? fmtNum(promCer, 1) + ' kg' : '—'}`;
+      document.getElementById('faena-kpi-users').textContent = String(m.summaryRows.length);
+      document.getElementById('faena-kpi-regs').textContent = `${m.filtered.length} registro(s) en el período`;
+
+      const thead = document.getElementById('faena-summary-thead');
+      const tbody = document.getElementById('faena-summary-tbody');
+      const tfoot = document.getElementById('faena-summary-tfoot');
+
+      if (especieFilter === 'todas') {
+        thead.innerHTML = `
+          <tr>
+            <th class="px-4 py-3 text-left font-semibold">Usuario</th>
+            <th class="px-3 py-3 text-right font-semibold text-sky-700">Cab. Bovino</th>
+            <th class="px-3 py-3 text-right font-semibold text-sky-700">Kgs Bovino</th>
+            <th class="px-3 py-3 text-right font-semibold text-rose-700">Cab. Cerdo</th>
+            <th class="px-3 py-3 text-right font-semibold text-rose-700">Kgs Cerdo</th>
+            <th class="px-4 py-3 text-right font-semibold text-slate-900">Total Cabezas</th>
+            <th class="px-4 py-3 text-right font-semibold text-slate-900">Total Kgs</th>
+          </tr>`;
+        if (!m.summaryRows.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">No hay registros de faena en el período seleccionado.</td></tr>';
+          tfoot.innerHTML = '';
+        } else {
+          tbody.innerHTML = m.summaryRows.map(r => `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-2.5 font-semibold text-slate-900">${esc(r.usuario)}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums text-sky-800">${r.cabBov ? fmtNum(r.cabBov, 0) : '—'}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums text-sky-800">${r.kgBov ? fmtNum(r.kgBov, 2) : '—'}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums text-rose-700">${r.cabCer ? fmtNum(r.cabCer, 0) : '—'}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums text-rose-700">${r.kgCer ? fmtNum(r.kgCer, 2) : '—'}</td>
+              <td class="px-4 py-2.5 text-right tabular-nums font-bold text-slate-900">${fmtNum(r.totalCab, 0)}</td>
+              <td class="px-4 py-2.5 text-right tabular-nums font-bold text-blue-800">${fmtNum(r.totalKg, 2)}</td>
+            </tr>`).join('');
+          tfoot.innerHTML = `
+            <tr>
+              <td class="px-4 py-3 text-slate-900">TOTALES</td>
+              <td class="px-3 py-3 text-right tabular-nums text-sky-900">${fmtNum(m.cabBov, 0)}</td>
+              <td class="px-3 py-3 text-right tabular-nums text-sky-900">${fmtNum(m.kgBov, 2)}</td>
+              <td class="px-3 py-3 text-right tabular-nums text-rose-800">${fmtNum(m.cabCer, 0)}</td>
+              <td class="px-3 py-3 text-right tabular-nums text-rose-800">${fmtNum(m.kgCer, 2)}</td>
+              <td class="px-4 py-3 text-right tabular-nums text-slate-950">${fmtNum(m.totCab, 0)}</td>
+              <td class="px-4 py-3 text-right tabular-nums text-blue-900">${fmtNum(m.totKg, 2)}</td>
+            </tr>`;
+        }
+      } else {
+        thead.innerHTML = `
+          <tr>
+            <th class="px-4 py-3 text-left font-semibold">Usuario</th>
+            <th class="px-4 py-3 text-left font-semibold">Especie</th>
+            <th class="px-4 py-3 text-right font-semibold">Total Cabezas</th>
+            <th class="px-4 py-3 text-right font-semibold">Total Kgs</th>
+            <th class="px-4 py-3 text-right font-semibold">Prom. Kg / Cabeza</th>
+          </tr>`;
+        if (!m.summaryRows.length) {
+          tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">No hay registros de faena para esta especie en el período.</td></tr>';
+          tfoot.innerHTML = '';
+        } else {
+          tbody.innerHTML = m.summaryRows.map(r => {
+            const avg = r.totalCab > 0 ? r.totalKg / r.totalCab : 0;
+            return `
+              <tr class="hover:bg-slate-50">
+                <td class="px-4 py-2.5 font-semibold text-slate-900">${esc(r.usuario)}</td>
+                <td class="px-4 py-2.5">${especieBadge(especieFilter)}</td>
+                <td class="px-4 py-2.5 text-right tabular-nums font-bold text-slate-900">${fmtNum(r.totalCab, 0)}</td>
+                <td class="px-4 py-2.5 text-right tabular-nums font-bold text-blue-800">${fmtNum(r.totalKg, 2)}</td>
+                <td class="px-4 py-2.5 text-right tabular-nums text-slate-600">${fmtNum(avg, 2)} kg</td>
+              </tr>`;
+          }).join('');
+          tfoot.innerHTML = `
+            <tr>
+              <td colspan="2" class="px-4 py-3 text-slate-900">TOTALES (${esc(espTxt.toUpperCase())})</td>
+              <td class="px-4 py-3 text-right tabular-nums text-slate-950">${fmtNum(m.totCab, 0)}</td>
+              <td class="px-4 py-3 text-right tabular-nums text-blue-900">${fmtNum(m.totKg, 2)}</td>
+              <td class="px-4 py-3 text-right tabular-nums text-slate-700">${fmtNum(promTot, 2)} kg</td>
+            </tr>`;
+        }
+      }
+
+      const etb = document.getElementById('faena-entries-tbody');
+      const sorted = [...m.filtered].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+      if (!sorted.length) {
+        etb.innerHTML = '<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Aún no hay registros cargados.</td></tr>';
+      } else {
+        etb.innerHTML = sorted.map(f => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${esc(f.fecha)}</td>
+            <td class="px-4 py-2.5 font-semibold text-slate-800">${esc(f.usuario_faena)}</td>
+            <td class="px-4 py-2.5 whitespace-nowrap">${especieBadge(f.especie)}</td>
+            <td class="px-4 py-2.5 text-right font-bold tabular-nums">${fmtNum(f.cabezas, 0)}</td>
+            <td class="px-4 py-2.5 text-right font-bold text-blue-700 tabular-nums whitespace-nowrap">${fmtKg(f.kilos)}</td>
+            <td class="px-4 py-2.5 text-slate-500">${esc(f.observaciones || '—')}</td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+              <button data-edit-only="true" onclick="editFaenaEntry('${esc(f.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 bg-white hover:bg-slate-100">Editar</button>
+              <button data-edit-only="true" onclick="deleteFaenaEntry('${esc(f.id)}')" class="px-2 py-1 text-[11px] font-semibold rounded border border-slate-200 text-rose-700 hover:bg-rose-50">Eliminar</button>
+            </td>
+          </tr>`).join('');
+      }
+    }
+
+    async function persistFaenaEntries() {
+      const { error } = await sb.from('sistema_config').upsert({
+        clave: 'frigo_faena_registros',
+        valor: JSON.stringify(faenaEntries),
+        updated_at: new Date().toISOString()
+      });
+      if (error) throw error;
+    }
+
+    async function saveFaenaEntry(e) {
+      e.preventDefault();
+      const editId = document.getElementById('faena-edit-id').value;
+      const fecha = document.getElementById('faena-fecha').value;
+      const usuario_faena = document.getElementById('faena-usuario').value.trim();
+      const especie = normEspecie(document.getElementById('faena-especie').value);
+      const cabezas = Number(document.getElementById('faena-cabezas').value || 0);
+      const kilos = Number(document.getElementById('faena-kilos').value || 0);
+      const observaciones = document.getElementById('faena-obs').value.trim();
+      if (!fecha || !usuario_faena || cabezas <= 0) return;
+
+      const op = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
+      if (editId) {
+        const idx = faenaEntries.findIndex(x => x.id === editId);
+        if (idx >= 0) {
+          faenaEntries[idx] = { ...faenaEntries[idx], fecha, usuario_faena, especie, cabezas, kilos: Number(kilos.toFixed(2)), observaciones, updated_at: new Date().toISOString() };
+        }
+      } else {
+        faenaEntries.unshift({
+          id: 'fae_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          fecha,
+          usuario_faena,
+          especie,
+          cabezas,
+          kilos: Number(kilos.toFixed(2)),
+          observaciones,
+          cargado_por: op,
+          created_at: new Date().toISOString()
+        });
+      }
+
+      try {
+        await persistFaenaEntries();
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Control Frigorífico', editId ? 'EDICIÓN' : 'ALTA', `Faena ${usuario_faena}`, `${especieLabel(especie)} · ${cabezas} cabezas · ${kilos.toFixed(2)} kg`);
+        }
+        resetFaenaForm();
+        populateFaenaUsersDatalist();
+        renderFaena();
+      } catch (err) {
+        alert('Error guardando faena: ' + (err.message || err));
+      }
+    }
+
+    function editFaenaEntry(id) {
+      const f = faenaEntries.find(x => x.id === id);
+      if (!f) return;
+      document.getElementById('faena-edit-id').value = f.id;
+      document.getElementById('faena-fecha').value = f.fecha;
+      document.getElementById('faena-usuario').value = f.usuario_faena;
+      document.getElementById('faena-especie').value = normEspecie(f.especie);
+      document.getElementById('faena-cabezas').value = f.cabezas;
+      document.getElementById('faena-kilos').value = f.kilos;
+      document.getElementById('faena-obs').value = f.observaciones || '';
+      document.getElementById('faena-btn-save').textContent = 'Actualizar';
+      document.getElementById('faena-btn-cancel').classList.remove('hidden');
+      document.getElementById('faena-usuario').focus();
+    }
+
+    function resetFaenaForm() {
+      document.getElementById('faena-edit-id').value = '';
+      document.getElementById('faena-fecha').value = todayISO();
+      document.getElementById('faena-usuario').value = '';
+      document.getElementById('faena-especie').value = 'bovino';
+      document.getElementById('faena-cabezas').value = '';
+      document.getElementById('faena-kilos').value = '';
+      document.getElementById('faena-obs').value = '';
+      document.getElementById('faena-btn-save').textContent = 'Guardar';
+      document.getElementById('faena-btn-cancel').classList.add('hidden');
+    }
+
+    async function deleteFaenaEntry(id) {
+      if (!(await window.SuiteDialog.confirm('¿Eliminar este registro de faena?', { title: 'Eliminar registro de faena', type: 'danger' }))) return;
+      const item = faenaEntries.find(x => x.id === id);
+      faenaEntries = faenaEntries.filter(x => x.id !== id);
+      try {
+        await persistFaenaEntries();
+        if (window.SuiteAudit && item) {
+          window.SuiteAudit.log('Control Frigorífico', 'ANULACIÓN', `Faena ${item.usuario_faena}`, `Eliminado: ${item.cabezas} cab · ${item.kilos} kg (${especieLabel(item.especie)})`);
+        }
+        renderFaena();
+      } catch (err) {
+        alert('Error al eliminar: ' + (err.message || err));
+      }
+    }
+
+    // Importación de Excel Resumen de Faena
+    function openFaenaImportModal() {
+      faenaImportRows = [];
+      document.getElementById('fi-fecha').value = todayISO();
+      document.getElementById('fi-especie').value = 'bovino';
+      document.getElementById('fi-file').value = '';
+      document.getElementById('fi-preview').innerHTML = 'Seleccioná un archivo Excel para previsualizar los registros a importar.';
+      document.getElementById('fi-btn-confirm').disabled = true;
+      document.getElementById('modal-faena-import').classList.remove('hidden');
+    }
+
+    function closeFaenaImportModal() {
+      document.getElementById('modal-faena-import').classList.add('hidden');
+    }
+
+    function parseArNumber(val) {
+      if (typeof val === 'number') return val;
+      const s = String(val || '').trim().replace(/\s/g, '');
+      if (!s) return 0;
+      if (s.includes(',') && s.includes('.')) {
+        return Number(s.replace(/\./g, '').replace(',', '.')) || 0;
+      }
+      if (s.includes(',')) return Number(s.replace(',', '.')) || 0;
+      return Number(s) || 0;
+    }
+
+    function previewFaenaExcel(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const wb = XLSX.read(ev.target.result, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          let hdrIdx = -1, colU = 0, colC = 1, colK = 2, colE = -1;
+          for (let i = 0; i < Math.min(raw.length, 15); i++) {
+            const rowStr = raw[i].map(c => String(c || '').toLowerCase());
+            const uI = rowStr.findIndex(x => x.includes('usuario') || x.includes('matarife') || x.includes('cliente'));
+            const cI = rowStr.findIndex(x => x.includes('cabeza'));
+            const kI = rowStr.findIndex(x => x.includes('kg') || x.includes('kilo'));
+            if (uI >= 0 && (cI >= 0 || kI >= 0)) {
+              hdrIdx = i; colU = uI; colC = cI >= 0 ? cI : uI + 1; colK = kI >= 0 ? kI : colC + 1;
+              colE = rowStr.findIndex(x => x.includes('especie'));
+              break;
+            }
+          }
+          const start = hdrIdx >= 0 ? hdrIdx + 1 : 0;
+          const parsed = [];
+          for (let i = start; i < raw.length; i++) {
+            const r = raw[i] || [];
+            const u = String(r[colU] || '').trim();
+            if (!u || /^totales?$/i.test(u) || /^resumen/i.test(u) || /^usuario$/i.test(u)) continue;
+            const cab = Math.round(parseArNumber(r[colC]));
+            const kg = Number(parseArNumber(r[colK]).toFixed(2));
+            if (cab <= 0 && kg <= 0) continue;
+            parsed.push({ usuario_faena: u, cabezas: cab, kilos: kg, especie: colE >= 0 && r[colE] ? normEspecie(r[colE]) : null });
+          }
+          faenaImportRows = parsed;
+          const prev = document.getElementById('fi-preview');
+          if (!parsed.length) {
+            prev.innerHTML = '<div class="text-rose-600 font-semibold">No se detectaron filas válidas (Usuario / Cabezas / Kgs).</div>';
+            document.getElementById('fi-btn-confirm').disabled = true;
+            return;
+          }
+          const totC = parsed.reduce((a, x) => a + x.cabezas, 0);
+          const totK = parsed.reduce((a, x) => a + x.kilos, 0);
+          prev.innerHTML = `
+            <div class="text-left space-y-2">
+              <div class="font-bold text-slate-800">${parsed.length} usuarios detectados · Total: ${fmtNum(totC, 0)} cabezas · ${fmtKg(totK)}</div>
+              <div class="max-h-56 overflow-y-auto border border-slate-200 rounded-lg bg-white">
+                <table class="w-full text-[11px]">
+                  <thead class="bg-slate-50 border-b border-slate-200 text-slate-500"><tr><th class="px-2.5 py-1.5 text-left">Usuario</th><th class="px-2.5 py-1.5 text-right">Cabezas</th><th class="px-2.5 py-1.5 text-right">Kgs</th></tr></thead>
+                  <tbody class="divide-y divide-slate-100">${parsed.map(r => `<tr><td class="px-2.5 py-1 font-medium">${esc(r.usuario_faena)}</td><td class="px-2.5 py-1 text-right tabular-nums">${fmtNum(r.cabezas, 0)}</td><td class="px-2.5 py-1 text-right tabular-nums">${fmtNum(r.kilos, 2)}</td></tr>`).join('')}</tbody>
+                </table>
+              </div>
+            </div>`;
+          document.getElementById('fi-btn-confirm').disabled = false;
+        } catch (err) {
+          alert('Error leyendo Excel: ' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function confirmFaenaImport() {
+      if (!faenaImportRows.length) return;
+      const fecha = document.getElementById('fi-fecha').value || todayISO();
+      const espDef = normEspecie(document.getElementById('fi-especie').value);
+      const op = window.SuiteContext ? window.SuiteContext.getUserName() : 'Operador';
+      const nowIso = new Date().toISOString();
+
+      faenaImportRows.forEach((r, i) => {
+        faenaEntries.unshift({
+          id: 'fae_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+          fecha,
+          usuario_faena: r.usuario_faena,
+          especie: r.especie || espDef,
+          cabezas: r.cabezas,
+          kilos: r.kilos,
+          observaciones: 'Importado desde Excel',
+          cargado_por: op,
+          created_at: nowIso
+        });
+      });
+
+      try {
+        await persistFaenaEntries();
+        if (window.SuiteAudit) {
+          window.SuiteAudit.log('Control Frigorífico', 'ALTA', `Importación Faena (${fecha})`, `${faenaImportRows.length} usuarios (${especieLabel(espDef)})`);
+        }
+        closeFaenaImportModal();
+        populateFaenaUsersDatalist();
+        renderFaena();
+      } catch (err) {
+        alert('Error guardando importación: ' + (err.message || err));
       }
     }
 
@@ -934,7 +2357,7 @@
       }
     }
 
-    async function createQuickClient() {
+    async function createQuickClient(targetSelectId) {
       const name = document.getElementById('qc-name').value.trim();
       if (!name) { alert('Ingresá el nombre del cliente.'); return; }
       const btn = document.getElementById('qc-save-btn');
@@ -953,7 +2376,7 @@
         clients.push(data);
         clients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
         populateDestinoSelects();
-        document.getElementById('s-dest-cliente').value = data.id;
+        document.getElementById(targetSelectId || 's-dest-cliente').value = data.id;
         toggleQuickClientForm(false);
         if (window.SuiteAudit) {
           window.SuiteAudit.log('Frigorífico', 'ALTA', `Cliente ${data.name}`, 'Creado desde Salidas de Frigorífico');
@@ -1140,14 +2563,15 @@
       const { error: iErr } = await sb.from('frigo_salidas_items').insert(items);
       if (iErr) { alert('Error en ítems: ' + iErr.message); return; }
 
-      // Guardar metadata de destino y categorías por ítem en sistema_config
       const itemCats = { byProduct: {} };
       draftLines.forEach((l, idx) => {
         const cat = l.categoria || inferCategory('', l.product_name);
         itemCats[idx] = cat;
         if (l.product_name) itemCats.byProduct[l.product_name] = cat;
       });
+      const prevMeta = salidasMeta[salidaId] || {};
       salidasMeta[salidaId] = {
+        ...prevMeta,
         destino_tipo: currentDestTipo || '',
         destino_id: destId,
         destino_nombre: destNombre,
@@ -1177,11 +2601,13 @@
     // ==================== EXPORTACIONES ====================
     function exportCurrentPdf() {
       if (currentTab === 'arca') return exportArcaPdf();
+      if (currentTab === 'faena') return exportFaenaPdf();
       return exportAuditPdf();
     }
 
     function exportCurrentExcel() {
       if (currentTab === 'arca') return exportArcaExcel();
+      if (currentTab === 'faena') return exportFaenaExcel();
       return exportAuditExcel();
     }
 
@@ -1208,15 +2634,9 @@
       days.forEach(d => {
         d.prodRows.forEach(p => {
           rows.push({
-            Fecha: d.fecha,
-            Articulo: p.name,
-            Unidad: p.unitType,
-            SalidaKg: p.salKg,
-            VendidoKg: p.venKg,
-            DiferenciaKg: p.difKg,
-            SalidaUnid: p.salUn,
-            VendidoUnid: p.venUn,
-            EstadoDia: d.ok ? 'CUADRA OK' : 'DIFERENCIA'
+            Fecha: d.fecha, Articulo: p.name, Unidad: p.unitType,
+            SalidaKg: p.salKg, VendidoKg: p.venKg, DiferenciaKg: p.difKg,
+            SalidaUnid: p.salUn, VendidoUnid: p.venUn, EstadoDia: d.ok ? 'CUADRA OK' : 'DIFERENCIA'
           });
         });
       });
@@ -1228,21 +2648,16 @@
 
     function exportArcaPdf() {
       const m = window._arcaModel || computeArcaModel();
+      const espTxt = especieFilter === 'bovino' ? 'Bovino' : (especieFilter === 'cerdo' ? 'Cerdo' : 'Bovino + Cerdo');
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ orientation: 'landscape' });
       doc.setFontSize(14);
-      doc.text('Auditoría ARCA — Conciliación de Kilos Salidos vs ARCA', 14, 16);
+      doc.text(`Auditoría ARCA (${espTxt}) — Conciliación de Kilos Salidos vs ARCA`, 14, 16);
       doc.setFontSize(9);
       doc.text(`Período: ${document.getElementById('f-desde').value} al ${document.getElementById('f-hasta').value}`, 14, 22);
       const body = m.rows.map(r => [
-        r.fecha,
-        r.sucKg.toFixed(3),
-        r.cliKg.toFixed(3),
-        r.otrKg.toFixed(3),
-        r.totSalKg.toFixed(3),
-        r.arcaKg.toFixed(3),
-        r.dif.toFixed(3),
-        r.ok ? 'COINCIDE OK' : 'DIFERENCIA'
+        r.fecha, r.sucKg.toFixed(3), r.cliKg.toFixed(3), r.otrKg.toFixed(3),
+        r.totSalKg.toFixed(3), r.arcaKg.toFixed(3), r.dif.toFixed(3), r.ok ? 'COINCIDE OK' : 'DIFERENCIA'
       ]);
       body.push(['TOTAL', m.totSuc.toFixed(3), m.totCli.toFixed(3), m.totOtr.toFixed(3), m.totSal.toFixed(3), m.totArca.toFixed(3), m.totDif.toFixed(3), m.ok ? 'COINCIDE' : 'REVISAR']);
       doc.autoTable({
@@ -1251,35 +2666,101 @@
         body,
         styles: { fontSize: 8.5 }
       });
-      doc.save('Auditoria_ARCA.pdf');
+      doc.save(`Auditoria_ARCA_${espTxt.replace(/\s+/g, '_')}.pdf`);
     }
 
     function exportArcaExcel() {
       const m = window._arcaModel || computeArcaModel();
       const rows = m.rows.map(r => ({
-        Fecha: r.fecha,
-        SalidasSucursalesKg: r.sucKg,
-        SalidasClientesKg: r.cliKg,
-        OtrasSalidasKg: r.otrKg,
-        TotalSalidoKg: r.totSalKg,
-        KilosArcaKg: r.arcaKg,
-        DiferenciaKg: r.dif,
+        Fecha: r.fecha, Especie: especieFilter.toUpperCase(),
+        SalidasSucursalesKg: r.sucKg, SalidasClientesKg: r.cliKg, OtrasSalidasKg: r.otrKg,
+        TotalSalidoKg: r.totSalKg, KilosArcaKg: r.arcaKg, DiferenciaKg: r.dif,
         Estado: r.ok ? 'COINCIDE OK' : 'DIFERENCIA'
       }));
       rows.push({
-        Fecha: 'TOTAL',
-        SalidasSucursalesKg: m.totSuc,
-        SalidasClientesKg: m.totCli,
-        OtrasSalidasKg: m.totOtr,
-        TotalSalidoKg: m.totSal,
-        KilosArcaKg: m.totArca,
-        DiferenciaKg: m.totDif,
-        Estado: m.ok ? 'COINCIDE OK' : 'DIFERENCIA'
+        Fecha: 'TOTAL', Especie: especieFilter.toUpperCase(),
+        SalidasSucursalesKg: m.totSuc, SalidasClientesKg: m.totCli, OtrasSalidasKg: m.totOtr,
+        TotalSalidoKg: m.totSal, KilosArcaKg: m.totArca, DiferenciaKg: m.totDif,
+        Estado: m.ok ? 'COINCIDE OK' : 'REVISAR'
       });
-      const ws = XLSX.utils.json_to_sheet(rows);
+      const detRows = m.periodArca.map(e => ({
+        Fecha: e.fecha, Especie: especieLabel(e.especie), KilosArca: e.kg_arca,
+        Remito: e.remito_nro || '', Destino: e.destino_nombre || '',
+        Tropas: Array.isArray(e.tropas) ? e.tropas.map(t => `T.${t.tropa}: ${t.kilos} kg`).join(', ') : '',
+        Observaciones: e.observaciones || ''
+      }));
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Auditoria_ARCA');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Conciliacion_ARCA');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detRows), 'Detalle_ARCA');
       XLSX.writeFile(wb, 'Auditoria_ARCA.xlsx');
+    }
+
+    function exportFaenaPdf() {
+      const m = window._faenaModel || computeFaenaModel();
+      const espTxt = especieFilter === 'bovino' ? 'Bovino' : (especieFilter === 'cerdo' ? 'Cerdo' : 'Bovino y Cerdo');
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(14);
+      doc.text(`Resumen de Faena por Usuario (${espTxt})`, 14, 16);
+      doc.setFontSize(9);
+      doc.text(`Período: ${document.getElementById('f-desde').value} al ${document.getElementById('f-hasta').value}`, 14, 22);
+      if (especieFilter === 'todas') {
+        const body = m.summaryRows.map(r => [
+          r.usuario, fmtNum(r.cabBov, 0), fmtNum(r.kgBov, 2),
+          fmtNum(r.cabCer, 0), fmtNum(r.kgCer, 2),
+          fmtNum(r.totalCab, 0), fmtNum(r.totalKg, 2)
+        ]);
+        body.push(['TOTALES', fmtNum(m.cabBov, 0), fmtNum(m.kgBov, 2), fmtNum(m.cabCer, 0), fmtNum(m.kgCer, 2), fmtNum(m.totCab, 0), fmtNum(m.totKg, 2)]);
+        doc.autoTable({
+          startY: 27,
+          head: [['Usuario', 'Cab. Bovino', 'Kgs Bovino', 'Cab. Cerdo', 'Kgs Cerdo', 'Total Cabezas', 'Total Kgs']],
+          body,
+          styles: { fontSize: 8.5 }
+        });
+      } else {
+        const body = m.summaryRows.map(r => [
+          r.usuario, especieLabel(especieFilter), fmtNum(r.totalCab, 0), fmtNum(r.totalKg, 2),
+          fmtNum(r.totalCab > 0 ? r.totalKg / r.totalCab : 0, 2)
+        ]);
+        body.push(['TOTALES', especieLabel(especieFilter), fmtNum(m.totCab, 0), fmtNum(m.totKg, 2), fmtNum(m.totCab > 0 ? m.totKg / m.totCab : 0, 2)]);
+        doc.autoTable({
+          startY: 27,
+          head: [['Usuario', 'Especie', 'Total Cabezas', 'Total Kgs', 'Prom. Kg/Cab']],
+          body,
+          styles: { fontSize: 8.5 }
+        });
+      }
+      doc.save('Resumen_Faena.pdf');
+    }
+
+    function exportFaenaExcel() {
+      const m = window._faenaModel || computeFaenaModel();
+      const resRows = m.summaryRows.map(r => ({
+        Usuario: r.usuario,
+        Cabezas_Bovino: r.cabBov,
+        Kgs_Bovino: Number(r.kgBov.toFixed(2)),
+        Cabezas_Cerdo: r.cabCer,
+        Kgs_Cerdo: Number(r.kgCer.toFixed(2)),
+        Total_Cabezas: r.totalCab,
+        Total_Kgs: Number(r.totalKg.toFixed(2))
+      }));
+      resRows.push({
+        Usuario: 'Totales',
+        Cabezas_Bovino: m.cabBov,
+        Kgs_Bovino: Number(m.kgBov.toFixed(2)),
+        Cabezas_Cerdo: m.cabCer,
+        Kgs_Cerdo: Number(m.kgCer.toFixed(2)),
+        Total_Cabezas: m.totCab,
+        Total_Kgs: Number(m.totKg.toFixed(2))
+      });
+      const detRows = m.filtered.map(f => ({
+        Fecha: f.fecha, Usuario: f.usuario_faena, Especie: especieLabel(f.especie),
+        Cabezas: f.cabezas, Kilos: f.kilos, Observaciones: f.observaciones || ''
+      }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resRows), 'Resumen_Faena');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detRows), 'Detalle_Faena');
+      XLSX.writeFile(wb, 'Resumen_Faena.xlsx');
     }
 
     if (window.SuiteContext && window.SuiteContext.applyReadOnlyGuard) {

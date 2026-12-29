@@ -43,7 +43,15 @@ namespace PanelAdministrativoUnificado
         private volatile bool _running;
         private InternalAuthUser _currentUser;
         private readonly object _authLock = new object();
+        private readonly object _ocrTokenLock = new object();
+        private string _ocrAccessToken = "";
+        private long _ocrTokenExpUnix = 0;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
+
+        private const string MainSupabaseUrl = "https://poapdyxqowccorwlenkn.supabase.co";
+        private const string MainSupabaseKey = "sb_publishable_2A9eDD078ymrjiQTMUJkfw_UTHURcpA";
+        private const string MaySupabaseUrl = "https://gdkaavwxjemjcrwgjnaf.supabase.co";
+        private const string MaySupabaseKey = "sb_publishable_d9A9N-4Y-O7PjeIVoMNTvg_cUiA854l";
 
         public int Port { get { return _config.hubPort; } }
         public InternalAuthUser CurrentUser { get { lock (_authLock) { return _currentUser; } } }
@@ -250,7 +258,7 @@ namespace PanelAdministrativoUnificado
                         }
 
                         string bodyText = "";
-                        if (contentLength > 0 && contentLength < 2 * 1024 * 1024)
+                        if (contentLength > 0 && contentLength < 8 * 1024 * 1024)
                         {
                             byte[] bodyBuf = new byte[contentLength];
                             int totalRead = 0;
@@ -420,6 +428,13 @@ namespace PanelAdministrativoUnificado
                             return;
                         }
 
+                        if (path == "/api/suite/ocr-remito" && method == "POST")
+                        {
+                            client.SendTimeout = 60000;
+                            HandleOcrRemito(ns, bodyText, reqOrigin);
+                            return;
+                        }
+
                         // Archivos estáticos del Hub (incluyendo shared-suite.js)
                         if (path == "/" || string.IsNullOrEmpty(path)) path = "/index.html";
                         string rel = path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
@@ -434,6 +449,162 @@ namespace PanelAdministrativoUnificado
                 }
                 catch { }
             }
+        }
+
+        private void HandleOcrRemito(NetworkStream ns, string bodyText, string reqOrigin)
+        {
+            try
+            {
+                var payload = string.IsNullOrWhiteSpace(bodyText)
+                    ? null
+                    : _json.Deserialize<Dictionary<string, object>>(bodyText);
+                string imgB64 = (payload != null && payload.ContainsKey("imageBase64") && payload["imageBase64"] != null)
+                    ? Convert.ToString(payload["imageBase64"])
+                    : "";
+                string mimeType = (payload != null && payload.ContainsKey("mimeType") && payload["mimeType"] != null)
+                    ? Convert.ToString(payload["mimeType"])
+                    : "image/jpeg";
+
+                if (string.IsNullOrWhiteSpace(imgB64))
+                {
+                    SendJson(ns, 400, new { ok = false, error = "No se recibió la imagen del remito." }, reqOrigin);
+                    return;
+                }
+
+                string token = GetOcrAuthToken(false);
+                if (string.IsNullOrEmpty(token))
+                {
+                    SendJson(ns, 503, new { ok = false, error = "No hay sesión activa para lectura automática de remitos. Verificá la conexión en Cuentas Corrientes." }, reqOrigin);
+                    return;
+                }
+
+                var reqBody = new Dictionary<string, object>();
+                reqBody["mode"] = "ticket";
+                reqBody["imageBase64"] = imgB64;
+                reqBody["mimeType"] = mimeType;
+                string reqJson = _json.Serialize(reqBody);
+
+                string respRaw = null;
+                try
+                {
+                    respRaw = HttpPostJson(MaySupabaseUrl + "/functions/v1/parse-ticket", MaySupabaseKey, token, reqJson, 45000);
+                }
+                catch (WebException wex)
+                {
+                    var wr = wex.Response as HttpWebResponse;
+                    if (wr != null && (int)wr.StatusCode == 401)
+                    {
+                        token = GetOcrAuthToken(true);
+                        if (!string.IsNullOrEmpty(token))
+                            respRaw = HttpPostJson(MaySupabaseUrl + "/functions/v1/parse-ticket", MaySupabaseKey, token, reqJson, 45000);
+                        else
+                            throw;
+                    }
+                    else throw;
+                }
+
+                var parsed = string.IsNullOrWhiteSpace(respRaw)
+                    ? new Dictionary<string, object>()
+                    : _json.Deserialize<Dictionary<string, object>>(respRaw);
+                parsed["ok"] = true;
+                SendJson(ns, 200, parsed, reqOrigin);
+            }
+            catch (WebException wex)
+            {
+                string detail = wex.Message;
+                try
+                {
+                    if (wex.Response != null)
+                    {
+                        using (var sr = new StreamReader(wex.Response.GetResponseStream(), Encoding.UTF8))
+                        {
+                            string t = sr.ReadToEnd();
+                            if (!string.IsNullOrWhiteSpace(t)) detail = t;
+                        }
+                    }
+                }
+                catch { }
+                SendJson(ns, 502, new { ok = false, error = "Error procesando imagen del remito: " + detail }, reqOrigin);
+            }
+            catch (Exception ex)
+            {
+                SendJson(ns, 500, new { ok = false, error = "Error interno OCR: " + ex.Message }, reqOrigin);
+            }
+        }
+
+        private string GetOcrAuthToken(bool forceRefresh)
+        {
+            lock (_ocrTokenLock)
+            {
+                long nowUnix = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                if (!forceRefresh && !string.IsNullOrEmpty(_ocrAccessToken) && _ocrTokenExpUnix > nowUnix + 120)
+                    return _ocrAccessToken;
+
+                try
+                {
+                    // Leer credenciales independientes desde mayoristas_service_auth
+                    HttpWebRequest cfgReq = (HttpWebRequest)WebRequest.Create(MainSupabaseUrl + "/rest/v1/sistema_config?clave=eq.mayoristas_service_auth&select=valor");
+                    cfgReq.Method = "GET";
+                    cfgReq.Timeout = 8000;
+                    cfgReq.Headers["apikey"] = MainSupabaseKey;
+                    cfgReq.Headers["Authorization"] = "Bearer " + MainSupabaseKey;
+                    string cfgRaw = "";
+                    using (HttpWebResponse resp = (HttpWebResponse)cfgReq.GetResponse())
+                    using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                        cfgRaw = sr.ReadToEnd();
+
+                    var rows = _json.Deserialize<List<object>>(cfgRaw);
+                    if (rows != null && rows.Count > 0)
+                    {
+                        var r0 = rows[0] as Dictionary<string, object>;
+                        string val = (r0 != null && r0.ContainsKey("valor") && r0["valor"] != null) ? Convert.ToString(r0["valor"]) : "";
+                        if (!string.IsNullOrWhiteSpace(val))
+                        {
+                            var authObj = _json.Deserialize<Dictionary<string, object>>(val);
+                            string eB64 = (authObj != null && authObj.ContainsKey("e") && authObj["e"] != null) ? Convert.ToString(authObj["e"]) : "";
+                            string pB64 = (authObj != null && authObj.ContainsKey("p") && authObj["p"] != null) ? Convert.ToString(authObj["p"]) : "";
+                            string email = !string.IsNullOrEmpty(eB64)
+                                ? Encoding.UTF8.GetString(Convert.FromBase64String(eB64))
+                                : ((authObj != null && authObj.ContainsKey("email") && authObj["email"] != null) ? Convert.ToString(authObj["email"]) : "");
+                            string pass = !string.IsNullOrEmpty(pB64)
+                                ? Encoding.UTF8.GetString(Convert.FromBase64String(pB64))
+                                : ((authObj != null && authObj.ContainsKey("password") && authObj["password"] != null) ? Convert.ToString(authObj["password"]) : "");
+
+                            if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(pass))
+                            {
+                                string loginBody = _json.Serialize(new Dictionary<string, object> { { "email", email }, { "password", pass } });
+                                string tokRaw = HttpPostJson(MaySupabaseUrl + "/auth/v1/token?grant_type=password", MaySupabaseKey, null, loginBody, 10000);
+                                var tokData = _json.Deserialize<Dictionary<string, object>>(tokRaw);
+                                if (tokData != null && tokData.ContainsKey("access_token") && tokData["access_token"] != null)
+                                {
+                                    _ocrAccessToken = Convert.ToString(tokData["access_token"]);
+                                    _ocrTokenExpUnix = nowUnix + 3000;
+                                    return _ocrAccessToken;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                return "";
+            }
+        }
+
+        private static string HttpPostJson(string url, string apiKey, string bearer, string jsonBody, int timeoutMs)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST";
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            req.ContentType = "application/json; charset=utf-8";
+            if (!string.IsNullOrEmpty(apiKey)) req.Headers["apikey"] = apiKey;
+            if (!string.IsNullOrEmpty(bearer)) req.Headers["Authorization"] = "Bearer " + bearer;
+            byte[] bytes = Encoding.UTF8.GetBytes(jsonBody ?? "{}");
+            req.ContentLength = bytes.Length;
+            using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                return sr.ReadToEnd();
         }
 
         private void SendJson(NetworkStream ns, int status, object payload, string reqOrigin = null)
