@@ -1261,15 +1261,19 @@ namespace SistemaVentasPos
                 string rubroRaw = Str(item, "rubro", "ALMACEN").Trim().ToUpperInvariant();
                 bool pesable = Bool(item, "esPesable", false);
 
-                string sector = NormalizeSectorLabel(rubroRaw);
-                double basePrice = EstimateRealisticPrice(ci, nom, rubroRaw, pesable, idx);
-                double iva = (rubroRaw == "CARNE" || rubroRaw == "VERDURA" || rubroRaw == "PANADERIA") ? 10.5 : 21.0;
+                string sector = NormalizeSectorLabel(Str(item, "sector", rubroRaw));
+                double iva = Num(item, "iva") > 0 ? Num(item, "iva") : ((rubroRaw == "CARNE" || rubroRaw == "VERDURA" || rubroRaw == "VERDULERIA" || rubroRaw == "PANADERIA") ? 10.5 : 21.0);
+                double basePrice = item.ContainsKey("precioBase") ? Num(item, "precioBase") : 0.0;
 
                 var preciosSuc = new Dictionary<string, object>();
-                preciosSuc["SUC-01"] = basePrice;
-                preciosSuc["SUC-02"] = RoundFriendly(basePrice * 1.03); // +3% lista Sucursal 2
-                preciosSuc["SUC-03"] = RoundFriendly(basePrice * 0.98); // -2% lista Sucursal 3
-                preciosSuc["FRIGO"] = RoundFriendly(basePrice * 0.85);
+                if (item.ContainsKey("preciosSucursal") && item["preciosSucursal"] is Dictionary<string, object>)
+                {
+                    foreach (var kv in (Dictionary<string, object>)item["preciosSucursal"])
+                    {
+                        double pv = Num((Dictionary<string, object>)item["preciosSucursal"], kv.Key);
+                        if (!string.IsNullOrWhiteSpace(kv.Key) && pv > 0) preciosSuc[kv.Key] = pv;
+                    }
+                }
 
                 var art = new Dictionary<string, object>();
                 art["codigoInterno"] = ci;
@@ -1281,6 +1285,7 @@ namespace SistemaVentasPos
                 art["iva"] = iva;
                 art["precioBase"] = basePrice;
                 art["preciosSucursal"] = preciosSuc;
+                art["preciosUpdatedAt"] = new Dictionary<string, object>();
                 art["activo"] = true;
                 result.Add(art);
                 idx++;

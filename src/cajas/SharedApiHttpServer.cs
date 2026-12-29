@@ -2305,7 +2305,12 @@ namespace SistemaVentasPos
 
                 string sucDefault = SharedLocalDatabase.Str(body, "sucursalId", "").Trim();
                 string actor = SharedLocalDatabase.Str(body, "usuario", "Administración");
+                bool reemplazarCatalogo = SharedLocalDatabase.Bool(body, "reemplazarCatalogo", false);
                 var articulos = SharedLocalDatabase.GetObjList(db, "articulos");
+                if (reemplazarCatalogo)
+                {
+                    articulos.Clear();
+                }
                 var byCode = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
                 var byBarcode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (object ao in articulos)
@@ -2422,6 +2427,15 @@ namespace SistemaVentasPos
                                 rowChanged = true;
                             }
                         }
+                        if (it.ContainsKey("iva") && SharedLocalDatabase.Num(it, "iva") > 0)
+                        {
+                            double newIva = SharedLocalDatabase.Num(it, "iva");
+                            if (Math.Abs(newIva - SharedLocalDatabase.Num(target, "iva")) > 0.01)
+                            {
+                                target["iva"] = newIva;
+                                rowChanged = true;
+                            }
+                        }
                         if (it.ContainsKey("precioBase") && SharedLocalDatabase.Num(it, "precioBase") >= 0)
                         {
                             double npb = SharedLocalDatabase.Num(it, "precioBase");
@@ -2479,7 +2493,7 @@ namespace SistemaVentasPos
                 }
 
                 SharedLocalDatabase.AddAudit(db, actor, "IMPORTACION_MASIVA_ARTICULOS", "Artículos",
-                    string.Format("Importación masiva: {0} creado(s), {1} actualizado(s), {2} sin cambios, {3} omitido(s)", creados, actualizados, sinCambios, omitidos), null);
+                    string.Format("Importación masiva{4}: {0} creado(s), {1} actualizado(s), {2} sin cambios, {3} omitido(s)", creados, actualizados, sinCambios, omitidos, reemplazarCatalogo ? " (reemplazo total de catálogo)" : ""), null);
 
                 var r = new Dictionary<string, object>();
                 r["ok"] = true;
@@ -2487,12 +2501,20 @@ namespace SistemaVentasPos
                 r["actualizados"] = actualizados;
                 r["sinCambios"] = sinCambios;
                 r["omitidos"] = omitidos;
+                r["reemplazarCatalogo"] = reemplazarCatalogo;
                 r["errores"] = errores;
                 return r;
             });
             if (_cloudSync != null && SharedLocalDatabase.Bool(resp, "ok", false))
             {
-                _cloudSync.PushPosStateAsync(false, false, false, true, false);
+                if (SharedLocalDatabase.Bool(resp, "reemplazarCatalogo", false))
+                {
+                    _cloudSync.EnqueueOrExecuteCloudAction("CATALOGO_REEMPLAZAR_TOTAL", new Dictionary<string, object>());
+                }
+                else
+                {
+                    _cloudSync.PushPosStateAsync(false, false, false, true, false);
+                }
             }
             return resp;
         }

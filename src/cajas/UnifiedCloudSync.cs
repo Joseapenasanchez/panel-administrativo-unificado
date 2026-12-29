@@ -1430,6 +1430,7 @@ namespace SistemaVentasPos
                 if (!string.IsNullOrEmpty(ci) && !byCode.ContainsKey(ci)) byCode[ci] = ad;
             }
 
+            var remoteCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (artRows != null)
             {
                 foreach (object ro in artRows)
@@ -1438,6 +1439,7 @@ namespace SistemaVentasPos
                     if (r == null) continue;
                     string ci = SharedLocalDatabase.Str(r, "codigo_interno", "").Trim();
                     if (string.IsNullOrEmpty(ci)) continue;
+                    remoteCodes.Add(ci);
                     Dictionary<string, object> target;
                     if (!byCode.ContainsKey(ci))
                     {
@@ -1466,6 +1468,30 @@ namespace SistemaVentasPos
                     target["precioBase"] = SharedLocalDatabase.Num(r, "precio_base");
                     target["activo"] = SharedLocalDatabase.Bool(r, "activo", true);
                     if (SharedLocalDatabase.Bool(r, "creado_en_pos", false)) target["creadoEnPos"] = true;
+                }
+
+                // En refresco completo, eliminar del caché local códigos viejos que ya no existen en la nube
+                if (isFullRefresh && remoteCodes.Count > 0)
+                {
+                    for (int i = arts.Count - 1; i >= 0; i--)
+                    {
+                        var ad = arts[i] as Dictionary<string, object>;
+                        if (ad == null) continue;
+                        string ci = SharedLocalDatabase.Str(ad, "codigoInterno", "").Trim();
+                        if (string.IsNullOrEmpty(ci)) continue;
+                        if (!remoteCodes.Contains(ci) && !SharedLocalDatabase.Bool(ad, "pendienteSyncLocal", false))
+                        {
+                            arts.RemoveAt(i);
+                            byCode.Remove(ci);
+                        }
+                    }
+                    // Limpiar precios residuales de sucursales demo (SUC-01/02/03/FRIGO)
+                    string[] demoKeys = new string[] { "SUC-01", "SUC-02", "SUC-03", "FRIGO" };
+                    foreach (var kv in byCode)
+                    {
+                        var ps = SharedLocalDatabase.GetDict(kv.Value, "preciosSucursal");
+                        foreach (string dk in demoKeys) ps.Remove(dk);
+                    }
                 }
             }
 
@@ -2097,6 +2123,14 @@ namespace SistemaVentasPos
                     HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?codigo_interno=eq." + esc, "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
                     HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos?codigo_interno=eq." + esc, "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 8000);
                     return true;
+                }
+
+                if (actionType == "CATALOGO_REEMPLAZAR_TOTAL")
+                {
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?codigo_interno=not.is.null", "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 15000);
+                    HttpJson(PosSupabaseUrl + "/rest/v1/pos_articulos?codigo_interno=not.is.null", "DELETE", PosSupabaseKey, PosSupabaseKey, null, "return=minimal", 15000);
+                    var snapFull = _db.ReadDbSnapshot();
+                    return PushPosSnapshotRelational(snapFull, false, false, false, true, false);
                 }
 
                 if (actionType == "MARCAR_ETIQUETAS_IMPRESAS")

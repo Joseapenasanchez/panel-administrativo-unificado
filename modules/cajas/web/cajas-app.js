@@ -1852,6 +1852,10 @@
             <label class="block font-semibold text-slate-700">3. Subí el archivo completado (.xlsx / .csv)</label>
             <input id="imp-file" type="file" accept=".xlsx,.xls,.csv" class="w-full px-2 py-2 rounded-lg border border-slate-300 bg-white" />
           </div>
+          <label class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 cursor-pointer text-amber-950">
+            <input id="imp-replace-all" type="checkbox" class="mt-0.5 rounded border-amber-400" />
+            <span><b>Reemplazar catálogo completo</b> (reescribe todos los códigos internos con los del Excel y limpia los códigos anteriores). Úsalo solo cuando subís una lista maestra completa reorganizada.</span>
+          </label>
           <div id="imp-preview" class="hidden rounded-xl border border-slate-200 bg-blue-50/60 p-3 text-slate-800"></div>
           <div class="flex justify-end gap-2">
             <button type="button" onclick="CajasApp.closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 bg-white font-semibold cursor-pointer">Cancelar</button>
@@ -1917,13 +1921,22 @@
 
       runBtn.onclick = async () => {
         if (!parsedItems.length) return;
+        const replaceAll = Boolean(document.getElementById('imp-replace-all') && document.getElementById('imp-replace-all').checked);
+        if (replaceAll) {
+          const okConfirm = await window.SuiteDialog.confirm(
+            `Se va a reemplazar TODO el catálogo actual por los ${parsedItems.length} artículos del Excel (reescribiendo códigos internos y precios). ¿Deseás continuar?`,
+            { title: 'Confirmar reemplazo de catálogo', confirmText: 'Sí, reemplazar todo', danger: true }
+          );
+          if (!okConfirm) return;
+        }
         runBtn.disabled = true;
-        runBtn.textContent = 'Importando...';
+        runBtn.textContent = replaceAll ? 'Reemplazando catálogo...' : 'Importando...';
         try {
           const sucId = sucSel.value;
           const res = await this.api('/api/articulos/importar-masivo', {
             sucursalId: sucId,
             usuario: this.getAdminActorName(),
+            reemplazarCatalogo: replaceAll,
             items: parsedItems
           });
           await this.reload();
