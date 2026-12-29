@@ -743,6 +743,10 @@ namespace SistemaVentasPos
                         if (posCierresRows != null)
                         {
                             local["cierresCaja"] = ExtractDataObjects(posCierresRows);
+                            if (posCierresRows.Count == 0 && (posTurnosRows == null || posTurnosRows.Count == 0))
+                            {
+                                local["ultimoSaldoDejadoPorPuesto"] = new Dictionary<string, object>();
+                            }
                         }
                         if (posVentasRows != null)
                         {

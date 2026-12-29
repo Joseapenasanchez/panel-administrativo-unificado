@@ -608,8 +608,8 @@ namespace PanelAdministrativoUnificado
                 }
 
                 var retRows = FetchSupabaseList("/rest/v1/pos_retiros_pendientes?estado=eq.PENDIENTE&select=id,sucursal_nombre,cajero,monto_declarado&order=created_at.desc&limit=50");
-                var pagRows = FetchSupabaseList("/rest/v1/tesoreria_pagos_pendientes?status=eq.pendiente&select=id,description,amount&order=created_at.desc&limit=50");
-                var cieRows = FetchSupabaseList("/rest/v1/pos_cierres?estado=eq.PENDIENTE&select=id,sucursal_nombre,cajero,diferencia&order=created_at.desc&limit=50");
+                var pagRows = FetchSupabaseList("/rest/v1/tesoreria_pagos_pendientes?status=eq.pendiente&select=id,client_name,notes,amount&order=created_at.desc&limit=50");
+                var cieRows = FetchSupabaseList("/rest/v1/pos_cierres_caja?estado=eq.PENDIENTE&select=id,puesto_key,sucursal_id,estado,data&order=updated_at.desc&limit=50");
 
                 if (!_alertMonitorSeeded)
                 {
@@ -638,7 +638,9 @@ namespace PanelAdministrativoUnificado
                     string id = DictStr(p, "id");
                     if (string.IsNullOrEmpty(id) || _seenPagosPend.Contains(id)) continue;
                     _seenPagosPend.Add(id);
-                    string desc = DictStr(p, "description", "Pago pendiente");
+                    string cli = DictStr(p, "client_name", "");
+                    string notes = DictStr(p, "notes", "Pago pendiente");
+                    string desc = !string.IsNullOrEmpty(cli) ? (cli + " — " + notes) : notes;
                     double amt = DictNum(p, "amount");
                     ShowModuleAlert("tesoreria_pagos", "Pago Pendiente en Tesorería",
                         string.Format("{0} · $ {1:N2}", desc, amt),
@@ -650,9 +652,11 @@ namespace PanelAdministrativoUnificado
                     string id = DictStr(c, "id");
                     if (string.IsNullOrEmpty(id) || _seenCierresPend.Contains(id)) continue;
                     _seenCierresPend.Add(id);
-                    string suc = DictStr(c, "sucursal_nombre", "Sucursal");
-                    string caj = DictStr(c, "cajero", "Cajero");
-                    double diff = DictNum(c, "diferencia");
+                    var cData = c.ContainsKey("data") ? c["data"] as Dictionary<string, object> : null;
+                    string suc = DictStr(cData, "sucursalNombre", DictStr(c, "puesto_key", "Sucursal"));
+                    string caj = DictStr(cData, "cajero", "Cajero");
+                    double diff = DictNum(cData, "diferenciaTotal");
+                    if (Math.Abs(diff) < 0.01) diff = DictNum(cData, "diferenciaEfectivo");
                     ShowModuleAlert("cajas_arqueos", "Nuevo Cierre de Caja",
                         string.Format("{0} · {1} · Dif: $ {2:N2}", suc, caj, diff),
                         Math.Abs(diff) > 1 ? ToolTipIcon.Warning : ToolTipIcon.Info, "cajas");

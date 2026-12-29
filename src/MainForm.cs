@@ -80,8 +80,9 @@ namespace PanelAdministrativoUnificado
 
             Text = _config.suiteName;
             Icon = appIcon;
-            Size = new Size(1420, 890);
-            MinimumSize = new Size(1060, 660);
+            Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1366, 768);
+            Size = new Size(Math.Min(1380, Math.Max(860, wa.Width - 40)), Math.Min(860, Math.Max(560, wa.Height - 40)));
+            MinimumSize = new Size(800, 520);
             StartPosition = FormStartPosition.CenterScreen;
             WindowState = FormWindowState.Maximized;
             BackColor = Color.FromArgb(15, 23, 42);
@@ -89,6 +90,13 @@ namespace PanelAdministrativoUnificado
             BuildLayout();
             ApplyUserPermissions(_currentUser);
             Load += MainForm_Load;
+            Resize += (s, e) =>
+            {
+                if (Width < 1160 && !_sidebarCollapsed && !string.Equals(_activeModuleId, "hub", StringComparison.OrdinalIgnoreCase))
+                    SetSidebarCollapsed(true);
+                LayoutSidebarNav();
+                PositionTopBarControls();
+            };
             FormClosing += MainForm_FormClosing;
         }
 
@@ -185,9 +193,10 @@ namespace PanelAdministrativoUnificado
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
                 AutoScroll = true,
-                Padding = new Padding(8, 12, 8, 10),
+                Padding = new Padding(8, 8, 8, 8),
                 BackColor = Color.FromArgb(15, 23, 42)
             };
+            _navList.Resize += (s, e) => LayoutSidebarNav();
 
             AddNavButton("hub", "Inicio", "home", "Resumen ejecutivo y módulos", Color.FromArgb(37, 99, 235));
             foreach (var m in _config.modules)
@@ -363,6 +372,7 @@ namespace PanelAdministrativoUnificado
                 _btnLogout.Location = new Point(8, showVencAlerts ? 46 : 8);
             }
             _userLabel.Text = loggedIn ? ("Usuario: " + user.nombre_completo) : "Acceso restringido";
+            LayoutSidebarNav();
             PositionTopBarControls();
 
             if (!loggedIn)
@@ -699,6 +709,40 @@ namespace PanelAdministrativoUnificado
                     b.Invalidate();
                 }
             }
+            LayoutSidebarNav();
+        }
+
+        private void LayoutSidebarNav()
+        {
+            if (_navList == null || _navButtons.Count == 0) return;
+            int visibleCount = 0;
+            foreach (var kv in _navButtons)
+            {
+                if (kv.Value.Visible) visibleCount++;
+            }
+            if (visibleCount <= 0) return;
+
+            int availH = Math.Max(200, _navList.ClientSize.Height - 16);
+            int gap = availH < 480 ? 2 : 3;
+            int targetH = (availH - (visibleCount * gap)) / visibleCount;
+            if (targetH > 42) targetH = 42;
+            if (targetH < 28) targetH = 28;
+
+            bool needsScroll = (visibleCount * (targetH + gap)) > availH;
+            int innerW = (_sidebarCollapsed ? SIDEBAR_COLLAPSED : SIDEBAR_EXPANDED) - (needsScroll ? 26 : 16);
+            if (innerW < 34) innerW = 34;
+
+            _navList.SuspendLayout();
+            foreach (var kv in _navButtons)
+            {
+                var btn = kv.Value;
+                if (!btn.Visible) continue;
+                btn.Width = innerW;
+                btn.Height = targetH;
+                btn.Margin = new Padding(0, 0, 0, gap);
+                btn.Invalidate();
+            }
+            _navList.ResumeLayout(true);
         }
 
         private async void MainForm_Load(object sender, EventArgs e)

@@ -2133,6 +2133,71 @@
     },
   };
 
+  // =========================================================================
+  // AJUSTE RESPONSIVO AUTOMÁTICO DE MENÚ Y PANTALLA EN TODOS LOS MÓDULOS
+  // =========================================================================
+  (function injectResponsiveSuiteLayout() {
+    if (document.getElementById("suite-responsive-layout-css")) return;
+    const style = document.createElement("style");
+    style.id = "suite-responsive-layout-css";
+    style.textContent = `
+      html, body {
+        width: 100%;
+        max-width: 100vw;
+        overflow-x: hidden !important;
+      }
+      body > div.flex, body > div.min-h-screen {
+        max-width: 100vw;
+      }
+      main {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        overflow-x: hidden;
+      }
+      aside {
+        max-width: 100%;
+      }
+      aside nav {
+        scrollbar-width: thin;
+      }
+      @media (max-width: 1280px) {
+        aside.lg\\:w-60, aside.lg\\:w-64, aside.w-64, aside.w-60 {
+          width: 12.75rem !important;
+        }
+        main {
+          padding: 1rem 1.15rem !important;
+        }
+      }
+      @media (max-width: 1024px) {
+        aside.lg\\:w-60, aside.lg\\:w-64, aside.w-64, aside.w-60 {
+          width: 100% !important;
+        }
+        aside nav {
+          flex-wrap: nowrap !important;
+          overflow-x: auto !important;
+          -webkit-overflow-scrolling: touch;
+        }
+        main {
+          padding: 0.85rem 0.9rem !important;
+        }
+      }
+      @media (max-height: 760px) {
+        aside nav button, aside nav a {
+          padding-top: 0.42rem !important;
+          padding-bottom: 0.42rem !important;
+        }
+        main {
+          padding-top: 0.85rem !important;
+          padding-bottom: 0.85rem !important;
+        }
+      }
+      .overflow-x-auto {
+        max-width: 100%;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  })();
+
   window.SuiteContext.init();
   setInterval(() => window.SuiteContext.init(), 15000);
   setTimeout(() => window.SuiteUpdater.poll(), 2000);
