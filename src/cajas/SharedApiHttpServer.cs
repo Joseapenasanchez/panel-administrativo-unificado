@@ -25,6 +25,8 @@ namespace SistemaVentasPos
         private volatile bool _running = false;
         private Timer _arcaQueueTimer;
         private readonly object _arcaWorkerLock = new object();
+        private readonly object _voidInFlightLock = new object();
+        private readonly HashSet<string> _voidInFlightIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly UnifiedCloudSync _cloudSync;
         private readonly bool _enableCloudSync;
 
@@ -53,8 +55,8 @@ namespace SistemaVentasPos
             _running = true;
             Thread t = new Thread(AcceptLoop) { IsBackground = true };
             t.Start();
-            _arcaQueueTimer = new Timer(_ => TryAutoProcessArcaQueue(), null, 3500, 4000);
-            if (_cloudSync != null) _cloudSync.StartBackgroundSync(4000);
+            _arcaQueueTimer = new Timer(_ => TryAutoProcessArcaQueue(), null, 5000, 10000);
+            if (_cloudSync != null) _cloudSync.StartBackgroundSync(10000);
         }
 
         public void Stop()
@@ -2010,147 +2012,187 @@ namespace SistemaVentasPos
         // Anular ticket o emitir Nota de Crédito (SÍ exige supervisor)
         private Dictionary<string, object> ApiAnularVenta(Dictionary<string, object> body)
         {
-            return _db.Mutate(db =>
+            string reqVentaId = SharedLocalDatabase.Str(body, "ventaId", "").Trim();
+            if (string.IsNullOrEmpty(reqVentaId)) return ErrorResp("Falta el identificador del ticket a anular.");
+
+            // Candado estricto por ventaId para evitar doble Nota de Crédito por doble clic o reintento concurrente
+            lock (_voidInFlightLock)
             {
-                string ventaId = SharedLocalDatabase.Str(body, "ventaId", "");
-                string autorizadoPor = SharedLocalDatabase.Str(body, "autorizadoPor", "");
-                string metodoAut = SharedLocalDatabase.Str(body, "metodoAutorizacion", "SUPERVISOR");
-                string motivo = SharedLocalDatabase.Str(body, "motivo", "Anulación / Devolución");
+                if (_voidInFlightIds.Contains(reqVentaId))
+                    return ErrorResp("Ya se está procesando la anulación / Nota de Crédito de este comprobante. Espere un instante.");
+                _voidInFlightIds.Add(reqVentaId);
+            }
 
-                if (string.IsNullOrWhiteSpace(autorizadoPor))
-                    return ErrorResp("Se requiere autorización de Supervisor (clave o llavero) para anular o emitir Nota de Crédito.");
-
-                var ventas = SharedLocalDatabase.GetObjList(db, "ventas");
-                var vta = FindById(ventas, ventaId);
-                if (vta == null) return ErrorResp("Ticket no encontrado.");
-                if (SharedLocalDatabase.Str(vta, "estado", "ACTIVA") != "ACTIVA")
-                    return ErrorResp("El comprobante ya fue anulado previamente.");
-
-                // Revertir saldo Cuenta Corriente si corresponde
-                double ctaCteMonto = SumMetodoInVenta(vta, "CUENTA_CORRIENTE");
-                string cliId = SharedLocalDatabase.Str(vta, "clienteId", "CLI-CF");
-                if (ctaCteMonto > 0 && cliId != "CLI-CF")
+            try
+            {
+                return _db.Mutate(db =>
                 {
-                    var cliObj = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
-                    if (cliObj != null)
+                    string ventaId = reqVentaId;
+                    string autorizadoPor = SharedLocalDatabase.Str(body, "autorizadoPor", "");
+                    string metodoAut = SharedLocalDatabase.Str(body, "metodoAutorizacion", "SUPERVISOR");
+                    string motivo = SharedLocalDatabase.Str(body, "motivo", "Anulación / Devolución");
+
+                    if (string.IsNullOrWhiteSpace(autorizadoPor))
+                        return ErrorResp("Se requiere autorización de Supervisor (clave o llavero) para anular o emitir Nota de Crédito.");
+
+                    var ventas = SharedLocalDatabase.GetObjList(db, "ventas");
+                    var vta = FindById(ventas, ventaId);
+                    if (vta == null) return ErrorResp("Ticket no encontrado.");
+                    if (SharedLocalDatabase.Str(vta, "estado", "ACTIVA") != "ACTIVA"
+                        || (vta.ContainsKey("notaCredito") && vta["notaCredito"] != null)
+                        || string.Equals(SharedLocalDatabase.Str(vta, "arcaNcEstado", ""), "PENDIENTE_COLA", StringComparison.OrdinalIgnoreCase))
+                        return ErrorResp("Este comprobante ya fue anulado o tiene una Nota de Crédito emitida/en cola.");
+
+                    string tipoOrig = SharedLocalDatabase.Str(vta, "tipoComprobante", "PRESUPUESTO");
+                    bool eraFiscal = tipoOrig.StartsWith("FACTURA_");
+                    bool eraContingencia = string.Equals(tipoOrig, "CONTINGENCIA_ARCA", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(SharedLocalDatabase.Str(vta, "arcaEstado", ""), "PENDIENTE_COLA", StringComparison.OrdinalIgnoreCase);
+                    Dictionary<string, object> notaCredito = null;
+                    bool ncEnColaOffline = false;
+
+                    if (eraFiscal)
                     {
-                        cliObj["saldoActual"] = Math.Max(0, Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") - ctaCteMonto, 2));
+                        string sucId = SharedLocalDatabase.Str(vta, "sucursalId", "SUC-01");
+                        var rsNc = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId) ?? SharedLocalDatabase.GetDict(db, "arcaConfig");
+                        int pv = SharedLocalDatabase.IntVal(vta, "emisorPuntoVenta");
+                        if (pv <= 0) pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                        if (pv <= 0) pv = GetSucursalPv(db, sucId);
+                        string letra = tipoOrig.Replace("FACTURA_", "");
+                        int origNro = SharedLocalDatabase.IntVal(vta, "nroCorto");
+                        double totVta = SharedLocalDatabase.Num(vta, "total");
+                        var ivaBd = vta.ContainsKey("ivaBreakdown") && vta["ivaBreakdown"] is Dictionary<string, object>
+                            ? (Dictionary<string, object>)vta["ivaBreakdown"]
+                            : ArcaWsClient.ComputeItemsIvaBreakdown(vta.ContainsKey("items") ? vta["items"] as IEnumerable : null, totVta);
+
+                        bool onlineArca = IsArcaOnline(rsNc);
+                        ArcaWsClient.ArcaCaeResponse ncRes = null;
+                        if (onlineArca)
+                        {
+                            ncRes = ArcaWsClient.SolicitarNotaCreditoReal(
+                                _db.AppDataDir, rsNc, pv, letra, pv, origNro,
+                                SharedLocalDatabase.Str(vta, "clienteCuit", ""),
+                                SharedLocalDatabase.Str(vta, "clienteCondicionIva", "Consumidor Final"),
+                                totVta, ivaBd);
+                        }
+
+                        if (!onlineArca || (ncRes != null && !ncRes.ok && ncRes.networkError))
+                        {
+                            // Sin internet o sin conexión con ARCA: encolar UNA sola Nota de Crédito y bloquear el ticket inmediatamente
+                            ncEnColaOffline = true;
+                            vta["arcaNcEstado"] = "PENDIENTE_COLA";
+                            vta["ncPendiente"] = true;
+                            vta["arcaNcUltimoError"] = ncRes != null ? (ncRes.error ?? "Sin conexión con ARCA") : "Sin conexión con ARCA";
+                        }
+                        else if (ncRes == null || !ncRes.ok)
+                        {
+                            return ErrorResp("ARCA rechazó la Nota de Crédito electrónica: " + (ncRes != null && !string.IsNullOrEmpty(ncRes.error) ? ncRes.error : "Verifique conexión y certificado."));
+                        }
+                        else
+                        {
+                            string numNc = string.Format("{0:D4}-{1:D8}", pv, ncRes.nroFiscal);
+                            string codNc = letra == "A" ? "003" : (letra == "C" ? "013" : "008");
+                            notaCredito = new Dictionary<string, object>();
+                            notaCredito["numero"] = numNc;
+                            notaCredito["nroFiscal"] = ncRes.nroFiscal;
+                            notaCredito["puntoVenta"] = pv;
+                            notaCredito["letra"] = letra;
+                            notaCredito["cbteTipo"] = ncRes.cbteTipo;
+                            notaCredito["cbteTipoCodigo"] = codNc;
+                            notaCredito["tipo"] = "NOTA_CREDITO_" + letra;
+                            notaCredito["comprobanteAsociado"] = SharedLocalDatabase.Str(vta, "numero", "");
+                            notaCredito["comprobanteAsociadoTipo"] = tipoOrig;
+                            notaCredito["total"] = totVta;
+                            notaCredito["ivaBreakdown"] = ivaBd;
+                            notaCredito["cae"] = ncRes.cae;
+                            notaCredito["vtoCae"] = ncRes.vtoCae;
+                            notaCredito["qrUrl"] = ncRes.qrUrl;
+                            notaCredito["modo"] = SharedLocalDatabase.Str(rsNc, "modo", "HOMOLOGACION");
+                            notaCredito["fechaHora"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                            vta["notaCredito"] = notaCredito;
+                            vta["arcaNcEstado"] = "EMITIDA";
+                            vta["ncPendiente"] = false;
+                        }
                     }
-                }
 
-                string tipoOrig = SharedLocalDatabase.Str(vta, "tipoComprobante", "PRESUPUESTO");
-                bool eraFiscal = tipoOrig.StartsWith("FACTURA_");
-                bool eraContingencia = string.Equals(tipoOrig, "CONTINGENCIA_ARCA", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(SharedLocalDatabase.Str(vta, "arcaEstado", ""), "PENDIENTE_COLA", StringComparison.OrdinalIgnoreCase);
-                Dictionary<string, object> notaCredito = null;
-
-                vta["estado"] = "ANULADA";
-                vta["anuladaHora"] = DateTime.Now.ToString("HH:mm");
-                vta["anuladaPor"] = autorizadoPor;
-                vta["anuladaMotivo"] = motivo;
-
-                if (eraContingencia)
-                {
-                    // Quitar de la cola pendiente ARCA para que jamás se facture al volver internet
-                    var colaArca = SharedLocalDatabase.GetObjList(db, "arcaColaPendientes");
-                    string vid = SharedLocalDatabase.Str(vta, "id", "");
-                    for (int ci = colaArca.Count - 1; ci >= 0; ci--)
-                    {
-                        var cd = colaArca[ci] as Dictionary<string, object>;
-                        if (cd != null && string.Equals(SharedLocalDatabase.Str(cd, "ventaId", ""), vid, StringComparison.OrdinalIgnoreCase))
-                            colaArca.RemoveAt(ci);
-                    }
-                    vta["arcaEstado"] = "ANULADA_SIN_EMITIR";
-                }
-
-                if (eraFiscal)
-                {
-                    string sucId = SharedLocalDatabase.Str(vta, "sucursalId", "SUC-01");
-                    var rsNc = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId) ?? SharedLocalDatabase.GetDict(db, "arcaConfig");
-                    int pv = SharedLocalDatabase.IntVal(vta, "emisorPuntoVenta");
-                    if (pv <= 0) pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
-                    if (pv <= 0) pv = GetSucursalPv(db, sucId);
-                    string letra = tipoOrig.Replace("FACTURA_", "");
-                    int origNro = SharedLocalDatabase.IntVal(vta, "nroCorto");
-                    double totVta = SharedLocalDatabase.Num(vta, "total");
-                    var ivaBd = vta.ContainsKey("ivaBreakdown") && vta["ivaBreakdown"] is Dictionary<string, object>
-                        ? (Dictionary<string, object>)vta["ivaBreakdown"]
-                        : ArcaWsClient.ComputeItemsIvaBreakdown(vta.ContainsKey("items") ? vta["items"] as IEnumerable : null, totVta);
-
-                    var ncRes = ArcaWsClient.SolicitarNotaCreditoReal(
-                        _db.AppDataDir, rsNc, pv, letra, pv, origNro,
-                        SharedLocalDatabase.Str(vta, "clienteCuit", ""),
-                        SharedLocalDatabase.Str(vta, "clienteCondicionIva", "Consumidor Final"),
-                        totVta, ivaBd);
-
-                    if (!ncRes.ok)
-                    {
-                        vta["estado"] = "ACTIVA";
-                        return ErrorResp("ARCA rechazó la Nota de Crédito electrónica: " + (ncRes.error ?? "Verifique conexión y certificado."));
-                    }
-
-                    string numNc = string.Format("{0:D4}-{1:D8}", pv, ncRes.nroFiscal);
-                    string codNc = letra == "A" ? "003" : (letra == "C" ? "013" : "008");
-                    notaCredito = new Dictionary<string, object>();
-                    notaCredito["numero"] = numNc;
-                    notaCredito["nroFiscal"] = ncRes.nroFiscal;
-                    notaCredito["puntoVenta"] = pv;
-                    notaCredito["letra"] = letra;
-                    notaCredito["cbteTipo"] = ncRes.cbteTipo;
-                    notaCredito["cbteTipoCodigo"] = codNc;
-                    notaCredito["tipo"] = "NOTA_CREDITO_" + letra;
-                    notaCredito["comprobanteAsociado"] = SharedLocalDatabase.Str(vta, "numero", "");
-                    notaCredito["comprobanteAsociadoTipo"] = tipoOrig;
-                    notaCredito["total"] = totVta;
-                    notaCredito["ivaBreakdown"] = ivaBd;
-                    notaCredito["cae"] = ncRes.cae;
-                    notaCredito["vtoCae"] = ncRes.vtoCae;
-                    notaCredito["qrUrl"] = ncRes.qrUrl;
-                    notaCredito["modo"] = SharedLocalDatabase.Str(rsNc, "modo", "HOMOLOGACION");
-                    notaCredito["fechaHora"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-                    vta["notaCredito"] = notaCredito;
-                }
-
-                SharedLocalDatabase.AddAudit(db, autorizadoPor, eraFiscal ? "NOTA_DE_CREDITO_ARCA" : "ANULACION_TICKET", "POS Caja",
-                    string.Format("[{0}] Ticket {1}{2} ($ {3:N2}) · Motivo: {4}",
-                        metodoAut, vta["numero"],
-                        notaCredito != null ? (" -> NC " + notaCredito["numero"]) : "",
-                        SharedLocalDatabase.Num(vta, "total"), motivo), null);
-
-                if (_cloudSync != null)
-                {
-                    _cloudSync.PushPosStateAsync(true, false, true, false, false);
-                    _cloudSync.EnqueueOrExecuteCloudAction("AUDITORIA_SISTEMA", new Dictionary<string, object>
-                    {
-                        { "usuario", autorizadoPor },
-                        { "accion", eraFiscal ? "NOTA_DE_CREDITO_ARCA" : "ANULACION_TICKET" },
-                        { "entidad", "Ticket " + SharedLocalDatabase.Str(vta, "numero", "") + (notaCredito != null ? (" -> NC " + notaCredito["numero"]) : "") },
-                        { "detalle", "Motivo: " + motivo }
-                    });
+                    // Revertir saldo Cuenta Corriente una única vez
+                    double ctaCteMonto = SumMetodoInVenta(vta, "CUENTA_CORRIENTE");
+                    string cliId = SharedLocalDatabase.Str(vta, "clienteId", "CLI-CF");
                     if (ctaCteMonto > 0 && cliId != "CLI-CF")
                     {
-                        var cliForRev = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
-                        _cloudSync.EnqueueOrExecuteCloudAction("CTACTE_ANULAR_TIQUE", new Dictionary<string, object>
+                        var cliObj = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
+                        if (cliObj != null)
                         {
-                            { "ventaId", SharedLocalDatabase.Str(vta, "id", "") },
-                            { "clienteId", ResolveMayoristaClientId(cliForRev, cliId) },
-                            { "clienteNombre", cliForRev != null ? SharedLocalDatabase.Str(cliForRev, "nombre", "") : SharedLocalDatabase.Str(vta, "clienteNombre", "") },
-                            { "sucursalNombre", SharedLocalDatabase.Str(vta, "sucursalNombre", "") },
-                            { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
-                            { "monto", ctaCteMonto },
-                            { "numero", SharedLocalDatabase.Str(vta, "numero", "") },
-                            { "notaCreditoNumero", notaCredito != null ? SharedLocalDatabase.Str(notaCredito, "numero", "") : "" },
-                            { "motivo", motivo }
-                        });
+                            cliObj["saldoActual"] = Math.Max(0, Math.Round(SharedLocalDatabase.Num(cliObj, "saldoActual") - ctaCteMonto, 2));
+                        }
                     }
-                }
 
-                var r = new Dictionary<string, object>();
-                r["ok"] = true;
-                r["venta"] = vta;
-                if (notaCredito != null) r["notaCredito"] = notaCredito;
-                return r;
-            });
+                    vta["estado"] = "ANULADA";
+                    vta["anuladaHora"] = DateTime.Now.ToString("HH:mm");
+                    vta["anuladaPor"] = autorizadoPor;
+                    vta["anuladaMotivo"] = motivo;
+
+                    if (eraContingencia)
+                    {
+                        var colaArca = SharedLocalDatabase.GetObjList(db, "arcaColaPendientes");
+                        string vid = SharedLocalDatabase.Str(vta, "id", "");
+                        for (int ci = colaArca.Count - 1; ci >= 0; ci--)
+                        {
+                            var cd = colaArca[ci] as Dictionary<string, object>;
+                            if (cd != null && string.Equals(SharedLocalDatabase.Str(cd, "ventaId", ""), vid, StringComparison.OrdinalIgnoreCase))
+                                colaArca.RemoveAt(ci);
+                        }
+                        vta["arcaEstado"] = "ANULADA_SIN_EMITIR";
+                    }
+
+                    SharedLocalDatabase.AddAudit(db, autorizadoPor, eraFiscal ? (ncEnColaOffline ? "NOTA_CREDITO_EN_COLA" : "NOTA_DE_CREDITO_ARCA") : "ANULACION_TICKET", "POS Caja",
+                        string.Format("[{0}] Ticket {1}{2} ($ {3:N2}) · Motivo: {4}",
+                            metodoAut, vta["numero"],
+                            notaCredito != null ? (" -> NC " + notaCredito["numero"]) : (ncEnColaOffline ? " -> NC EN COLA OFFLINE" : ""),
+                            SharedLocalDatabase.Num(vta, "total"), motivo), null);
+
+                    if (_cloudSync != null)
+                    {
+                        _cloudSync.PushPosStateAsync(true, false, true, false, false);
+                        _cloudSync.EnqueueOrExecuteCloudAction("AUDITORIA_SISTEMA", new Dictionary<string, object>
+                        {
+                            { "usuario", autorizadoPor },
+                            { "accion", eraFiscal ? (ncEnColaOffline ? "NOTA_CREDITO_EN_COLA" : "NOTA_DE_CREDITO_ARCA") : "ANULACION_TICKET" },
+                            { "entidad", "Ticket " + SharedLocalDatabase.Str(vta, "numero", "") + (notaCredito != null ? (" -> NC " + notaCredito["numero"]) : "") },
+                            { "detalle", "Motivo: " + motivo }
+                        });
+                        if (ctaCteMonto > 0 && cliId != "CLI-CF")
+                        {
+                            var cliForRev = FindById(SharedLocalDatabase.GetObjList(db, "clientes"), cliId);
+                            _cloudSync.EnqueueOrExecuteCloudAction("CTACTE_ANULAR_TIQUE", new Dictionary<string, object>
+                            {
+                                { "ventaId", SharedLocalDatabase.Str(vta, "id", "") },
+                                { "clienteId", ResolveMayoristaClientId(cliForRev, cliId) },
+                                { "clienteNombre", cliForRev != null ? SharedLocalDatabase.Str(cliForRev, "nombre", "") : SharedLocalDatabase.Str(vta, "clienteNombre", "") },
+                                { "sucursalNombre", SharedLocalDatabase.Str(vta, "sucursalNombre", "") },
+                                { "fecha", DateTime.Now.ToString("yyyy-MM-dd") },
+                                { "monto", ctaCteMonto },
+                                { "numero", SharedLocalDatabase.Str(vta, "numero", "") },
+                                { "notaCreditoNumero", notaCredito != null ? SharedLocalDatabase.Str(notaCredito, "numero", "") : "" },
+                                { "motivo", motivo }
+                            });
+                        }
+                    }
+
+                    var r = new Dictionary<string, object>();
+                    r["ok"] = true;
+                    r["venta"] = vta;
+                    r["ncEnCola"] = ncEnColaOffline;
+                    if (notaCredito != null) r["notaCredito"] = notaCredito;
+                    return r;
+                });
+            }
+            finally
+            {
+                lock (_voidInFlightLock)
+                {
+                    _voidInFlightIds.Remove(reqVentaId);
+                }
+            }
         }
 
         private static double SumMetodoInVenta(Dictionary<string, object> vta, string targetMetodo)
@@ -2996,11 +3038,11 @@ namespace SistemaVentasPos
             {
                 var v = o as Dictionary<string, object>;
                 if (v == null) continue;
-                if (SharedLocalDatabase.Str(v, "estado", "ACTIVA") == "ACTIVA" &&
-                    SharedLocalDatabase.Str(v, "arcaEstado", "") == "PENDIENTE_COLA")
-                {
-                    count++;
-                }
+                bool pendFac = SharedLocalDatabase.Str(v, "estado", "ACTIVA") == "ACTIVA" &&
+                    SharedLocalDatabase.Str(v, "arcaEstado", "") == "PENDIENTE_COLA";
+                bool pendNc = SharedLocalDatabase.Str(v, "arcaNcEstado", "") == "PENDIENTE_COLA" &&
+                    (!v.ContainsKey("notaCredito") || v["notaCredito"] == null);
+                if (pendFac || pendNc) count++;
             }
             return count;
         }
@@ -3218,8 +3260,101 @@ namespace SistemaVentasPos
                             string.Format("Reconectado con ARCA: FACTURA {0} N° {1} (CAE {2}) emitida e impresa automáticamente",
                             letra, numOficial, arcaData["cae"]), null);
                     }
+
+                    // Segunda pasada: Notas de Crédito en cola offline (se emiten UNA sola vez al volver internet/ARCA)
+                    if (onlineNow)
+                    {
+                        for (int i = ventas.Count - 1; i >= 0; i--)
+                        {
+                            var vta = ventas[i] as Dictionary<string, object>;
+                            if (vta == null) continue;
+                            if (!string.Equals(SharedLocalDatabase.Str(vta, "arcaNcEstado", ""), "PENDIENTE_COLA", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (vta.ContainsKey("notaCredito") && vta["notaCredito"] != null) { vta["arcaNcEstado"] = "EMITIDA_DESDE_COLA"; vta["ncPendiente"] = false; continue; }
+
+                            string tipoOrig = SharedLocalDatabase.Str(vta, "tipoComprobante", "");
+                            if (!tipoOrig.StartsWith("FACTURA_")) { vta["arcaNcEstado"] = ""; vta["ncPendiente"] = false; continue; }
+
+                            string sucId = SharedLocalDatabase.Str(vta, "sucursalId", "SUC-01");
+                            var rsNc = SharedLocalDatabase.GetRazonSocialForSucursal(db, sucId) ?? arcaCfg;
+                            if (!IsArcaOnline(rsNc)) { onlineNow = false; break; }
+                            int pv = SharedLocalDatabase.IntVal(vta, "emisorPuntoVenta");
+                            if (pv <= 0) pv = SharedLocalDatabase.GetPuntoVentaForSucursal(db, sucId);
+                            if (pv <= 0) pv = GetSucursalPv(db, sucId);
+                            string letra = tipoOrig.Replace("FACTURA_", "");
+                            int origNro = SharedLocalDatabase.IntVal(vta, "nroCorto");
+                            double totVta = SharedLocalDatabase.Num(vta, "total");
+                            var ivaBd = vta.ContainsKey("ivaBreakdown") && vta["ivaBreakdown"] is Dictionary<string, object>
+                                ? (Dictionary<string, object>)vta["ivaBreakdown"]
+                                : ArcaWsClient.ComputeItemsIvaBreakdown(vta.ContainsKey("items") ? vta["items"] as IEnumerable : null, totVta);
+
+                            var ncRes = ArcaWsClient.SolicitarNotaCreditoReal(
+                                _db.AppDataDir, rsNc, pv, letra, pv, origNro,
+                                SharedLocalDatabase.Str(vta, "clienteCuit", ""),
+                                SharedLocalDatabase.Str(vta, "clienteCondicionIva", "Consumidor Final"),
+                                totVta, ivaBd);
+
+                            if (!ncRes.ok)
+                            {
+                                vta["arcaNcUltimoError"] = ncRes.error ?? "Error al autorizar Nota de Crédito en ARCA";
+                                if (ncRes.networkError) { onlineNow = false; break; }
+                                continue;
+                            }
+
+                            string numNc = string.Format("{0:D4}-{1:D8}", pv, ncRes.nroFiscal);
+                            string codNc = letra == "A" ? "003" : (letra == "C" ? "013" : "008");
+                            var ncObj = new Dictionary<string, object>();
+                            ncObj["numero"] = numNc;
+                            ncObj["nroFiscal"] = ncRes.nroFiscal;
+                            ncObj["puntoVenta"] = pv;
+                            ncObj["letra"] = letra;
+                            ncObj["cbteTipo"] = ncRes.cbteTipo;
+                            ncObj["cbteTipoCodigo"] = codNc;
+                            ncObj["tipo"] = "NOTA_CREDITO_" + letra;
+                            ncObj["comprobanteAsociado"] = SharedLocalDatabase.Str(vta, "numero", "");
+                            ncObj["comprobanteAsociadoTipo"] = tipoOrig;
+                            ncObj["total"] = totVta;
+                            ncObj["ivaBreakdown"] = ivaBd;
+                            ncObj["cae"] = ncRes.cae;
+                            ncObj["vtoCae"] = ncRes.vtoCae;
+                            ncObj["qrUrl"] = ncRes.qrUrl;
+                            ncObj["modo"] = SharedLocalDatabase.Str(rsNc, "modo", "HOMOLOGACION");
+                            ncObj["fechaHora"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+
+                            vta["notaCredito"] = ncObj;
+                            vta["arcaNcEstado"] = "EMITIDA_DESDE_COLA";
+                            vta["ncPendiente"] = false;
+
+                            var ncArcaData = new Dictionary<string, object>();
+                            ncArcaData["letra"] = letra;
+                            ncArcaData["puntoVenta"] = pv;
+                            ncArcaData["nroFiscal"] = ncRes.nroFiscal;
+                            ncArcaData["cbteTipo"] = ncRes.cbteTipo;
+                            ncArcaData["cae"] = ncRes.cae;
+                            ncArcaData["vtoCae"] = ncRes.vtoCae;
+                            ncArcaData["qrUrl"] = ncRes.qrUrl;
+                            ncArcaData["modo"] = SharedLocalDatabase.Str(rsNc, "modo", "HOMOLOGACION");
+                            ncArcaData["inicioActividades"] = SharedLocalDatabase.Str(rsNc, "inicioActividades", "");
+
+                            var ncPayload = BuildAutoPrintFiscalPayload(vta, rsNc, ncArcaData, "");
+                            ncPayload["banner"] = string.Format("NOTA DE CRÉDITO {0} N° {1}", letra, numNc);
+                            ncPayload["docLetra"] = letra;
+                            ncPayload["docCodigo"] = codNc;
+                            ncPayload["titulo"] = "COMPROBANTE FISCAL ARCA (COLA)";
+                            ticketsToAutoPrint.Add(ncPayload);
+                            procesadas++;
+
+                            SharedLocalDatabase.AddAudit(db, "Cola Automática ARCA", "NC_ARCA_COLA_EMITIDA", "POS / ARCA",
+                                string.Format("Reconectado con ARCA: NOTA DE CRÉDITO {0} N° {1} (anula {2}, CAE {3}) emitida e impresa",
+                                letra, numNc, SharedLocalDatabase.Str(vta, "numero", ""), ncRes.cae), null);
+                        }
+                    }
                     return null;
                 });
+
+                if (procesadas > 0 && _cloudSync != null)
+                {
+                    _cloudSync.PushPosStateAsync(true, false, true, false, false);
+                }
 
                 // Imprimir automáticamente cada factura ARCA oficial desencolada en la comandera
                 if (ticketsToAutoPrint.Count > 0)

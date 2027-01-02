@@ -94,7 +94,8 @@
   }
 
   window.SuiteAutoRefresh = function (fn, intervalMs) {
-    const ms = Number(intervalMs || 15000);
+    // Mínimo 60s para evitar consumo excesivo de egress en Supabase manteniendo las vistas actualizadas
+    const ms = Math.max(Number(intervalMs || 60000), 60000);
     return setInterval(() => {
       try {
         if (document.hidden) return;

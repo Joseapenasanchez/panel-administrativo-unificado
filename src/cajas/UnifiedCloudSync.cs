@@ -52,6 +52,9 @@ namespace SistemaVentasPos
         private DateTime _lastAppsScriptPullUtc = DateTime.MinValue;
         private DateTime _lastCatalogFullPullUtc = DateTime.MinValue;
         private string _lastCatalogDeltaIso = "";
+        private DateTime _lastOpsFullPullUtc = DateTime.MinValue;
+        private string _lastOpsDeltaIso = "";
+        private DateTime _lastSlowMetaPullUtc = DateTime.MinValue;
 
         private string _cachedMayAccessToken = "";
         private string _cachedMayRefreshToken = "";
@@ -293,106 +296,175 @@ namespace SistemaVentasPos
             return 0;
         }
 
-        // ==================== SINCRONIZACIÓN DE LECTURA DESDE LA NUBE UNIFICADA ====================
+        // ==================== SINCRONIZACIÓN DE LECTURA DESDE LA NUBE UNIFICADA (DELTA REAL-TIME / BAJO EGRESS) ====================
         public bool PullAllFromUnifiedCloud(bool includeInterpasesRemote)
         {
             if (_syncInProgress) return false;
             _syncInProgress = true;
             try
             {
-                // 1. Sucursales reales de compras_sucursales (con bandera es_sucursal_venta)
-                string sucRaw = HttpJson(MainSupabaseUrl + "/rest/v1/compras_sucursales?select=id,nombre,codigo,activa,es_sucursal_venta&order=nombre", "GET", MainSupabaseKey, MainSupabaseKey, null, null, 7000);
-                if (string.IsNullOrWhiteSpace(sucRaw))
-                {
-                    IsCloudOnline = false;
-                    return false;
-                }
-                IsCloudOnline = true;
-                var cloudBranches = _json.Deserialize<List<object>>(sucRaw) ?? new List<object>();
+                DateTime nowUtc = DateTime.UtcNow;
+                bool doFullMeta = includeInterpasesRemote
+                    || _lastSlowMetaPullUtc == DateTime.MinValue
+                    || (nowUtc - _lastSlowMetaPullUtc).TotalSeconds >= 300;
+                bool doFullOps = includeInterpasesRemote
+                    || _lastOpsFullPullUtc == DateTime.MinValue
+                    || string.IsNullOrEmpty(_lastOpsDeltaIso)
+                    || (nowUtc - _lastOpsFullPullUtc).TotalSeconds >= 1800;
+                bool doFullCatalog = includeInterpasesRemote
+                    || _lastCatalogFullPullUtc == DateTime.MinValue
+                    || string.IsNullOrEmpty(_lastCatalogDeltaIso)
+                    || (nowUtc - _lastCatalogFullPullUtc).TotalSeconds >= 3600;
 
-                // 2. Empleados reales de rrhh_empleados y Novedades recientes
-                List<object> cloudEmps = SafeGetList(MainSupabaseUrl + "/rest/v1/rrhh_empleados?select=id,nombre,apellido,dni,puesto,sector,sueldo_base,activo&order=apellido,nombre", MainSupabaseKey, MainSupabaseKey);
-                List<object> cloudNovs = SafeGetList(MainSupabaseUrl + "/rest/v1/rrhh_novedades?select=id,empleado_id,fecha,periodo,tipo,monto,descripcion,estado&estado=neq.anulado&order=fecha.desc&limit=200", MainSupabaseKey, MainSupabaseKey);
+                string newDeltaStamp = nowUtc.AddSeconds(-4).ToString("o");
 
-                // 3. Proveedores y Compras reales
-                List<object> cloudProvs = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_proveedores?select=id,nombre,cuit,rubro_principal,telefono,activo&activo=eq.true&order=nombre", MainSupabaseKey, MainSupabaseKey);
-                List<object> cloudCompras = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_comprobantes?select=id,proveedor_id,sucursal_id,sucursal_nombre,fecha,tipo_comprobante,numero_comprobante,rubro,detalle,monto_total,condicion_pago,estado&estado=eq.activa&order=fecha.desc&limit=150", MainSupabaseKey, MainSupabaseKey);
-
-                // 4. Retiros de caja en Tesorería
-                List<object> cloudRetiros = SafeGetList(MainSupabaseUrl + "/rest/v1/tesoreria_movimientos?select=id,numero_movimiento,fecha,categoria,monto,motivo,comprobante_ref,responsable,observaciones,cierre_id,anulado&categoria=eq.retiro_caja&anulado=eq.false&order=fecha.desc,created_at.desc&limit=150", MainSupabaseKey, MainSupabaseKey);
-
-                // 5. Clientes reales de Cuentas Corrientes (gdkaavwxjemjcrwgjnaf) con fallback a mayoristas_clientes_sync
+                List<object> cloudBranches = null;
+                List<object> cloudEmps = null;
+                List<object> cloudNovs = null;
+                List<object> cloudProvs = null;
+                List<object> cloudCompras = null;
+                List<object> cloudRetiros = null;
                 List<object> cloudMayClients = null;
-                string uidDummy;
-                string mayToken = GetValidMayoristasToken(false, out uidDummy);
-                if (!string.IsNullOrEmpty(mayToken))
+                List<object> syncClientsFallback = null;
+                var cfgMap = new Dictionary<string, Dictionary<string, object>>();
+
+                if (doFullMeta)
                 {
-                    try
+                    // 1. Sucursales reales de compras_sucursales (con bandera es_sucursal_venta)
+                    string sucRaw = HttpJson(MainSupabaseUrl + "/rest/v1/compras_sucursales?select=id,nombre,codigo,activa,es_sucursal_venta&order=nombre", "GET", MainSupabaseKey, MainSupabaseKey, null, null, 7000);
+                    if (string.IsNullOrWhiteSpace(sucRaw))
                     {
-                        string cliRaw = HttpJson(MaySupabaseUrl + "/rest/v1/v_clientes_resumen?select=id,nombre,razon_social,cuit_dni,telefono,direccion,limite_credito,saldo_actual,activo&order=nombre", "GET", MaySupabaseKey, mayToken, null, null, 7000);
-                        if (!string.IsNullOrWhiteSpace(cliRaw))
+                        IsCloudOnline = false;
+                        return false;
+                    }
+                    IsCloudOnline = true;
+                    cloudBranches = _json.Deserialize<List<object>>(sucRaw) ?? new List<object>();
+
+                    // 2. Empleados reales de rrhh_empleados y Novedades recientes
+                    cloudEmps = SafeGetList(MainSupabaseUrl + "/rest/v1/rrhh_empleados?select=id,nombre,apellido,dni,puesto,sector,sueldo_base,activo&order=apellido,nombre", MainSupabaseKey, MainSupabaseKey);
+                    cloudNovs = SafeGetList(MainSupabaseUrl + "/rest/v1/rrhh_novedades?select=id,empleado_id,fecha,periodo,tipo,monto,descripcion,estado&estado=neq.anulado&order=fecha.desc&limit=120", MainSupabaseKey, MainSupabaseKey);
+
+                    // 3. Proveedores y Compras reales
+                    cloudProvs = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_proveedores?select=id,nombre,cuit,rubro_principal,telefono,activo&activo=eq.true&order=nombre", MainSupabaseKey, MainSupabaseKey);
+                    cloudCompras = SafeGetList(MainSupabaseUrl + "/rest/v1/compras_comprobantes?select=id,proveedor_id,sucursal_id,sucursal_nombre,fecha,tipo_comprobante,numero_comprobante,rubro,detalle,monto_total,condicion_pago,estado&estado=eq.activa&order=fecha.desc&limit=100", MainSupabaseKey, MainSupabaseKey);
+
+                    // 4. Retiros de caja en Tesorería
+                    cloudRetiros = SafeGetList(MainSupabaseUrl + "/rest/v1/tesoreria_movimientos?select=id,numero_movimiento,fecha,categoria,monto,motivo,comprobante_ref,responsable,observaciones,cierre_id,anulado&categoria=eq.retiro_caja&anulado=eq.false&order=fecha.desc,created_at.desc&limit=100", MainSupabaseKey, MainSupabaseKey);
+
+                    // 5. Clientes reales de Cuentas Corrientes (gdkaavwxjemjcrwgjnaf) con fallback a mayoristas_clientes_sync
+                    string uidDummy;
+                    string mayToken = GetValidMayoristasToken(false, out uidDummy);
+                    if (!string.IsNullOrEmpty(mayToken))
+                    {
+                        try
                         {
-                            cloudMayClients = _json.Deserialize<List<object>>(cliRaw);
+                            string cliRaw = HttpJson(MaySupabaseUrl + "/rest/v1/v_clientes_resumen?select=id,nombre,razon_social,cuit_dni,telefono,direccion,limite_credito,saldo_actual,activo&order=nombre", "GET", MaySupabaseKey, mayToken, null, null, 7000);
+                            if (!string.IsNullOrWhiteSpace(cliRaw))
+                            {
+                                cloudMayClients = _json.Deserialize<List<object>>(cliRaw);
+                            }
+                        }
+                        catch
+                        {
+                            mayToken = GetValidMayoristasToken(true, out uidDummy);
+                            if (!string.IsNullOrEmpty(mayToken))
+                            {
+                                try
+                                {
+                                    string cliRaw2 = HttpJson(MaySupabaseUrl + "/rest/v1/v_clientes_resumen?select=id,nombre,razon_social,cuit_dni,telefono,direccion,limite_credito,saldo_actual,activo&order=nombre", "GET", MaySupabaseKey, mayToken, null, null, 7000);
+                                    if (!string.IsNullOrWhiteSpace(cliRaw2)) cloudMayClients = _json.Deserialize<List<object>>(cliRaw2);
+                                }
+                                catch { }
+                            }
                         }
                     }
-                    catch
+                    syncClientsFallback = SafeGetList(MainSupabaseUrl + "/rest/v1/mayoristas_clientes_sync?select=client_id,nombre,razon_social,cuit_dni,activo&order=nombre", MainSupabaseKey, MainSupabaseKey);
+
+                    // 6. Claves administrativas de Interpases + metadatos de clientes POS en sistema_config
+                    List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.(interpases_correcciones,interpases_live_feed,pos_clientes_meta)&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
+                    if (posCfgRows != null)
                     {
-                        mayToken = GetValidMayoristasToken(true, out uidDummy);
-                        if (!string.IsNullOrEmpty(mayToken))
+                        foreach (object ro in posCfgRows)
                         {
+                            var rd = ro as Dictionary<string, object>;
+                            if (rd == null) continue;
+                            string k = SharedLocalDatabase.Str(rd, "clave", "");
+                            string val = SharedLocalDatabase.Str(rd, "valor", "");
+                            if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(val)) continue;
                             try
                             {
-                                string cliRaw2 = HttpJson(MaySupabaseUrl + "/rest/v1/v_clientes_resumen?select=id,nombre,razon_social,cuit_dni,telefono,direccion,limite_credito,saldo_actual,activo&order=nombre", "GET", MaySupabaseKey, mayToken, null, null, 7000);
-                                if (!string.IsNullOrWhiteSpace(cliRaw2)) cloudMayClients = _json.Deserialize<List<object>>(cliRaw2);
+                                var obj = _json.Deserialize<Dictionary<string, object>>(val);
+                                if (obj != null) cfgMap[k] = obj;
                             }
                             catch { }
                         }
                     }
+                    _lastSlowMetaPullUtc = nowUtc;
                 }
-                List<object> syncClientsFallback = SafeGetList(MainSupabaseUrl + "/rest/v1/mayoristas_clientes_sync?select=client_id,nombre,razon_social,cuit_dni,activo&order=nombre", MainSupabaseKey, MainSupabaseKey);
 
-                // 6. Claves administrativas de Interpases + metadatos de clientes POS en sistema_config + Retiros pendientes relacionales
-                List<object> posCfgRows = SafeGetList(MainSupabaseUrl + "/rest/v1/sistema_config?clave=in.(interpases_correcciones,interpases_live_feed,pos_clientes_meta)&select=clave,valor", MainSupabaseKey, MainSupabaseKey);
-                var cfgMap = new Dictionary<string, Dictionary<string, object>>();
-                if (posCfgRows != null)
+                // 6b. Sincronización de operaciones POS y precios: DELTA en vivo (solo cambios) o carga completa inicial
+                List<object> cloudRetirosPendRaw = null;
+                List<object> posTurnosRows = null;
+                List<object> posRazonesRows = null;
+                List<object> posCfgGenRows = null;
+                List<object> posCierresRows = null;
+                List<object> posVentasRows = null;
+                List<object> posMovsRows = null;
+                List<object> posCobrosRows = null;
+                List<object> posAudRows = null;
+                List<object> posOpsRows = null;
+                List<object> posPromosRows = null;
+                List<object> posHistRows = null;
+
+                if (doFullMeta)
                 {
-                    foreach (object ro in posCfgRows)
+                    posRazonesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_razones_sociales?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
+                    posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias,operadores_empleados_map,arca_certs_bundle)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
+                    posOpsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_operadores?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
+                    posCobrosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cobros_ctacte?select=data&order=created_at.desc&limit=120", PosSupabaseKey, PosSupabaseKey);
+                    posAudRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_auditoria?select=data&order=created_at.desc&limit=120", PosSupabaseKey, PosSupabaseKey);
+                    posHistRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_historial_precios?select=*&order=created_at.desc&limit=120", PosSupabaseKey, PosSupabaseKey);
+                }
+
+                if (doFullOps)
+                {
+                    cloudRetirosPendRaw = SafeGetList(MainSupabaseUrl + "/rest/v1/pos_retiros_pendientes?select=*&order=created_at.desc&limit=120", MainSupabaseKey, MainSupabaseKey);
+                    posTurnosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?select=puesto_key,estado,data", PosSupabaseKey, PosSupabaseKey);
+                    posCierresRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?select=data&order=fecha_cierre.desc,numero.desc&limit=120", PosSupabaseKey, PosSupabaseKey);
+                    posVentasRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_ventas?select=data&order=created_at.desc&limit=300", PosSupabaseKey, PosSupabaseKey);
+                    posMovsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_movimientos_caja?select=data&order=created_at.desc&limit=300", PosSupabaseKey, PosSupabaseKey);
+                    posPromosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_promociones?select=data&order=id", PosSupabaseKey, PosSupabaseKey);
+                    if (posVentasRows != null)
                     {
-                        var rd = ro as Dictionary<string, object>;
-                        if (rd == null) continue;
-                        string k = SharedLocalDatabase.Str(rd, "clave", "");
-                        string val = SharedLocalDatabase.Str(rd, "valor", "");
-                        if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(val)) continue;
-                        try
-                        {
-                            var obj = _json.Deserialize<Dictionary<string, object>>(val);
-                            if (obj != null) cfgMap[k] = obj;
-                        }
-                        catch { }
+                        IsCloudOnline = true;
+                        _lastOpsFullPullUtc = nowUtc;
+                        _lastOpsDeltaIso = newDeltaStamp;
+                    }
+                }
+                else
+                {
+                    string opsGt = Uri.EscapeDataString(_lastOpsDeltaIso);
+                    // Consultas livianas incrementales: cuando no hay cambios devuelven [] (~2 bytes), y si hay cambios llegan en <=10s
+                    cloudRetirosPendRaw = SafeGetList(MainSupabaseUrl + "/rest/v1/pos_retiros_pendientes?updated_at=gt." + opsGt + "&select=*", MainSupabaseKey, MainSupabaseKey);
+                    posTurnosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?updated_at=gt." + opsGt + "&select=puesto_key,estado,data", PosSupabaseKey, PosSupabaseKey);
+                    posCierresRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?updated_at=gt." + opsGt + "&select=data", PosSupabaseKey, PosSupabaseKey);
+                    posVentasRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_ventas?updated_at=gt." + opsGt + "&select=data", PosSupabaseKey, PosSupabaseKey);
+                    posMovsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_movimientos_caja?updated_at=gt." + opsGt + "&select=data", PosSupabaseKey, PosSupabaseKey);
+                    posPromosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_promociones?updated_at=gt." + opsGt + "&select=data", PosSupabaseKey, PosSupabaseKey);
+                    if (posVentasRows != null)
+                    {
+                        IsCloudOnline = true;
+                        _lastOpsDeltaIso = newDeltaStamp;
+                    }
+                    else
+                    {
+                        IsCloudOnline = false;
+                        return false;
                     }
                 }
 
-                List<object> cloudRetirosPendRaw = SafeGetList(MainSupabaseUrl + "/rest/v1/pos_retiros_pendientes?select=*&order=created_at.desc&limit=300", MainSupabaseKey, MainSupabaseKey);
                 List<object> mappedRetirosPend = MapRetirosPendientesFromDb(cloudRetirosPendRaw);
 
-                // 6b. Lectura relacional POS desde tablas pos_* (sin límite JSON de 250 ventas)
-                List<object> posTurnosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cajas_turnos?select=puesto_key,estado,data", PosSupabaseKey, PosSupabaseKey);
-                List<object> posRazonesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_razones_sociales?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
-                List<object> posCfgGenRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_config_general?clave=in.(arca_meta,secuencias,operadores_empleados_map,arca_certs_bundle)&select=clave,valor", PosSupabaseKey, PosSupabaseKey);
-                List<object> posCierresRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cierres_caja?select=data&order=fecha_cierre.desc,numero.desc&limit=500", PosSupabaseKey, PosSupabaseKey);
-                List<object> posVentasRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_ventas?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
-                List<object> posMovsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_movimientos_caja?select=data&order=created_at.desc&limit=1000", PosSupabaseKey, PosSupabaseKey);
-                List<object> posCobrosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_cobros_ctacte?select=data&order=created_at.desc&limit=300", PosSupabaseKey, PosSupabaseKey);
-                List<object> posAudRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_auditoria?select=data&order=created_at.desc&limit=300", PosSupabaseKey, PosSupabaseKey);
-                List<object> posOpsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_operadores?select=*&order=id", PosSupabaseKey, PosSupabaseKey);
-                List<object> posPromosRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_promociones?select=data&order=id", PosSupabaseKey, PosSupabaseKey);
-                List<object> posHistRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_historial_precios?select=*&order=created_at.desc&limit=250", PosSupabaseKey, PosSupabaseKey);
-
-                bool doFullCatalog = includeInterpasesRemote
-                    || _lastCatalogFullPullUtc == DateTime.MinValue
-                    || string.IsNullOrEmpty(_lastCatalogDeltaIso)
-                    || (DateTime.UtcNow - _lastCatalogFullPullUtc).TotalSeconds >= 60;
-                string newDeltaStamp = DateTime.UtcNow.AddSeconds(-5).ToString("o");
                 List<object> posArtsRows = null;
                 List<object> posPricesRows = null;
                 if (doFullCatalog)
@@ -401,13 +473,14 @@ namespace SistemaVentasPos
                     posPricesRows = SafeGetListPaginated(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?select=codigo_interno,sucursal_id,precio,pendiente_etiqueta,updated_by,updated_at&order=codigo_interno,sucursal_id", PosSupabaseKey, PosSupabaseKey, 1000);
                     if (posArtsRows != null && posPricesRows != null)
                     {
-                        _lastCatalogFullPullUtc = DateTime.UtcNow;
+                        _lastCatalogFullPullUtc = nowUtc;
                         _lastCatalogDeltaIso = newDeltaStamp;
                     }
                 }
                 else
                 {
                     string gtEnc = Uri.EscapeDataString(_lastCatalogDeltaIso);
+                    // Delta en vivo de precios y artículos: si alguien cambia un precio en cualquier PC, llega en <=10s consumiendo solo ~200 bytes
                     posArtsRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_articulos?updated_at=gt." + gtEnc + "&select=codigo_interno,codigo_barras,nombre,rubro,sector,es_pesable,iva,precio_base,creado_en_pos,activo,updated_at", PosSupabaseKey, PosSupabaseKey);
                     posPricesRows = SafeGetList(PosSupabaseUrl + "/rest/v1/pos_articulos_precios?updated_at=gt." + gtEnc + "&select=codigo_interno,sucursal_id,precio,pendiente_etiqueta,updated_by,updated_at", PosSupabaseKey, PosSupabaseKey);
                     if (posArtsRows != null && posPricesRows != null)
@@ -442,12 +515,12 @@ namespace SistemaVentasPos
                     ArcaWsClient.ImportCloudCertBlobsToLocal(_db.AppDataDir, arcaCertsRemote);
                 }
 
-                // 7. Interpases reales desde Google Apps Script (cada 12s o si se fuerza)
+                // 7. Interpases reales desde Google Apps Script (cada 60s o si se fuerza)
                 Dictionary<string, object> appsScriptData = null;
-                if (includeInterpasesRemote || (DateTime.UtcNow - _lastAppsScriptPullUtc).TotalSeconds >= 12)
+                if (includeInterpasesRemote || (nowUtc - _lastAppsScriptPullUtc).TotalSeconds >= 60)
                 {
                     appsScriptData = CallAppsScript("refrescarDatos", new object[] { "ADMIN" });
-                    if (appsScriptData != null) _lastAppsScriptPullUtc = DateTime.UtcNow;
+                    if (appsScriptData != null) _lastAppsScriptPullUtc = nowUtc;
                 }
 
                 bool cierresReconciliados = false;
@@ -485,47 +558,54 @@ namespace SistemaVentasPos
                             savedPvs = (Dictionary<string, object>)acLocal["puntosVentaPorSucursal"];
                     }
 
-                    foreach (object bo in cloudBranches)
+                    if (cloudBranches != null)
                     {
-                        var bd = bo as Dictionary<string, object>;
-                        if (bd == null) continue;
-                        bool activa = SharedLocalDatabase.Bool(bd, "activa", true);
-                        string id = SharedLocalDatabase.Str(bd, "id", "");
-                        string nom = SharedLocalDatabase.Str(bd, "nombre", "");
-                        string cod = SharedLocalDatabase.Str(bd, "codigo", "");
-                        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(nom)) continue;
+                        foreach (object bo in cloudBranches)
+                        {
+                            var bd = bo as Dictionary<string, object>;
+                            if (bd == null) continue;
+                            bool activa = SharedLocalDatabase.Bool(bd, "activa", true);
+                            string id = SharedLocalDatabase.Str(bd, "id", "");
+                            string nom = SharedLocalDatabase.Str(bd, "nombre", "");
+                            string cod = SharedLocalDatabase.Str(bd, "codigo", "");
+                            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(nom)) continue;
 
-                        string nk = NormalizeKey(nom);
-                        bool esProd = nk.Contains("frigorifico") || nk.Contains("produccion") || nk.Contains("cocina") || nk.Contains("planta");
-                        bool esCentroDefault = SharedLocalDatabase.IsCentroReceptorName(nom);
-                        bool esSucVenta = bd.ContainsKey("es_sucursal_venta") && bd["es_sucursal_venta"] != null
-                            ? SharedLocalDatabase.Bool(bd, "es_sucursal_venta", !esCentroDefault)
-                            : !esCentroDefault;
-                        bool esCentro = !esSucVenta;
-                        var pvListBranch = savedPvs.ContainsKey(id) ? SharedLocalDatabase.ParsePvList(savedPvs[id]) : new List<int>();
-                        int pvFiscal = pvListBranch.Count > 0 ? pvListBranch[0] : 0;
-                        var pvObjList = new List<object>();
-                        foreach (int pvN in pvListBranch) pvObjList.Add(pvN);
+                            string nk = NormalizeKey(nom);
+                            bool esProd = nk.Contains("frigorifico") || nk.Contains("produccion") || nk.Contains("cocina") || nk.Contains("planta");
+                            bool esCentroDefault = SharedLocalDatabase.IsCentroReceptorName(nom);
+                            bool esSucVenta = bd.ContainsKey("es_sucursal_venta") && bd["es_sucursal_venta"] != null
+                                ? SharedLocalDatabase.Bool(bd, "es_sucursal_venta", !esCentroDefault)
+                                : !esCentroDefault;
+                            bool esCentro = !esSucVenta;
+                            var pvListBranch = savedPvs.ContainsKey(id) ? SharedLocalDatabase.ParsePvList(savedPvs[id]) : new List<int>();
+                            int pvFiscal = pvListBranch.Count > 0 ? pvListBranch[0] : 0;
+                            var pvObjList = new List<object>();
+                            foreach (int pvN in pvListBranch) pvObjList.Add(pvN);
 
-                        var sObj = new Dictionary<string, object>();
-                        sObj["id"] = id;
-                        sObj["supabaseId"] = id;
-                        sObj["codigo"] = cod;
-                        sObj["interpasesId"] = appsSucMap.ContainsKey(nk) ? appsSucMap[nk] : cod;
-                        sObj["nombre"] = nom;
-                        sObj["direccion"] = cod;
-                        sObj["puntoVentaArca"] = pvFiscal;
-                        sObj["puntosVentaArca"] = pvObjList;
-                        sObj["esProduccion"] = esProd;
-                        sObj["esCentroReceptor"] = esCentro;
-                        sObj["esSucursalVenta"] = esSucVenta;
-                        sObj["activa"] = activa;
-                        mappedBranches.Add(sObj);
+                            var sObj = new Dictionary<string, object>();
+                            sObj["id"] = id;
+                            sObj["supabaseId"] = id;
+                            sObj["codigo"] = cod;
+                            sObj["interpasesId"] = appsSucMap.ContainsKey(nk) ? appsSucMap[nk] : cod;
+                            sObj["nombre"] = nom;
+                            sObj["direccion"] = cod;
+                            sObj["puntoVentaArca"] = pvFiscal;
+                            sObj["puntosVentaArca"] = pvObjList;
+                            sObj["esProduccion"] = esProd;
+                            sObj["esCentroReceptor"] = esCentro;
+                            sObj["esSucursalVenta"] = esSucVenta;
+                            sObj["activa"] = activa;
+                            mappedBranches.Add(sObj);
+                        }
+                        if (mappedBranches.Count > 0)
+                        {
+                            local["sucursales"] = mappedBranches;
+                            EnsureValidDefaultBranchOnPc(mappedBranches);
+                        }
                     }
-                    if (mappedBranches.Count > 0)
+                    else
                     {
-                        local["sucursales"] = mappedBranches;
-                        EnsureValidDefaultBranchOnPc(mappedBranches);
+                        mappedBranches = SharedLocalDatabase.GetObjList(local, "sucursales");
                     }
 
                     // Empleados y Novedades RRHH
@@ -786,7 +866,7 @@ namespace SistemaVentasPos
                             mappedClients.Add(kv.Value);
                         }
                     }
-                    if (mappedClients.Count > 1)
+                    if ((cloudMayClients != null || syncClientsFallback != null) && mappedClients.Count > 1)
                     {
                         local["clientes"] = mappedClients;
                     }
@@ -794,7 +874,16 @@ namespace SistemaVentasPos
                     // Retiros de caja sincronizados con Tesorería (tabla relacional pos_retiros_pendientes)
                     if (mappedRetirosPend != null)
                     {
-                        local["tesoreriaRetirosPendientes"] = mappedRetirosPend;
+                        if (doFullOps)
+                        {
+                            local["tesoreriaRetirosPendientes"] = mappedRetirosPend;
+                        }
+                        else if (mappedRetirosPend.Count > 0)
+                        {
+                            local["tesoreriaRetirosPendientes"] = MergeDeltaByKey(
+                                SharedLocalDatabase.GetObjList(local, "tesoreriaRetirosPendientes"),
+                                mappedRetirosPend, "retiroSucursalId", "id", 150);
+                        }
                     }
 
                     // Estado de Cajas POS (nunca pisar escrituras locales recién realizadas o en vuelo)
@@ -806,15 +895,22 @@ namespace SistemaVentasPos
                     {
                         if (posTurnosRows != null)
                         {
-                            var abiertas = new Dictionary<string, object>();
+                            var abiertas = doFullOps
+                                ? new Dictionary<string, object>()
+                                : new Dictionary<string, object>(SharedLocalDatabase.GetDict(local, "cajasAbiertas"));
                             foreach (object to in posTurnosRows)
                             {
                                 var td = to as Dictionary<string, object>;
                                 if (td == null) continue;
-                                if (SharedLocalDatabase.Str(td, "estado", "").ToUpperInvariant() != "ABIERTA") continue;
                                 string pk = SharedLocalDatabase.Str(td, "puesto_key", "");
+                                if (string.IsNullOrEmpty(pk)) continue;
+                                if (SharedLocalDatabase.Str(td, "estado", "").ToUpperInvariant() != "ABIERTA")
+                                {
+                                    abiertas.Remove(pk);
+                                    continue;
+                                }
                                 var dataObj = td.ContainsKey("data") ? td["data"] as Dictionary<string, object> : null;
-                                if (!string.IsNullOrEmpty(pk) && dataObj != null) abiertas[pk] = dataObj;
+                                if (dataObj != null) abiertas[pk] = dataObj;
                             }
                             local["cajasAbiertas"] = abiertas;
                         }
@@ -833,19 +929,36 @@ namespace SistemaVentasPos
                         }
                         if (posCierresRows != null)
                         {
-                            local["cierresCaja"] = ExtractDataObjects(posCierresRows);
-                            if (posCierresRows.Count == 0 && (posTurnosRows == null || posTurnosRows.Count == 0))
+                            if (doFullOps)
                             {
-                                local["ultimoSaldoDejadoPorPuesto"] = new Dictionary<string, object>();
+                                local["cierresCaja"] = ExtractDataObjects(posCierresRows);
+                                if (posCierresRows.Count == 0 && (posTurnosRows == null || posTurnosRows.Count == 0))
+                                    local["ultimoSaldoDejadoPorPuesto"] = new Dictionary<string, object>();
+                            }
+                            else if (posCierresRows.Count > 0)
+                            {
+                                local["cierresCaja"] = MergeDeltaByKey(
+                                    SharedLocalDatabase.GetObjList(local, "cierresCaja"),
+                                    ExtractDataObjects(posCierresRows), "id", "id", 150);
                             }
                         }
                         if (posVentasRows != null)
                         {
-                            local["ventas"] = ExtractDataObjects(posVentasRows);
+                            if (doFullOps)
+                                local["ventas"] = ExtractDataObjects(posVentasRows);
+                            else if (posVentasRows.Count > 0)
+                                local["ventas"] = MergeDeltaByKey(
+                                    SharedLocalDatabase.GetObjList(local, "ventas"),
+                                    ExtractDataObjects(posVentasRows), "id", "id", 350);
                         }
                         if (posMovsRows != null)
                         {
-                            local["movimientosCajaSucursal"] = ExtractDataObjects(posMovsRows);
+                            if (doFullOps)
+                                local["movimientosCajaSucursal"] = ExtractDataObjects(posMovsRows);
+                            else if (posMovsRows.Count > 0)
+                                local["movimientosCajaSucursal"] = MergeDeltaByKey(
+                                    SharedLocalDatabase.GetObjList(local, "movimientosCajaSucursal"),
+                                    ExtractDataObjects(posMovsRows), "id", "id", 350);
                         }
                         if (posCobrosRows != null)
                         {
@@ -885,7 +998,12 @@ namespace SistemaVentasPos
                         }
                         if (posPromosRows != null)
                         {
-                            local["promociones"] = ExtractDataObjects(posPromosRows);
+                            if (doFullOps)
+                                local["promociones"] = ExtractDataObjects(posPromosRows);
+                            else if (posPromosRows.Count > 0)
+                                local["promociones"] = MergeDeltaByKey(
+                                    SharedLocalDatabase.GetObjList(local, "promociones"),
+                                    ExtractDataObjects(posPromosRows), "id", "id", 200);
                         }
                         if (posHistRows != null && posHistRows.Count > 0)
                         {
@@ -2650,7 +2768,9 @@ namespace SistemaVentasPos
                                 var eRaw = SharedLocalDatabase.GetDict(ed, "ia_raw_json");
                                 string eVid = SharedLocalDatabase.Str(eRaw, "_pos_venta_id", "").Trim();
                                 bool matchByVid = !string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && string.Equals(eVid, ventaId, StringComparison.OrdinalIgnoreCase);
-                                bool matchByNumAmt = !string.IsNullOrEmpty(numeroOrig) && string.Equals(eNum, numeroOrig, StringComparison.OrdinalIgnoreCase) && Math.Abs(eMonto - monto) <= 0.05;
+                                // Nunca anular otra factura que ya tiene un _pos_venta_id distinto
+                                bool hasOtherVid = !string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && !matchByVid;
+                                bool matchByNumAmt = !hasOtherVid && string.IsNullOrEmpty(eVid) && !string.IsNullOrEmpty(numeroOrig) && string.Equals(eNum, numeroOrig, StringComparison.OrdinalIgnoreCase) && Math.Abs(eMonto - monto) <= 0.05;
                                 if ((matchByVid && Math.Abs(eMonto - monto) <= 0.05) || matchByNumAmt)
                                 {
                                     matchedMovId = SharedLocalDatabase.IntVal(ed, "id");
@@ -2695,16 +2815,49 @@ namespace SistemaVentasPos
                         }
                     }
 
+                    // Control anti-duplicados de Nota de Crédito / Ajuste de Crédito: nunca restar 2 veces el mismo comprobante
+                    string tipoNcMov = !string.IsNullOrEmpty(numeroNc) ? "nota_credito" : "ajuste_credito";
+                    string numCompNc = !string.IsNullOrEmpty(numeroNc) ? numeroNc : numeroOrig;
+                    try
+                    {
+                        var dupNc = SafeGetList(
+                            MaySupabaseUrl + "/rest/v1/movimientos?cliente_id=eq." + cliNum + "&tipo=in.(nota_credito,ajuste_credito)&anulado=eq.false&select=id,monto,numero_comprobante,ia_raw_json&order=id.desc&limit=30",
+                            MaySupabaseKey, tok);
+                        if (dupNc != null)
+                        {
+                            foreach (object eo in dupNc)
+                            {
+                                var ed = eo as Dictionary<string, object>;
+                                if (ed == null) continue;
+                                var eRaw = SharedLocalDatabase.GetDict(ed, "ia_raw_json");
+                                string eVid = SharedLocalDatabase.Str(eRaw, "_pos_venta_id", "").Trim();
+                                string eNcNum = SharedLocalDatabase.Str(ed, "numero_comprobante", "").Trim();
+                                if ((!string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && string.Equals(eVid, ventaId, StringComparison.OrdinalIgnoreCase))
+                                    || (!string.IsNullOrEmpty(numeroNc) && string.Equals(eNcNum, numeroNc, StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    return true; // Ya fue imputada esta NC / reversión en Cuentas Corrientes
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
                     // Registrar Nota de Crédito oficial (o ajuste de crédito si no se encontró tique exacto)
                     // Nota: en Supabase movimientos.medio_pago tiene CHECK (null | efectivo | cheque | transferencia | otro)
                     // y tipo tiene CHECK ('tique','pago','nota_credito','devolucion','ajuste_debito','ajuste_credito','cheque_rechazado')
+                    var ncRawMeta = new Dictionary<string, object>();
+                    if (!string.IsNullOrEmpty(ventaId)) ncRawMeta["_pos_venta_id"] = ventaId;
+                    if (!string.IsNullOrEmpty(numeroNc)) ncRawMeta["_nc_numero"] = numeroNc;
+                    if (!string.IsNullOrEmpty(numeroOrig)) ncRawMeta["_comprobante_anulado"] = numeroOrig;
+
                     var mov = new Dictionary<string, object>();
                     mov["cliente_id"] = cliNum;
-                    mov["tipo"] = !string.IsNullOrEmpty(numeroNc) ? "nota_credito" : "ajuste_credito";
+                    mov["tipo"] = tipoNcMov;
                     mov["fecha"] = SafeDateIso(SharedLocalDatabase.Str(p, "fecha", DateTime.Now.ToString("yyyy-MM-dd")));
                     mov["monto"] = monto;
-                    mov["numero_comprobante"] = !string.IsNullOrEmpty(numeroNc) ? numeroNc : numeroOrig;
+                    mov["numero_comprobante"] = numCompNc;
                     mov["descripcion"] = desc;
+                    mov["ia_raw_json"] = ncRawMeta;
                     if (!string.IsNullOrEmpty(uid)) mov["user_id"] = uid;
                     try
                     {
@@ -2765,7 +2918,9 @@ namespace SistemaVentasPos
                                 var eRaw = SharedLocalDatabase.GetDict(ed, "ia_raw_json");
                                 string eVid = SharedLocalDatabase.Str(eRaw, "_pos_venta_id", "").Trim();
                                 bool matchVid = !string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && string.Equals(eVid, ventaId, StringComparison.OrdinalIgnoreCase);
-                                bool matchNumAmt = !string.IsNullOrEmpty(numeroComp) && string.Equals(eNum, numeroComp, StringComparison.OrdinalIgnoreCase) && Math.Abs(eMonto - monto) <= 0.05;
+                                // Si ambos tienen _pos_venta_id distintos, son dos comprobantes diferentes: NUNCA omitir el segundo
+                                bool hasOtherVid = !string.IsNullOrEmpty(ventaId) && !string.IsNullOrEmpty(eVid) && !matchVid;
+                                bool matchNumAmt = !hasOtherVid && string.IsNullOrEmpty(eVid) && !string.IsNullOrEmpty(numeroComp) && string.Equals(eNum, numeroComp, StringComparison.OrdinalIgnoreCase) && Math.Abs(eMonto - monto) <= 0.05;
                                 if (matchVid || matchNumAmt)
                                 {
                                     existingMovId = SharedLocalDatabase.IntVal(ed, "id");
@@ -3499,6 +3654,52 @@ namespace SistemaVentasPos
             {
                 return sr.ReadToEnd();
             }
+        }
+
+        private static List<object> MergeDeltaByKey(List<object> existingList, List<object> deltaItems, string primaryKey, string fallbackKey, int maxKeep)
+        {
+            var result = new List<object>();
+            var indexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            if (deltaItems != null)
+            {
+                foreach (object dobj in deltaItems)
+                {
+                    var dd = dobj as Dictionary<string, object>;
+                    if (dd == null) continue;
+                    string k = SharedLocalDatabase.Str(dd, primaryKey, "");
+                    if (string.IsNullOrEmpty(k) && !string.IsNullOrEmpty(fallbackKey))
+                        k = SharedLocalDatabase.Str(dd, fallbackKey, "");
+                    if (string.IsNullOrEmpty(k)) continue;
+                    if (!indexByKey.ContainsKey(k))
+                    {
+                        indexByKey[k] = result.Count;
+                        result.Add(dd);
+                    }
+                    else
+                    {
+                        result[indexByKey[k]] = dd;
+                    }
+                }
+            }
+
+            if (existingList != null)
+            {
+                foreach (object eobj in existingList)
+                {
+                    var ed = eobj as Dictionary<string, object>;
+                    if (ed == null) continue;
+                    string k = SharedLocalDatabase.Str(ed, primaryKey, "");
+                    if (string.IsNullOrEmpty(k) && !string.IsNullOrEmpty(fallbackKey))
+                        k = SharedLocalDatabase.Str(ed, fallbackKey, "");
+                    if (!string.IsNullOrEmpty(k) && indexByKey.ContainsKey(k)) continue;
+                    if (!string.IsNullOrEmpty(k)) indexByKey[k] = result.Count;
+                    result.Add(ed);
+                    if (maxKeep > 0 && result.Count >= maxKeep) break;
+                }
+            }
+
+            return result;
         }
 
         private static List<object> TakeFirst(List<object> src, int max)
